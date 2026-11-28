@@ -13,7 +13,10 @@ PATTERNS = (
     ("private key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
     ("GitHub token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
     ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("non-empty GROQ_API_KEY", re.compile(r"(?im)^\s*GROQ_API_KEY\s*=\s*([^#\s].*?)\s*$")),
+    (
+        "non-empty GROQ_API_KEY",
+        re.compile(r"(?im)^[ \t]*GROQ_API_KEY[ \t]*=[ \t]*([^#\s].*?)[ \t]*$"),
+    ),
 )
 PLACEHOLDER_VALUE = re.compile(
     r"(?i)^(?:your_.+|<[^>]+>|placeholder|replace_me|changeme|example|dummy)$"

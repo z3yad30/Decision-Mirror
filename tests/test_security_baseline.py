@@ -100,6 +100,20 @@ def test_nonempty_groq_environment_assignment_fails_without_echoing_value(
     assert value not in result.stdout + result.stderr
 
 
+def test_empty_groq_assignment_followed_by_prose_is_not_reported(
+    tmp_path: Path,
+) -> None:
+    root = _git_repo(tmp_path)
+    _track(
+        root,
+        "docs/brief.md",
+        "GROQ_API_KEY=\nThis is documentation, not a credential.\n",
+    )
+
+    result = _scan(root)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
 def test_tracked_env_file_fails_without_echoing_contents(tmp_path: Path) -> None:
     root = _git_repo(tmp_path)
     value = "do-not-print-this-env-content"
