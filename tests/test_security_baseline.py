@@ -17,7 +17,11 @@ def _track(root: Path, relative: str, content: bytes | str) -> None:
         path.write_bytes(content)
     else:
         path.write_text(content, encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "add", "--", relative], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(root), "add", "--", relative],
+        check=True,
+        capture_output=True,
+    )
 
 
 def _scan(root: Path) -> subprocess.CompletedProcess[str]:
@@ -45,6 +49,20 @@ def test_clean_repository_and_placeholder_example_pass(tmp_path: Path) -> None:
     assert "Secret scan passed" in result.stdout
 
 
+def test_nonplaceholder_credential_in_env_example_is_reported_safely(
+    tmp_path: Path,
+) -> None:
+    root = _git_repo(tmp_path)
+    value = "gsk_" + "F" * 24
+    _track(root, ".env.example", f"GROQ_API_KEY={value}\n")
+
+    result = _scan(root)
+
+    assert result.returncode == 1
+    assert "Groq API key" in result.stdout
+    assert value not in result.stdout + result.stderr
+
+
 @pytest.mark.parametrize(
     ("secret", "label"),
     [
@@ -52,7 +70,7 @@ def test_clean_repository_and_placeholder_example_pass(tmp_path: Path) -> None:
         ("ghp_" + "B" * 30, "GitHub token"),
         ("github_pat_" + "C" * 24, "GitHub token"),
         ("AKIA" + "1" * 16, "AWS access key"),
-        ("-----BEGIN PRIVATE KEY-----", "private key"),
+        ("-----BEGIN " + "PRIVATE KEY-----", "private key"),
     ],
 )
 def test_supported_credential_patterns_fail_without_echoing_value(
