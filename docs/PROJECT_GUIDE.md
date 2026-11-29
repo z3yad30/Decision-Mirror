@@ -802,3 +802,17 @@ Run the repository suite from PowerShell:
 ```powershell
 pytest -q
 ```
+
+## Task 5 — WP5 Agent evidence review
+
+Two independent coding-agent passes reviewed the 20 Task 4
+`needs_manual_review` items listed in `human_review/review_pass1_agent.csv`
+and `human_review/review_pass2_agent.csv`. Both passes judged 19 items
+`supported` and 1 item (`ORG07::T02`) `partially supported`; agreement was
+100.0% and no grounding check failed.
+
+The comparison is recorded in
+[`wp5_agent_review_summary.md`](./tasks/task-5-profile-engine/notes/wp5_agent_review_summary.md).
+These passes are technical agent reviews, not human approvals. Mohamed Ali
+and Shams must complete their own human reviews and sign the Task 4 report;
+the human-review requirement remains pending.
