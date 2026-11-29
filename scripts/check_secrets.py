@@ -58,21 +58,23 @@ def scan(root: Path) -> list[str]:
     for path in tracked_paths(root):
         relative = path.relative_to(root).as_posix()
         if relative == ".env" or (relative.startswith(".env.") and relative != ".env.example"):
-            findings.append(f"{relative}: tracked environment file")
+            findings.append(f"{relative}:1: tracked environment file")
             continue
         if not path.is_file():
             continue
         try:
             content = path.read_bytes()
         except OSError:
-            findings.append(f"{relative}: unreadable tracked file")
+            findings.append(f"{relative}:1: unreadable tracked file")
             continue
         text = _scan_text(relative, content)
         if text is None:
             continue
         for label, pattern in PATTERNS:
-            if pattern.search(text):
-                findings.append(f"{relative}: possible {label}")
+            for match in pattern.finditer(text):
+                line_number = text.count("\n", 0, match.start()) + 1
+                findings.append(f"{relative}:{line_number}: possible {label}")
+                break
     return findings
 
 
