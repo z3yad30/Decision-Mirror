@@ -149,6 +149,8 @@ supplementary addendum. No API key is needed for this reproduction.
 - [x] WP3 Aggregation: policy and oracle fixtures (Mohamed Abdelhakam)
 - [x] WP1 Shared models and configuration (Habiba)
 - [x] WP2 Storage layer: design document (Ahmed Osama)
+- [x] WP6 Quiz module: Wave 1 content and server-side key (Shams)
+- [x] WP7 Security and privacy: Wave 1 baseline, notice, and secret scanner (Mohamed Esawy)
 
 ## Data
 

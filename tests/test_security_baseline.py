@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 SCANNER = Path(__file__).resolve().parents[1] / "scripts" / "check_secrets.py"
+REPOSITORY = Path(__file__).resolve().parents[1]
 
 
 def _track(root: Path, relative: str, content: bytes | str) -> None:
@@ -143,3 +144,27 @@ def test_binary_tracked_file_is_skipped(tmp_path: Path) -> None:
     result = _scan(root)
 
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_repository_secret_scan_passes() -> None:
+    result = _scan(REPOSITORY)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_env_is_ignored() -> None:
+    gitignore = (REPOSITORY / ".gitignore").read_text(encoding="utf-8")
+
+    assert ".env" in gitignore.splitlines()
+
+
+def test_env_example_has_empty_groq_assignment() -> None:
+    example = (REPOSITORY / ".env.example").read_text(encoding="utf-8")
+
+    assignment = next(
+        (line for line in example.splitlines() if line.strip().startswith("GROQ_API_KEY=")),
+        None,
+    )
+    assert assignment is not None
+    value = assignment.split("=", 1)[1].split("#", 1)[0].strip()
+    assert value == ""

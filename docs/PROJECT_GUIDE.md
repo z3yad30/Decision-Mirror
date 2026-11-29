@@ -707,6 +707,48 @@ This deliverable has no dedicated storage tests. Run the existing repository sui
 pytest -q
 ```
 
+## Task 5 — WP7 Security and privacy baseline
+
+| Checklist item | Status found | Outcome |
+|---|---|---|
+| 1. Security threat table | MISSING | Added [`security_baseline_stage_ab.md`](./design/security_baseline_stage_ab.md) with all seven required threats, controls, requirement mappings, tests, and OWASP references. |
+| 2. Privacy notice | MISSING | Added [`privacy_notice_draft.md`](./design/privacy_notice_draft.md) as a plain-language DRAFT for supervisor review, covering collection, external LLM processing, visibility, retention, and deletion. |
+| 3. Secret scanner | MISSING | Added [`check_secrets.py`](../scripts/check_secrets.py) for tracked Groq keys, non-empty Groq assignments, private-key blocks, and tracked `.env` files; findings include file and line without secret values. |
+| 4. Scanner throwaway-repository proof | MISSING | The baseline test module includes temp-git-repository fixtures that verify fake secrets fail safely and untracked secrets are excluded. |
+| 5. Repository baseline tests | WRONG | Added repository scanner, `.gitignore`, and empty `.env.example` assertions to [`test_security_baseline.py`](../tests/test_security_baseline.py). |
+| 6. Storage isolation scope | OK | No storage implementation or other storage work package files were touched. |
+| 7. Frozen Task 4 files | OK | Frozen files remain limited to the Task 4 manifest and were verified by SHA-256 before Task 5 changes. |
+
+Wave 2 isolation tests remain blocked until the WP2 storage implementation is merged.
+
+Run the narrow baseline test and repository scanner with:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/test_security_baseline.py
+.\.venv\Scripts\python.exe scripts/check_secrets.py
+```
+
+## Task 5 — WP6 Quiz content and key
+
+| Checklist item | Status found | Outcome |
+|---|---|---|
+| 1. Gold checksum and unchanged file | OK | `quiz_gold_v1.0.json` matches `CHECKSUMS.txt` at SHA-256 `fc0c39...faba8`; no gold-file diff was made. |
+| 2. Deterministic builder | MISSING | Added [`build_quiz_content.py`](../scripts/build_quiz_content.py); it reads gold read-only and writes three deterministic outputs. |
+| 3. Client-safe content | MISSING | [`quiz_content_v1.json`](../data/processed/quiz_content_v1.json) contains 25 questions and 5 options each. Per-question objects contain only `question_id`, `scenario`, and `option_id`/`text` options. |
+| 4. Option-position protection | WRONG | Gold A-E positions correlate directly with ascending anchors, so the builder uses fixed seed 42 and records both the seed and exact displayed order for every question. |
+| 5. Server-side key | MISSING | [`quiz_key_v1.json`](../data/processed/quiz_key_v1.json) has all 125 question-option pairs with exact gold trait IDs and values. |
+| 6. Output manifest | MISSING | [`quiz_MANIFEST.json`](../data/processed/quiz_MANIFEST.json) records the gold, content, and key SHA-256 hashes. |
+| 7. Quiz content tests | MISSING | [`test_quiz_content.py`](../tests/test_quiz_content.py) checks structure, forbidden content fields, exact key parity, fixed display order, hashes, and deterministic rebuilding. |
+| 8. Client key isolation | OK | No source or server code reference to `quiz_key_v1.json` was found under client-facing paths. |
+| 9. Frozen Task 4 files | OK | All frozen Task 4 manifest artifacts retain their recorded SHA-256 values. |
+
+Run the focused test and regenerate the assets with:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/test_quiz_content.py
+.\.venv\Scripts\python.exe scripts/build_quiz_content.py
+```
+
 ## Task 5 — WP4b T06 policy
 
 | Checklist item | Status found | Outcome |

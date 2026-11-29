@@ -11,6 +11,9 @@ Decision-Mirror/
 |   |   |-- .gitkeep
 |   |   |-- eval_set_v1.json
 |   |   |-- MANIFEST.json
+|   |   |-- quiz_content_v1.json
+|   |   |-- quiz_key_v1.json
+|   |   |-- quiz_MANIFEST.json
 |   |   `-- split_v1.json
 |   `-- raw/
 |       `-- .gitkeep
@@ -19,6 +22,8 @@ Decision-Mirror/
 |   |   |-- aggregation_policy.md
 |   |   |-- Decision Mirror Chapter 3 Architecture and Design (Draft).pdf
 |   |   |-- Decision Mirror Phase 1 Build Plan.pdf
+|   |   |-- privacy_notice_draft.md
+|   |   |-- security_baseline_stage_ab.md
 |   |   `-- t06_policy.md
 |   |-- ontology/
 |   |   |-- Decision_Mirror_Trait_Ontology.pdf
@@ -163,7 +168,9 @@ Decision-Mirror/
 |   `-- extraction_result.schema.json
 |-- scripts/  # Project maintenance utilities
 |   |-- build_eval_set.py
+|   |-- build_quiz_content.py
 |   |-- build_task4_report.py
+|   |-- check_secrets.py
 |   |-- compare_runs.py
 |   |-- evaluate_run.py
 |   |-- evaluate_supplementary.py
@@ -185,7 +192,8 @@ Decision-Mirror/
 |       |   |-- prompt_loader.py
 |       |   `-- validation.py
 |       |-- profiling/
-|       |   `-- __init__.py
+|       |   |-- __init__.py
+|       |   `-- self_consistency.py
 |       |-- quiz/
 |       |   `-- __init__.py
 |       |-- retrieval/
@@ -205,7 +213,10 @@ Decision-Mirror/
 |   |-- test_models.py
 |   |-- test_prompt_leakage.py
 |   |-- test_prompt_loader.py
+|   |-- test_quiz_content.py
 |   |-- test_runner.py
+|   |-- test_security_baseline.py
+|   |-- test_self_consistency.py
 |   |-- test_split.py
 |   `-- test_supplementary.py
 |-- .env
