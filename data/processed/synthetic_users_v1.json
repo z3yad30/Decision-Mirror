@@ -1,0 +1,959 @@
+{
+  "version": "v1",
+  "seed": 42,
+  "synthetic": true,
+  "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+  "users": [
+    {
+      "user_id": "SYN_QUIZ_ONLY",
+      "profile_type": "quiz_only",
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+      "quiz_observations": [
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q01",
+          "question_id": "Q01",
+          "trait_id": "T01",
+          "score": 0.58,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q02",
+          "question_id": "Q02",
+          "trait_id": "T02",
+          "score": 0.22,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q03",
+          "question_id": "Q03",
+          "trait_id": "T03",
+          "score": 0.37,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q04",
+          "question_id": "Q04",
+          "trait_id": "T04",
+          "score": 0.33,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q05",
+          "question_id": "Q05",
+          "trait_id": "T05",
+          "score": 0.64,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q06",
+          "question_id": "Q06",
+          "trait_id": "T01",
+          "score": 0.61,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q07",
+          "question_id": "Q07",
+          "trait_id": "T02",
+          "score": 0.74,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q08",
+          "question_id": "Q08",
+          "trait_id": "T03",
+          "score": 0.25,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q09",
+          "question_id": "Q09",
+          "trait_id": "T04",
+          "score": 0.45,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q10",
+          "question_id": "Q10",
+          "trait_id": "T05",
+          "score": 0.22,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q11",
+          "question_id": "Q11",
+          "trait_id": "T01",
+          "score": 0.33,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q12",
+          "question_id": "Q12",
+          "trait_id": "T02",
+          "score": 0.5,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q13",
+          "question_id": "Q13",
+          "trait_id": "T03",
+          "score": 0.22,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q14",
+          "question_id": "Q14",
+          "trait_id": "T04",
+          "score": 0.32,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q15",
+          "question_id": "Q15",
+          "trait_id": "T05",
+          "score": 0.59,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q16",
+          "question_id": "Q16",
+          "trait_id": "T01",
+          "score": 0.53,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q17",
+          "question_id": "Q17",
+          "trait_id": "T02",
+          "score": 0.33,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q18",
+          "question_id": "Q18",
+          "trait_id": "T03",
+          "score": 0.55,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q19",
+          "question_id": "Q19",
+          "trait_id": "T04",
+          "score": 0.69,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q20",
+          "question_id": "Q20",
+          "trait_id": "T05",
+          "score": 0.2,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q21",
+          "question_id": "Q21",
+          "trait_id": "T01",
+          "score": 0.68,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q22",
+          "question_id": "Q22",
+          "trait_id": "T02",
+          "score": 0.62,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q23",
+          "question_id": "Q23",
+          "trait_id": "T03",
+          "score": 0.4,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q24",
+          "question_id": "Q24",
+          "trait_id": "T04",
+          "score": 0.29,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        },
+        {
+          "observation_id": "SYN_QUIZ_ONLY_Q25",
+          "question_id": "Q25",
+          "trait_id": "T05",
+          "score": 0.77,
+          "confidence": 0.3,
+          "source": "quiz",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+        }
+      ],
+      "decisions": []
+    },
+    {
+      "user_id": "SYN_BELOW_MIN",
+      "profile_type": "below_t06_minimum",
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+      "quiz_observations": [],
+      "decisions": [
+        {
+          "id": "SYN_BELOW_MIN_01",
+          "date": "2025-05-15",
+          "description": "I picked a quieter desk corner near the window for morning reading.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.45,
+              "confidence": 0.72
+            },
+            "T02": {
+              "score": 0.31,
+              "confidence": 0.87
+            },
+            "T03": {
+              "score": 0.61,
+              "confidence": 0.86
+            },
+            "T04": {
+              "score": 0.69,
+              "confidence": 0.81
+            },
+            "T05": {
+              "score": 0.83,
+              "confidence": 0.78
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_BELOW_MIN_02",
+          "date": "2025-06-19",
+          "description": "I chose a smaller backpack for short weekend bus trips.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.58,
+              "confidence": 0.87
+            },
+            "T02": {
+              "score": 0.62,
+              "confidence": 0.87
+            },
+            "T03": {
+              "score": 0.6,
+              "confidence": 0.84
+            },
+            "T04": {
+              "score": 0.28,
+              "confidence": 0.75
+            },
+            "T05": {
+              "score": 0.42,
+              "confidence": 0.72
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_BELOW_MIN_03",
+          "date": "2025-07-24",
+          "description": "I switched to a weekly grocery list to reduce wasted produce.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.39,
+              "confidence": 0.72
+            },
+            "T02": {
+              "score": 0.42,
+              "confidence": 0.83
+            },
+            "T03": {
+              "score": 0.47,
+              "confidence": 0.77
+            },
+            "T04": {
+              "score": 0.38,
+              "confidence": 0.75
+            },
+            "T05": {
+              "score": 0.81,
+              "confidence": 0.83
+            }
+          },
+          "situational_factor": null
+        }
+      ]
+    },
+    {
+      "user_id": "SYN_MODERATE",
+      "profile_type": "moderate_t06",
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+      "quiz_observations": [],
+      "decisions": [
+        {
+          "id": "SYN_MODERATE_01",
+          "date": "2025-02-24",
+          "description": "I compared two local internet plans before signing a one-year contract.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.62,
+              "confidence": 0.73
+            },
+            "T02": {
+              "score": 0.69,
+              "confidence": 0.73
+            },
+            "T03": {
+              "score": 0.48,
+              "confidence": 0.9
+            },
+            "T04": {
+              "score": 0.63,
+              "confidence": 0.81
+            },
+            "T05": {
+              "score": 0.66,
+              "confidence": 0.87
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_MODERATE_02",
+          "date": "2025-04-05",
+          "description": "I bought a refurbished desk lamp instead of ordering a new model.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.72,
+              "confidence": 0.75
+            },
+            "T02": {
+              "score": 0.27,
+              "confidence": 0.76
+            },
+            "T03": {
+              "score": 0.41,
+              "confidence": 0.74
+            },
+            "T04": {
+              "score": 0.82,
+              "confidence": 0.88
+            },
+            "T05": {
+              "score": 0.44,
+              "confidence": 0.83
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_MODERATE_03",
+          "date": "2025-05-15",
+          "description": "I joined a Saturday running group after checking the weekly route length.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.49,
+              "confidence": 0.88
+            },
+            "T02": {
+              "score": 0.53,
+              "confidence": 0.75
+            },
+            "T03": {
+              "score": 0.4,
+              "confidence": 0.81
+            },
+            "T04": {
+              "score": 0.41,
+              "confidence": 0.82
+            },
+            "T05": {
+              "score": 0.79,
+              "confidence": 0.78
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_MODERATE_04",
+          "date": "2025-06-24",
+          "description": "I moved my monthly savings transfer to the first day after payday.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.38,
+              "confidence": 0.9
+            },
+            "T02": {
+              "score": 0.56,
+              "confidence": 0.72
+            },
+            "T03": {
+              "score": 0.28,
+              "confidence": 0.72
+            },
+            "T04": {
+              "score": 0.63,
+              "confidence": 0.86
+            },
+            "T05": {
+              "score": 0.5,
+              "confidence": 0.71
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_MODERATE_05",
+          "date": "2025-08-03",
+          "description": "I kept my older bicycle and replaced only the worn brake pads.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.48,
+              "confidence": 0.9
+            },
+            "T02": {
+              "score": 0.57,
+              "confidence": 0.89
+            },
+            "T03": {
+              "score": 0.77,
+              "confidence": 0.7
+            },
+            "T04": {
+              "score": 0.68,
+              "confidence": 0.84
+            },
+            "T05": {
+              "score": 0.57,
+              "confidence": 0.75
+            }
+          },
+          "situational_factor": null
+        }
+      ]
+    },
+    {
+      "user_id": "SYN_OMAR",
+      "profile_type": "omar_reference",
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+      "quiz_observations": [],
+      "decisions": [
+        {
+          "id": "SYN_OMAR_01",
+          "date": "2024-02-11",
+          "description": "I took a smaller workshop room after comparing several lease terms.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.43,
+              "confidence": 0.82
+            },
+            "T02": {
+              "score": 0.34,
+              "confidence": 0.78
+            },
+            "T03": {
+              "score": 0.3,
+              "confidence": 0.72
+            },
+            "T04": {
+              "score": 0.62,
+              "confidence": 0.81
+            },
+            "T05": {
+              "score": 0.4,
+              "confidence": 0.75
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_OMAR_02",
+          "date": "2024-04-03",
+          "description": "I booked a mountain lodge only after reviewing the cancellation options.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.48,
+              "confidence": 0.84
+            },
+            "T02": {
+              "score": 0.41,
+              "confidence": 0.8
+            },
+            "T03": {
+              "score": 0.4,
+              "confidence": 0.76
+            },
+            "T04": {
+              "score": 0.58,
+              "confidence": 0.79
+            },
+            "T05": {
+              "score": 0.45,
+              "confidence": 0.78
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_OMAR_03",
+          "date": "2024-07-22",
+          "description": "I replaced an aging screen with a refurbished unit after testing samples.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.52,
+              "confidence": 0.86
+            },
+            "T02": {
+              "score": 0.48,
+              "confidence": 0.82
+            },
+            "T03": {
+              "score": 0.5,
+              "confidence": 0.8
+            },
+            "T04": {
+              "score": 0.6,
+              "confidence": 0.83
+            },
+            "T05": {
+              "score": 0.5,
+              "confidence": 0.81
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_OMAR_04",
+          "date": "2024-10-14",
+          "description": "I delayed a neighborhood planting plot until the annual fee was confirmed.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.57,
+              "confidence": 0.88
+            },
+            "T02": {
+              "score": 0.55,
+              "confidence": 0.84
+            },
+            "T03": {
+              "score": 0.6,
+              "confidence": 0.82
+            },
+            "T04": {
+              "score": 0.56,
+              "confidence": 0.85
+            },
+            "T05": {
+              "score": 0.55,
+              "confidence": 0.83
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_OMAR_05",
+          "date": "2025-01-08",
+          "description": "A rail service interruption reshaped my route choice for the regional fair.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.16,
+              "confidence": 0.7
+            },
+            "T02": {
+              "score": 0.61,
+              "confidence": 0.7
+            },
+            "T03": {
+              "score": 0.65,
+              "confidence": 0.7
+            },
+            "T04": {
+              "score": 0.55,
+              "confidence": 0.7
+            },
+            "T05": {
+              "score": 0.61,
+              "confidence": 0.7
+            }
+          },
+          "situational_factor": {
+            "category": "external_constraint",
+            "description": "A temporary rail disruption limited the available routes."
+          }
+        },
+        {
+          "id": "SYN_OMAR_06",
+          "date": "2025-03-17",
+          "description": "I chose a flexible evening course instead of the fixed-term cohort.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.19,
+              "confidence": 0.76
+            },
+            "T02": {
+              "score": 0.63,
+              "confidence": 0.77
+            },
+            "T03": {
+              "score": 0.65,
+              "confidence": 0.78
+            },
+            "T04": {
+              "score": 0.49,
+              "confidence": 0.79
+            },
+            "T05": {
+              "score": 0.64,
+              "confidence": 0.78
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_OMAR_07",
+          "date": "2025-06-02",
+          "description": "I scheduled a repair visit after the replacement parts arrived.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.24,
+              "confidence": 0.78
+            },
+            "T02": {
+              "score": 0.66,
+              "confidence": 0.79
+            },
+            "T03": {
+              "score": 0.7,
+              "confidence": 0.8
+            },
+            "T04": {
+              "score": 0.46,
+              "confidence": 0.81
+            },
+            "T05": {
+              "score": 0.6,
+              "confidence": 0.8
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_OMAR_08",
+          "date": "2025-09-11",
+          "description": "I shared a workroom to keep the recurring monthly cost manageable.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.29,
+              "confidence": 0.8
+            },
+            "T02": {
+              "score": 0.69,
+              "confidence": 0.81
+            },
+            "T03": {
+              "score": 0.75,
+              "confidence": 0.82
+            },
+            "T04": {
+              "score": 0.42,
+              "confidence": 0.83
+            },
+            "T05": {
+              "score": 0.57,
+              "confidence": 0.82
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_OMAR_09",
+          "date": "2026-02-26",
+          "description": "I returned to one project outline after comparing notes from earlier attempts.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.34,
+              "confidence": 0.82
+            },
+            "T02": {
+              "score": 0.72,
+              "confidence": 0.83
+            },
+            "T03": {
+              "score": null,
+              "confidence": 0.0,
+              "null_reason": "The narrative does not provide evidence relevant to T03."
+            },
+            "T04": {
+              "score": 0.38,
+              "confidence": 0.84
+            },
+            "T05": {
+              "score": 0.53,
+              "confidence": 0.84
+            }
+          },
+          "situational_factor": null
+        }
+      ]
+    },
+    {
+      "user_id": "SYN_MIXED_STATUS",
+      "profile_type": "mixed_status",
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+      "quiz_observations": [],
+      "decisions": [
+        {
+          "id": "SYN_MIXED_01",
+          "date": "2025-05-31",
+          "description": "I selected a morning language class that fit around my commute.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.63,
+              "confidence": 0.72
+            },
+            "T02": {
+              "score": 0.51,
+              "confidence": 0.79
+            },
+            "T03": {
+              "score": 0.82,
+              "confidence": 0.88
+            },
+            "T04": {
+              "score": 0.41,
+              "confidence": 0.8
+            },
+            "T05": {
+              "score": 0.36,
+              "confidence": 0.88
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_MIXED_02",
+          "date": "2025-06-30",
+          "description": "I renewed my library card instead of buying reference books.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.77,
+              "confidence": 0.76
+            },
+            "T02": {
+              "score": 0.63,
+              "confidence": 0.82
+            },
+            "T03": {
+              "score": 0.34,
+              "confidence": 0.85
+            },
+            "T04": {
+              "score": 0.57,
+              "confidence": 0.86
+            },
+            "T05": {
+              "score": 0.57,
+              "confidence": 0.7
+            }
+          },
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_MIXED_03",
+          "date": "2025-07-30",
+          "description": "I am weighing whether to rent a storage locker for seasonal gear.",
+          "status": "pending",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {},
+          "situational_factor": null
+        },
+        {
+          "id": "SYN_MIXED_04",
+          "date": "2025-08-29",
+          "description": "I considered switching to an overnight shift but dropped the idea.",
+          "status": "rejected",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {},
+          "situational_factor": null
+        }
+      ]
+    },
+    {
+      "user_id": "SYN_SITUATIONAL",
+      "profile_type": "situational_factor",
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+      "quiz_observations": [],
+      "decisions": [
+        {
+          "id": "SYN_SITUATIONAL_01",
+          "date": "2025-08-19",
+          "description": "A sudden power outage forced me to submit the form from a nearby cafe.",
+          "status": "approved",
+          "synthetic": true,
+          "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+          "traits": {
+            "T01": {
+              "score": 0.44,
+              "confidence": 0.7
+            },
+            "T02": {
+              "score": 0.81,
+              "confidence": 0.88
+            },
+            "T03": {
+              "score": 0.75,
+              "confidence": 0.76
+            },
+            "T04": {
+              "score": 0.28,
+              "confidence": 0.88
+            },
+            "T05": {
+              "score": 0.82,
+              "confidence": 0.72
+            }
+          },
+          "situational_factor": {
+            "category": "external_constraint",
+            "description": "A neighborhood power outage prevented working from home."
+          }
+        }
+      ]
+    }
+  ]
+}
