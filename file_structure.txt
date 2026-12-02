@@ -203,7 +203,9 @@ Decision-Mirror/
 |       |   |-- __init__.py
 |       |   `-- self_consistency.py
 |       |-- quiz/
-|       |   `-- __init__.py
+|       |   |-- __init__.py
+|       |   |-- content.py
+|       |   `-- scoring.py
 |       |-- retrieval/
 |       |   `-- __init__.py
 |       |-- sessions/
@@ -227,6 +229,7 @@ Decision-Mirror/
 |   |-- test_prompt_leakage.py
 |   |-- test_prompt_loader.py
 |   |-- test_quiz_content.py
+|   |-- test_quiz_scoring.py
 |   |-- test_runner.py
 |   |-- test_security_baseline.py
 |   |-- test_self_consistency.py
@@ -248,6 +251,4 @@ Decision-Mirror/
 |-- README.md
 |-- requirements.txt
 |-- scoring.py
-|-- shams_review_completed.csv
-|-- test_quiz_content.py
-`-- test_quiz_scoring.py
+`-- shams_review_completed.csv
