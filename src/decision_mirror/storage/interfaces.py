@@ -1,5 +1,10 @@
 from abc import ABC, abstractmethod
-from typing import Any
+
+from decision_mirror.common.models import (
+    DecisionRecord,
+    ExtractionResult,
+    TraitObservation,
+)
 
 
 class UserRepository(ABC):
@@ -8,7 +13,7 @@ class UserRepository(ABC):
         pass
 
     @abstractmethod
-    def get_user(self, user_id: str) -> dict[str, Any] | None:
+    def user_exists(self, user_id: str) -> bool:
         pass
 
     @abstractmethod
@@ -21,46 +26,46 @@ class SessionRepository(ABC):
     def create_session(
         self,
         user_id: str,
+        decision_id: str,
         session_id: str,
-        name: str,
-        context_paragraph: str,
         decision_text: str,
-        options: list[str],
-        status: str,
         decision_date: str,
-        approval_date: str | None = None,
+        approval_date: str | None,
+        status: str,
+        prompt_version: str,
+        prompt_sha256: str,
+        model_version: str,
+        advisor_top_choice_approved: bool | None,
+        synthetic: bool,
     ) -> None:
         pass
 
     @abstractmethod
-    def get_session(
-        self,
-        user_id: str,
-        session_id: str,
-    ) -> dict[str, Any] | None:
+    def get_session(self, user_id: str, decision_id: str) -> DecisionRecord | None:
         pass
 
     @abstractmethod
-    def list_sessions(self, user_id: str) -> list[dict[str, Any]]:
+    def list_sessions(self, user_id: str) -> list[DecisionRecord]:
         pass
 
     @abstractmethod
     def update_session_status(
         self,
         user_id: str,
-        session_id: str,
+        decision_id: str,
         status: str,
-        approval_date: str | None = None,
+        approval_date: str | None,
     ) -> None:
         pass
 
 
 class ChatMessageRepository(ABC):
     @abstractmethod
-    def append_message(
+    def append_chat_message(
         self,
         user_id: str,
         session_id: str,
+        message_id: str,
         role: str,
         text: str,
         created_at: str,
@@ -68,11 +73,7 @@ class ChatMessageRepository(ABC):
         pass
 
     @abstractmethod
-    def list_messages(
-        self,
-        user_id: str,
-        session_id: str,
-    ) -> list[dict[str, Any]]:
+    def list_chat_messages(self, user_id: str, session_id: str) -> list[dict]:
         pass
 
 
@@ -81,23 +82,34 @@ class ObservationRepository(ABC):
     def append_observation(
         self,
         user_id: str,
-        session_id: str,
-        trait_id: str,
-        score: float | None,
-        confidence: float,
-        evidence: list[str],
-        situational_factor: dict[str, Any] | None,
-        context_notes: str | None,
-        source: str,
+        extraction_result_id: str | None,
+        quiz_response_id: str | None,
+        observation: TraitObservation,
+        created_at: str,
     ) -> None:
         pass
 
     @abstractmethod
-    def list_observations(
+    def list_decision_observations(
         self,
         user_id: str,
-        session_id: str | None = None,
-    ) -> list[dict[str, Any]]:
+        decision_id: str,
+    ) -> list[TraitObservation]:
+        pass
+
+    @abstractmethod
+    def list_quiz_observations(
+        self,
+        user_id: str,
+        quiz_response_id: str,
+    ) -> list[TraitObservation]:
+        pass
+
+    @abstractmethod
+    def list_user_observations(
+        self,
+        user_id: str,
+    ) -> list[TraitObservation]:
         pass
 
 
@@ -106,15 +118,8 @@ class ExtractionResultRepository(ABC):
     def save_extraction_result(
         self,
         user_id: str,
-        session_id: str,
         decision_id: str,
-        extraction_status: str,
-        traits: list[dict[str, Any]],
-        model_version: str,
-        prompt_version: str,
-        prompt_sha256: str,
-        error: str | None = None,
-        validation: dict[str, Any] | None = None,
+        result: ExtractionResult,
     ) -> None:
         pass
 
@@ -122,6 +127,6 @@ class ExtractionResultRepository(ABC):
     def get_extraction_result(
         self,
         user_id: str,
-        session_id: str,
-    ) -> dict[str, Any] | None:
+        decision_id: str,
+    ) -> ExtractionResult | None:
         pass
