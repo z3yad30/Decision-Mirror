@@ -12,16 +12,25 @@ def test_storage_sql_statements_are_literal_strings():
             continue
         if node.func.attr not in {"execute", "executemany", "executescript"}:
             continue
-        if not node.args:
-            continue
-        sql_calls.append(node)
+        sql_argument = node.args[0] if node.args else next(
+            (
+                keyword.value
+                for keyword in node.keywords
+                if keyword.arg in {"sql", "query"}
+            ),
+            None,
+        )
+        sql_calls.append((node, sql_argument))
 
     assert sql_calls, "Expected SQLite statements in SQLiteStore"
     dynamic_statements = [
-        (call.lineno, ast.unparse(call.args[0]))
-        for call in sql_calls
-        if not isinstance(call.args[0], ast.Constant)
-        or not isinstance(call.args[0].value, str)
+        (
+            call.lineno,
+            ast.unparse(sql_argument) if sql_argument is not None else "<missing SQL argument>",
+        )
+        for call, sql_argument in sql_calls
+        if not isinstance(sql_argument, ast.Constant)
+        or not isinstance(sql_argument.value, str)
     ]
     assert not dynamic_statements, (
         "SQL text must be a string literal; bind runtime values with placeholders. "
