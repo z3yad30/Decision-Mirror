@@ -151,7 +151,8 @@ supplementary addendum. No API key is needed for this reproduction.
 - [x] WP2 Storage layer: design and SQLite implementation (Ahmed Osama)
 - [x] WP6 Quiz module: Wave 1 content and server-side key (Shams)
 - [x] WP7 Security and privacy: Wave 1 baseline, notice, and secret scanner (Mohamed Esawy)
-- [ ] WP5 Human evidence review (Mohamed Ali and Shams); two separate coding-agent passes are summarized separately
+- [x] WP5 Session state machine (Mohamed Ali); pending/approved/rejected transitions and reminder boundary implemented
+- [ ] WP5 Human evidence review (Mohamed Ali and Shams); human sign-off remains pending
 
 ## Data
 

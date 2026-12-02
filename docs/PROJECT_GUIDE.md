@@ -816,3 +816,16 @@ The comparison is recorded in
 These passes are technical agent reviews, not human approvals. Mohamed Ali
 and Shams must complete their own human reviews and sign the Task 4 report;
 the human-review requirement remains pending.
+
+## Task 5 — WP5 Session state machine
+
+The pure session lifecycle module is at
+[`state.py`](../src/decision_mirror/sessions/state.py).
+It allows only `pending -> approved` and `pending -> rejected`; approved and
+rejected states are final. Approval sets `approval_date` and preserves
+`decision_date`, while rejection changes only `status`. Reminder calculations
+use the caller-provided time and `Settings.reminder_days`, with no clock or I/O.
+
+Regression coverage is in
+[`test_session_state.py`](../tests/test_session_state.py),
+including every status/event combination and exact reminder boundaries.
