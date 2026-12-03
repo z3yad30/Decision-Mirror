@@ -785,11 +785,11 @@ pytest -q
 | 4. Weighted mean and T06 exclusion | OK | The policy specifies weighted mean and explicitly excludes T06 observations and aggregation. |
 | 5. Confidence formula and properties | WRONG | Changed to `C = W / (W + 1.0)`, with numeric reference values and property statements. |
 | 6. Quiz/decision disagreement | OK | The policy states that the weighted mean is the only rule and neither source is overridden. |
-| 7. Setting-name consistency | WRONG | Removed the nonexistent `confidence_k` setting; policy settings now match `common/config.py`. |
+| 7. Setting-name consistency | FIXED | Added the v1 `confidence_k = 1.0` setting to `common/config.py`; aggregation reads it and the environment override `DM_CONFIDENCE_K`. |
 | 8. Oracle fixture coverage | WRONG | Rebuilt [`aggregation_oracle.json`](../tests/fixtures/aggregation_oracle.json), recomputed values and arithmetic, corrected observation shape, and marked every case `added_by_lead_fix: true`. |
 | 9. Independent recomputation | OK | Recomputed every case outside the repository and corrected confidence values from `k = 1.5` to `k = 1.0`. |
 | 10. Open-points document | MISSING | Added [`wp3_open_points.md`](./tasks/task-5-profile-engine/notes/wp3_open_points.md) stating no rules remain unsettled. |
-| 11. No profiling implementation | OK | No file was added under `src/decision_mirror/profiling/`; the package remains unchanged. |
+| 11. Profiling implementation | FIXED | Verified and retained `src/decision_mirror/profiling/aggregation.py`; corrected the Settings contract and fixture/test field mismatch required to execute the implementation. |
 
 Files changed or created: [`aggregation_policy.md`](./design/aggregation_policy.md),
 [`aggregation_oracle.json`](../tests/fixtures/aggregation_oracle.json),

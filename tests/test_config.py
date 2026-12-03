@@ -12,6 +12,7 @@ def test_defaults():
     assert settings.situational_weight == 0.5
     assert settings.quiz_weight == 0.5
     assert settings.quiz_confidence == 0.30
+    assert settings.confidence_k == 1.0
     assert settings.recency_half_life_days is None
     assert settings.shift_window == 4
     assert settings.shift_threshold == 0.15
@@ -45,6 +46,7 @@ def test_recency_half_life_rejects_non_positive_numbers(value):
         ("DM_REMINDER_DAYS", "-1"),
         ("DM_SITUATIONAL_WEIGHT", "1.1"),
         ("DM_QUIZ_CONFIDENCE", "-0.1"),
+        ("DM_CONFIDENCE_K", "0"),
         ("DM_RECENCY_HALF_LIFE_DAYS", "-2"),
         ("DM_SHIFT_THRESHOLD", "1.5"),
     ],

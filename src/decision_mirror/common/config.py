@@ -20,6 +20,8 @@ class Settings(BaseModel):
     quiz_weight: float = Field(default=0.5, ge=0.0, le=1.0)
     # PROPOSED: fixed low confidence used for quiz observations.
     quiz_confidence: float = Field(default=0.30, ge=0.0, le=1.0)
+    # Fixed v1 confidence-rule constant.
+    confidence_k: float = Field(default=1.0, gt=0.0)
     # PROPOSED: no recency decay in the first version.
     recency_half_life_days: float | None = Field(default=None)
     # PROPOSED: calibrated synthetic shift window.
