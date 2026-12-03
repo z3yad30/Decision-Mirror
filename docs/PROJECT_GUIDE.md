@@ -719,7 +719,15 @@ pytest -q
 | 6. Storage isolation scope | OK | No storage implementation or other storage work package files were touched. |
 | 7. Frozen Task 4 files | OK | Frozen files remain limited to the Task 4 manifest and were verified by SHA-256 before Task 5 changes. |
 
-Wave 2 isolation tests remain blocked until the WP2 storage implementation is merged.
+**Authored by: coding agent — 2026-12-04**
+
+Wave 2 verification now uses the merged real SQLite storage layer:
+
+- [`test_user_isolation.py`](../tests/test_user_isolation.py) creates separate A and B users and exercises every abstract method from the storage repository interfaces, including account deletion with B's data retained.
+- The isolation suite also checks cross-user reads and updates, quiz/decision observations, extraction results, chat messages, and SQL-like text stored verbatim.
+- [`test_sql_construction_static.py`](../tests/test_sql_construction_static.py) parses every Python file under `storage/` with `ast` and rejects f-strings, `BinOp(Add)`, `BinOp(Mod)`, `.format()` calls, and non-literal SQL arguments used with SQLite execute methods.
+- The targeted security suite passed with `24 passed`; the full pytest suite passed with `302 passed, 1 skipped`.
+- No storage implementation weakness was found, so no storage code or decision-log entry was required for this prompt.
 
 Run the narrow baseline test and repository scanner with:
 
