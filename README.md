@@ -153,6 +153,7 @@ supplementary addendum. No API key is needed for this reproduction.
 - [x] WP6 Quiz module: client-safe content, server-side key, and fixed-anchor scoring (Shams)
 - [x] WP7 Security and privacy: Wave 1 baseline, notice, and secret scanner (Mohamed Esawy)
 - [x] WP5 Session state machine (Mohamed Ali); pending/approved/rejected transitions and reminder boundary implemented
+- [x] WP8 Synthetic data generator and labelling guard (Roney)
 - [ ] WP5 Human evidence review (Mohamed Ali and Shams); human sign-off remains pending
 
 ## Data

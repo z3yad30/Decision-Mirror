@@ -25,3 +25,5 @@ P6 — The approved brief Chapter 3-aligned WP2 design is authoritative over the
 
 P7 — 2026-12-04: I added `confidence_k = 1.0` with a positive-only Pydantic constraint to `Settings` because the aggregation engine uses the policy's fixed v1 confidence constant and the assigned checklist requires tunable constants to come from `Settings`.
 P7 — 2026-12-04: I corrected `test_aggregation.py` to read the policy/source-model field `situational_factor` from oracle records instead of the obsolete `situational_category` key; no oracle values or frozen files were changed.
+
+P8 — 2026-12-04: I extended `refuse_unlabelled` to validate nested `users`, `decisions`, and `quiz_observations` in synthetic payloads and updated the CLI to guard the complete payload before writing it; no frozen files or synthetic Omar values were changed.

@@ -17,14 +17,30 @@ TRAIT_IDS = ("T01", "T02", "T03", "T04", "T05")
 def refuse_unlabelled(records: Iterable[dict[str, Any]]) -> None:
     """Raise ValueError if any record lacks valid synthetic labelling.
 
-    Checks the top-level record as well as any nested ``decisions`` or
-    ``quiz_observations`` lists.
+    Checks the top-level record as well as any nested ``users``,
+    ``decisions`` or ``quiz_observations`` lists.
     """
     if isinstance(records, dict):
         records = [records]
 
     for index, record in enumerate(records):
         _validate_single_record(record, context=f"record[{index}]")
+
+        for user_idx, user in enumerate(record.get("users", [])):
+            _validate_single_record(
+                user,
+                context=f"record[{index}].users[{user_idx}]",
+            )
+            for dec_idx, decision in enumerate(user.get("decisions", [])):
+                _validate_single_record(
+                    decision,
+                    context=f"record[{index}].users[{user_idx}].decisions[{dec_idx}]",
+                )
+            for obs_idx, obs in enumerate(user.get("quiz_observations", [])):
+                _validate_single_record(
+                    obs,
+                    context=f"record[{index}].users[{user_idx}].quiz_observations[{obs_idx}]",
+                )
 
         for dec_idx, decision in enumerate(record.get("decisions", [])):
             _validate_single_record(

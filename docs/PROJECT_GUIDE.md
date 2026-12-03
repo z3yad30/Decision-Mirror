@@ -844,3 +844,22 @@ use the caller-provided time and `Settings.reminder_days`, with no clock or I/O.
 Regression coverage is in
 [`test_session_state.py`](../tests/test_session_state.py),
 including every status/event combination and exact reminder boundaries.
+
+## Task 5 — WP8 Synthetic data generator
+
+**Authored by: coding agent — 2026-12-04**
+
+The WP8 generator is in
+[`synthetic.py`](../src/decision_mirror/common/synthetic.py), with the seed-42
+CLI at [`make_synthetic_users.py`](../scripts/make_synthetic_users.py).
+It emits six explicitly labelled synthetic users and the generated
+[`synthetic_users_v1.json`](../data/processed/synthetic_users_v1.json).
+The labelling guard rejects missing or false `synthetic` flags and missing,
+blank `synthetic_label` values across top-level payloads, users, decisions,
+and quiz observations.
+
+Regression coverage is in
+[`test_synthetic.py`](../tests/test_synthetic.py), covering determinism,
+labelling, stripped-record refusal, Omar scenario parity, user/decision counts,
+invented gold-free text, model-record validation, and past ascending dates.
+No API or LLM call is involved.
