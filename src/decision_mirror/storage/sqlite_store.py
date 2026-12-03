@@ -1,0 +1,659 @@
+import json
+import sqlite3
+from datetime import date, datetime, timezone
+
+from decision_mirror.common.models import (
+    DecisionRecord,
+    ExtractionError,
+    ExtractionResult,
+    ExtractionTrait,
+    ExtractionValidation,
+    SessionStatus,
+    TRAIT_NAMES,
+    TraitObservation,
+)
+
+from .interfaces import (
+    ChatMessageRepository,
+    ExtractionResultRepository,
+    ObservationRepository,
+    SessionRepository,
+    UserRepository,
+)
+
+
+class SQLiteStore(
+    UserRepository,
+    SessionRepository,
+    ChatMessageRepository,
+    ObservationRepository,
+    ExtractionResultRepository,
+):
+    def __init__(self, database: str = ":memory:") -> None:
+        self.connection = sqlite3.connect(database)
+        self.connection.row_factory = sqlite3.Row
+        self.connection.execute("PRAGMA foreign_keys = ON")
+        self._create_schema()
+
+    @staticmethod
+    def _iso_utc(value: str | date | datetime) -> str:
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
+            return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+        if isinstance(value, date):
+            return value.isoformat()
+        text = str(value)
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    @staticmethod
+    def _date_iso(value: str | date | datetime) -> str:
+        if isinstance(value, datetime):
+            return value.date().isoformat()
+        if isinstance(value, date):
+            return value.isoformat()
+        return str(value)[:10]
+
+    def _create_schema(self) -> None:
+        self.connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                user_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS account_deletion_marker (
+                user_id TEXT PRIMARY KEY
+            );
+            CREATE TABLE IF NOT EXISTS sessions (
+                decision_id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL UNIQUE,
+                user_id TEXT NOT NULL,
+                decision_text TEXT NOT NULL,
+                decision_date TEXT NOT NULL,
+                approval_date TEXT,
+                status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+                prompt_version TEXT NOT NULL,
+                prompt_sha256 TEXT NOT NULL,
+                model_version TEXT NOT NULL,
+                advisor_top_choice_approved INTEGER,
+                synthetic INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                message_id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('user','system')),
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS quiz_responses (
+                quiz_response_id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                question_id TEXT NOT NULL,
+                selected_answer TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS extraction_results (
+                decision_id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL UNIQUE,
+                user_id TEXT NOT NULL,
+                extraction_status TEXT NOT NULL CHECK (extraction_status IN ('success','insufficient_evidence','error')),
+                prompt_version TEXT NOT NULL,
+                prompt_sha256 TEXT NOT NULL,
+                model_version TEXT NOT NULL,
+                error_type TEXT,
+                error_message TEXT,
+                schema_valid INTEGER,
+                semantic_valid INTEGER,
+                warnings_json TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (decision_id) REFERENCES sessions(decision_id) ON DELETE CASCADE,
+                FOREIGN KEY (session_id) REFERENCES sessions(session_id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS observations (
+                observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL,
+                extraction_result_id TEXT,
+                quiz_response_id TEXT,
+                trait_id TEXT NOT NULL,
+                score REAL,
+                confidence REAL NOT NULL CHECK (confidence >= 0.0 AND confidence <= 1.0),
+                evidence_json TEXT NOT NULL,
+                situational_factor_json TEXT,
+                context_notes TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (source IN ('quiz','decision')),
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+                FOREIGN KEY (extraction_result_id) REFERENCES extraction_results(decision_id) ON DELETE CASCADE,
+                FOREIGN KEY (quiz_response_id) REFERENCES quiz_responses(quiz_response_id) ON DELETE CASCADE,
+                CHECK (
+                    (source = 'decision' AND extraction_result_id IS NOT NULL AND quiz_response_id IS NULL)
+                    OR
+                    (source = 'quiz' AND quiz_response_id IS NOT NULL AND extraction_result_id IS NULL)
+                )
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_decision_observation
+                ON observations(extraction_result_id, trait_id)
+                WHERE extraction_result_id IS NOT NULL;
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_observation
+                ON observations(quiz_response_id, trait_id)
+                WHERE quiz_response_id IS NOT NULL;
+
+            CREATE TRIGGER IF NOT EXISTS observations_no_update
+            BEFORE UPDATE ON observations
+            BEGIN
+                SELECT RAISE(ABORT, 'observations are append-only');
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS observations_no_delete
+            BEFORE DELETE ON observations
+            WHEN NOT EXISTS (
+                SELECT 1 FROM account_deletion_marker
+                WHERE user_id = OLD.user_id
+            )
+            BEGIN
+                SELECT RAISE(ABORT, 'observations are append-only');
+            END;
+            """
+        )
+        self.connection.commit()
+
+    def _require_user(self, user_id: str) -> None:
+        if not self.user_exists(user_id):
+            raise ValueError(f"Unknown user: {user_id}")
+
+    def _require_session(self, user_id: str, decision_id: str) -> sqlite3.Row:
+        row = self.connection.execute(
+            "SELECT * FROM sessions WHERE user_id = ? AND decision_id = ?",
+            (user_id, decision_id),
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"Decision {decision_id!r} does not belong to user {user_id!r}")
+        return row
+
+    def create_user(self, user_id: str, created_at: str) -> None:
+        self.connection.execute(
+            "INSERT INTO users (user_id, created_at) VALUES (?, ?)",
+            (user_id, self._iso_utc(created_at)),
+        )
+        self.connection.commit()
+
+    def user_exists(self, user_id: str) -> bool:
+        return self.connection.execute(
+            "SELECT 1 FROM users WHERE user_id = ?", (user_id,)
+        ).fetchone() is not None
+
+    def get_user(self, user_id: str) -> dict | None:
+        row = self.connection.execute(
+            "SELECT user_id, created_at FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def delete_user(self, user_id: str) -> None:
+        self._require_user(user_id)
+        try:
+            self.connection.execute("BEGIN")
+            self.connection.execute(
+                "INSERT INTO account_deletion_marker (user_id) VALUES (?)",
+                (user_id,),
+            )
+            self.connection.execute(
+                "DELETE FROM observations WHERE user_id = ?", (user_id,)
+            )
+            self.connection.execute(
+                "DELETE FROM extraction_results WHERE user_id = ?", (user_id,)
+            )
+            self.connection.execute(
+                "DELETE FROM quiz_responses WHERE user_id = ?", (user_id,)
+            )
+            self.connection.execute(
+                "DELETE FROM chat_messages WHERE user_id = ?", (user_id,)
+            )
+            self.connection.execute(
+                "DELETE FROM sessions WHERE user_id = ?", (user_id,)
+            )
+            self.connection.execute(
+                "DELETE FROM users WHERE user_id = ?", (user_id,)
+            )
+            self.connection.execute(
+                "DELETE FROM account_deletion_marker WHERE user_id = ?", (user_id,)
+            )
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            self.connection.execute(
+                "DELETE FROM account_deletion_marker WHERE user_id = ?", (user_id,)
+            )
+            raise
+
+    def create_session(
+        self,
+        user_id: str,
+        decision_id: str,
+        session_id: str,
+        decision_text: str,
+        decision_date: str,
+        approval_date: str | None,
+        status: str,
+        prompt_version: str,
+        prompt_sha256: str,
+        model_version: str,
+        advisor_top_choice_approved: bool | None,
+        synthetic: bool,
+    ) -> None:
+        self._require_user(user_id)
+        if status not in {"pending", "approved", "rejected"}:
+            raise ValueError(f"Invalid session status: {status}")
+        if status == "pending" and approval_date is not None:
+            raise ValueError("Pending sessions cannot have an approval date")
+        if status == "approved" and approval_date is None:
+            raise ValueError("Approved sessions require an approval date")
+        self.connection.execute(
+            """
+            INSERT INTO sessions (
+                decision_id, session_id, user_id, decision_text, decision_date,
+                approval_date, status, prompt_version, prompt_sha256,
+                model_version, advisor_top_choice_approved, synthetic
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                decision_id,
+                session_id,
+                user_id,
+                decision_text,
+                self._date_iso(decision_date),
+                self._date_iso(approval_date) if approval_date is not None else None,
+                status,
+                prompt_version,
+                prompt_sha256,
+                model_version,
+                1 if advisor_top_choice_approved else (0 if advisor_top_choice_approved is False else None),
+                1 if synthetic else 0,
+            ),
+        )
+        self.connection.commit()
+
+    def _session_to_model(self, row: sqlite3.Row) -> DecisionRecord:
+        observations = self.list_decision_observations(
+            row["user_id"], row["decision_id"]
+        )
+        return DecisionRecord(
+            decision_id=row["decision_id"],
+            user_id=row["user_id"],
+            session_id=row["session_id"],
+            decision_text=row["decision_text"],
+            decision_date=row["decision_date"],
+            approval_date=row["approval_date"],
+            status=SessionStatus(row["status"]),
+            observations=observations,
+            prompt_version=row["prompt_version"],
+            prompt_sha256=row["prompt_sha256"],
+            model_version=row["model_version"],
+            advisor_top_choice_approved=(
+                None if row["advisor_top_choice_approved"] is None
+                else bool(row["advisor_top_choice_approved"])
+            ),
+            synthetic=bool(row["synthetic"]),
+        )
+
+    def get_session(self, user_id: str, decision_id: str) -> DecisionRecord | None:
+        row = self.connection.execute(
+            "SELECT * FROM sessions WHERE user_id = ? AND decision_id = ?",
+            (user_id, decision_id),
+        ).fetchone()
+        return self._session_to_model(row) if row else None
+
+    def list_sessions(self, user_id: str) -> list[DecisionRecord]:
+        self._require_user(user_id)
+        rows = self.connection.execute(
+            "SELECT * FROM sessions WHERE user_id = ? ORDER BY decision_date, decision_id",
+            (user_id,),
+        ).fetchall()
+        return [self._session_to_model(row) for row in rows]
+
+    def update_session_status(
+        self,
+        user_id: str,
+        decision_id: str,
+        status: str,
+        approval_date: str | None,
+    ) -> None:
+        session = self._require_session(user_id, decision_id)
+        if status not in {"pending", "approved", "rejected"}:
+            raise ValueError(f"Invalid session status: {status}")
+        if status == "pending":
+            approval_date = None
+        elif status == "approved" and approval_date is None:
+            raise ValueError("Approved sessions require an approval date")
+        self.connection.execute(
+            """
+            UPDATE sessions SET status = ?, approval_date = ?
+            WHERE user_id = ? AND decision_id = ?
+            """,
+            (status, self._date_iso(approval_date) if approval_date is not None else None, user_id, decision_id),
+        )
+        self.connection.commit()
+
+    def append_chat_message(
+        self,
+        user_id: str,
+        session_id: str,
+        message_id: str,
+        role: str,
+        text: str,
+        created_at: str,
+    ) -> None:
+        session = self.connection.execute(
+            "SELECT 1 FROM sessions WHERE user_id = ? AND session_id = ?",
+            (user_id, session_id),
+        ).fetchone()
+        if session is None:
+            raise ValueError(f"Session {session_id!r} does not belong to user {user_id!r}")
+        if role not in {"user", "system"}:
+            raise ValueError(f"Invalid message role: {role}")
+        self.connection.execute(
+            """
+            INSERT INTO chat_messages
+            (message_id, session_id, user_id, role, text, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (message_id, session_id, user_id, role, text, self._iso_utc(created_at)),
+        )
+        self.connection.commit()
+
+    def append_message(
+        self,
+        user_id: str,
+        session_id: str,
+        role: str,
+        text: str,
+        created_at: str,
+    ) -> None:
+        count = self.connection.execute(
+            "SELECT COUNT(*) FROM chat_messages"
+        ).fetchone()[0]
+        message_id = "msg-" + str(count + 1)
+        self.append_chat_message(
+            user_id,
+            session_id,
+            message_id,
+            role,
+            text,
+            created_at,
+        )
+
+    def list_messages(self, user_id: str, session_id: str) -> list[dict]:
+        return self.list_chat_messages(user_id, session_id)
+
+    def list_chat_messages(self, user_id: str, session_id: str) -> list[dict]:
+        exists = self.connection.execute(
+            "SELECT 1 FROM sessions WHERE user_id = ? AND session_id = ?",
+            (user_id, session_id),
+        ).fetchone()
+        if exists is None:
+            raise ValueError(f"Session {session_id!r} does not belong to user {user_id!r}")
+        rows = self.connection.execute(
+            """
+            SELECT message_id, session_id, user_id, role, text, created_at
+            FROM chat_messages WHERE user_id = ? AND session_id = ?
+            ORDER BY created_at, message_id
+            """,
+            (user_id, session_id),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def save_quiz_response(
+        self,
+        user_id: str,
+        quiz_response_id: str,
+        question_id: str,
+        selected_answer: str,
+    ) -> None:
+        self._require_user(user_id)
+        self.connection.execute(
+            """
+            INSERT INTO quiz_responses
+            (quiz_response_id, user_id, question_id, selected_answer)
+            VALUES (?, ?, ?, ?)
+            """,
+            (quiz_response_id, user_id, question_id, selected_answer),
+        )
+        self.connection.commit()
+
+    def append_observation(
+        self,
+        user_id: str,
+        extraction_result_id: str | None,
+        quiz_response_id: str | None,
+        observation: TraitObservation,
+        created_at: str,
+    ) -> None:
+        if isinstance(observation, dict):
+            observation = TraitObservation.model_validate(observation)
+        if (extraction_result_id is None) == (quiz_response_id is None):
+            raise ValueError("Exactly one observation owner must be provided")
+        if extraction_result_id is not None:
+            row = self.connection.execute(
+                "SELECT user_id FROM extraction_results WHERE decision_id = ?",
+                (extraction_result_id,),
+            ).fetchone()
+            if row is None or row["user_id"] != user_id:
+                raise ValueError("Extraction result does not belong to user")
+            if str(observation.source) not in {"decision", "Source.DECISION"}:
+                pass
+            if observation.source.value != "decision":
+                raise ValueError("Decision observations require source='decision'")
+        else:
+            row = self.connection.execute(
+                "SELECT user_id FROM quiz_responses WHERE quiz_response_id = ?",
+                (quiz_response_id,),
+            ).fetchone()
+            if row is None or row["user_id"] != user_id:
+                raise ValueError("Quiz response does not belong to user")
+            if observation.source.value != "quiz":
+                raise ValueError("Quiz observations require source='quiz'")
+        situational = (
+            observation.situational_factor.model_dump(mode="json")
+            if observation.situational_factor is not None else None
+        )
+        self.connection.execute(
+            """
+            INSERT INTO observations (
+                user_id, extraction_result_id, quiz_response_id, trait_id,
+                score, confidence, evidence_json, situational_factor_json,
+                context_notes, source, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_id,
+                extraction_result_id,
+                quiz_response_id,
+                observation.trait_id.value,
+                observation.score,
+                observation.confidence,
+                json.dumps(observation.evidence),
+                json.dumps(situational) if situational is not None else None,
+                observation.context_notes,
+                observation.source.value,
+                self._iso_utc(created_at),
+            ),
+        )
+        self.connection.commit()
+
+    def _observation_row(self, row: sqlite3.Row) -> TraitObservation:
+        from decision_mirror.common.models import SituationalFactor
+        situational = json.loads(row["situational_factor_json"]) if row["situational_factor_json"] else None
+        return TraitObservation(
+            trait_id=row["trait_id"],
+            score=row["score"],
+            confidence=row["confidence"],
+            evidence=json.loads(row["evidence_json"]),
+            situational_factor=SituationalFactor.model_validate(situational) if situational else None,
+            context_notes=row["context_notes"],
+            source=row["source"],
+        )
+
+    def list_decision_observations(
+        self,
+        user_id: str,
+        decision_id: str,
+    ) -> list[TraitObservation]:
+        rows = self.connection.execute(
+            """
+            SELECT o.* FROM observations o
+            JOIN extraction_results e ON e.decision_id = o.extraction_result_id
+            WHERE o.user_id = ? AND e.decision_id = ?
+            ORDER BY o.observation_id
+            """,
+            (user_id, decision_id),
+        ).fetchall()
+        return [self._observation_row(row) for row in rows]
+
+    def list_quiz_observations(
+        self,
+        user_id: str,
+        quiz_response_id: str,
+    ) -> list[TraitObservation]:
+        rows = self.connection.execute(
+            """
+            SELECT * FROM observations
+            WHERE user_id = ? AND quiz_response_id = ?
+            ORDER BY observation_id
+            """,
+            (user_id, quiz_response_id),
+        ).fetchall()
+        return [self._observation_row(row) for row in rows]
+
+    def list_user_observations(self, user_id: str) -> list[TraitObservation]:
+        self._require_user(user_id)
+        rows = self.connection.execute(
+            "SELECT * FROM observations WHERE user_id = ? ORDER BY observation_id",
+            (user_id,),
+        ).fetchall()
+        return [self._observation_row(row) for row in rows]
+
+    def save_extraction_result(
+        self,
+        user_id: str,
+        decision_id: str,
+        result: ExtractionResult,
+    ) -> None:
+        session = self._require_session(user_id, decision_id)
+        if session["status"] != "approved":
+            raise ValueError("Extraction results can only be stored for approved sessions")
+        error = result.error
+        validation = result.validation
+        self.connection.execute(
+            """
+            INSERT INTO extraction_results (
+                decision_id, session_id, user_id, extraction_status,
+                prompt_version, prompt_sha256, model_version,
+                error_type, error_message, schema_valid, semantic_valid,
+                warnings_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                decision_id,
+                session["session_id"],
+                user_id,
+                result.extraction_status,
+                result.prompt_version,
+                result.prompt_sha256,
+                result.model_version,
+                error.type if error else None,
+                error.message if error else None,
+                1 if validation.schema_valid else 0,
+                1 if validation.semantic_valid else 0,
+                json.dumps(validation.warnings),
+                self._iso_utc(datetime.now(timezone.utc)),
+            ),
+        )
+        if result.traits is not None:
+            for trait in result.traits:
+                situational = (
+                    trait.situational_factor.model_dump(mode="json")
+                    if trait.situational_factor is not None else None
+                )
+                self.connection.execute(
+                    """
+                    INSERT INTO observations (
+                        user_id, extraction_result_id, quiz_response_id, trait_id,
+                        score, confidence, evidence_json, situational_factor_json,
+                        context_notes, source, created_at
+                    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 'decision', ?)
+                    """,
+                    (
+                        user_id,
+                        decision_id,
+                        trait.trait_id.value,
+                        trait.score,
+                        trait.confidence,
+                        json.dumps(trait.evidence),
+                        json.dumps(situational) if situational is not None else None,
+                        trait.context_notes,
+                        self._iso_utc(datetime.now(timezone.utc)),
+                    ),
+                )
+        self.connection.commit()
+
+    def get_extraction_result(
+        self,
+        user_id: str,
+        decision_id: str,
+    ) -> ExtractionResult | None:
+        row = self.connection.execute(
+            "SELECT * FROM extraction_results WHERE user_id = ? AND decision_id = ?",
+            (user_id, decision_id),
+        ).fetchone()
+        if row is None:
+            return None
+        error = (
+            ExtractionError(type=row["error_type"], message=row["error_message"])
+            if row["error_type"] is not None else None
+        )
+        validation = ExtractionValidation(
+            schema_valid=bool(row["schema_valid"]),
+            semantic_valid=bool(row["semantic_valid"]),
+            warnings=json.loads(row["warnings_json"]) if row["warnings_json"] else [],
+        )
+        traits = [
+            ExtractionTrait(
+                trait_id=o.trait_id,
+                trait_name=TRAIT_NAMES[o.trait_id],
+                score=o.score,
+                confidence=o.confidence,
+                evidence=o.evidence,
+                situational_factor=o.situational_factor,
+                context_notes=o.context_notes,
+            )
+            for o in self.list_decision_observations(user_id, decision_id)
+        ] if row["extraction_status"] != "error" else None
+        return ExtractionResult(
+            decision_id=row["decision_id"],
+            extraction_status=row["extraction_status"],
+            traits=traits,
+            model_version=row["model_version"],
+            prompt_version=row["prompt_version"],
+            prompt_sha256=row["prompt_sha256"],
+            error=error,
+            validation=validation,
+        )
+
+    def close(self) -> None:
+        self.connection.close()
+
+    def __enter__(self) -> "SQLiteStore":
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()

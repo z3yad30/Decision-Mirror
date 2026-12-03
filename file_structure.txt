@@ -11,13 +11,22 @@ Decision-Mirror/
 |   |   |-- .gitkeep
 |   |   |-- eval_set_v1.json
 |   |   |-- MANIFEST.json
-|   |   `-- split_v1.json
+|   |   |-- quiz_content_v1.json
+|   |   |-- quiz_key_v1.json
+|   |   |-- quiz_MANIFEST.json
+|   |   |-- split_v1.json
+|   |   |-- synthetic_users_v1.json
+|   |   `-- synthetic_users_v1.json.sha256
 |   `-- raw/
 |       `-- .gitkeep
 |-- docs/  # Project documentation and source archives
 |   |-- design/
+|   |   |-- aggregation_policy.md
 |   |   |-- Decision Mirror Chapter 3 Architecture and Design (Draft).pdf
-|   |   `-- Decision Mirror Phase 1 Build Plan.pdf
+|   |   |-- Decision Mirror Phase 1 Build Plan.pdf
+|   |   |-- privacy_notice_draft.md
+|   |   |-- security_baseline_stage_ab.md
+|   |   `-- t06_policy.md
 |   |-- ontology/
 |   |   |-- Decision_Mirror_Trait_Ontology.pdf
 |   |   `-- Decision_Mirror_Trait_Ontology_Complete.pdf
@@ -57,7 +66,9 @@ Decision-Mirror/
 |   |       |-- notes/
 |   |       |   |-- lead_fix_decisions.md
 |   |       |   |-- wp1_models_config.md
-|   |       |   `-- wp2_storage_design.md
+|   |       |   |-- wp2_storage_design.md
+|   |       |   |-- wp3_open_points.md
+|   |       |   `-- wp5_agent_review_summary.md
 |   |       |-- source/
 |   |       |   `-- omar_reference_scenario.md
 |   |       |-- 00_task5_brief.md
@@ -118,6 +129,9 @@ Decision-Mirror/
 |   `-- legacy/
 |       |-- ahmed_main_v0.py
 |       `-- README.md
+|-- human_review/
+|   |-- review_pass1_agent.csv
+|   `-- review_pass2_agent.csv
 |-- prompts/  # Versioned model prompts
 |   `-- extraction/
 |       |-- legacy/
@@ -160,10 +174,13 @@ Decision-Mirror/
 |   `-- extraction_result.schema.json
 |-- scripts/  # Project maintenance utilities
 |   |-- build_eval_set.py
+|   |-- build_quiz_content.py
 |   |-- build_task4_report.py
+|   |-- check_secrets.py
 |   |-- compare_runs.py
 |   |-- evaluate_run.py
 |   |-- evaluate_supplementary.py
+|   |-- make_synthetic_users.py
 |   |-- run_extraction.py
 |   `-- update_file_structure.py
 |-- src/  # Decision Mirror application source
@@ -173,7 +190,8 @@ Decision-Mirror/
 |       |-- common/
 |       |   |-- __init__.py
 |       |   |-- config.py
-|       |   `-- models.py
+|       |   |-- models.py
+|       |   `-- synthetic.py
 |       |-- extraction/
 |       |   |-- __init__.py
 |       |   |-- llm_client.py
@@ -182,15 +200,25 @@ Decision-Mirror/
 |       |   |-- prompt_loader.py
 |       |   `-- validation.py
 |       |-- profiling/
-|       |   `-- __init__.py
+|       |   |-- __init__.py
+|       |   `-- self_consistency.py
 |       |-- quiz/
-|       |   `-- __init__.py
+|       |   |-- __init__.py
+|       |   |-- content.py
+|       |   `-- scoring.py
 |       |-- retrieval/
 |       |   `-- __init__.py
+|       |-- sessions/
+|       |   |-- __init__.py
+|       |   `-- state.py
 |       |-- storage/
-|       |   `-- __init__.py
+|       |   |-- __init__.py
+|       |   |-- interfaces.py
+|       |   `-- sqlite_store.py
 |       `-- __init__.py
 |-- tests/  # Automated test suite
+|   |-- fixtures/
+|   |   `-- aggregation_oracle.json
 |   |-- .gitkeep
 |   |-- test_config.py
 |   |-- test_contract.py
@@ -200,13 +228,27 @@ Decision-Mirror/
 |   |-- test_models.py
 |   |-- test_prompt_leakage.py
 |   |-- test_prompt_loader.py
+|   |-- test_quiz_content.py
+|   |-- test_quiz_scoring.py
 |   |-- test_runner.py
+|   |-- test_security_baseline.py
+|   |-- test_self_consistency.py
+|   |-- test_session_state.py
 |   |-- test_split.py
-|   `-- test_supplementary.py
+|   |-- test_storage_contract.py
+|   |-- test_supplementary.py
+|   `-- test_synthetic.py
 |-- .env
 |-- .env.example
 |-- .gitignore
+|-- build_quiz_content.py
+|-- content.py
 |-- file_structure.txt
 |-- pyproject.toml
+|-- quiz_content_v1.json
+|-- quiz_key_v1.json
+|-- quiz_MANIFEST.json
 |-- README.md
-`-- requirements.txt
+|-- requirements.txt
+|-- scoring.py
+`-- shams_review_completed.csv

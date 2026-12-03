@@ -1,0 +1,30 @@
+# Security baseline - Stages A/B
+
+**Status:** DRAFT for supervisor and team review
+
+**Owner:** WP7 - Mohamed Esawy Elmeshad
+
+**Scope:** Stage A components and Stage B components described by the Task 5 brief. This baseline does not claim that an implementation control has been merged merely because it is written here.
+
+## Threat table
+
+| Threat | Control | Requirement supported | How it will be tested | OWASP reference |
+|---|---|---|---|---|
+| Cross-user data access: one user reads, lists, changes, or deletes another user's profile, decisions, chats, observations, or extraction results. | Require a `user_id` for every repository operation and scope all reads, writes, and deletion to that user. Keep storage and repository boundaries consistent with NFR-03. | NFR-03 - each user's profile, history, and chats are visible only to that user; transit and storage protection | Two-user isolation tests create users A and B and cover each repository method. The tests verify that B cannot read or mutate A's records and that deleting A does not affect B. SQL-like text is treated as data. | OWASP Top 10:2021 A01 Broken Access Control |
+| SQL injection through user-controlled text or identifiers. | Use parameterized SQL for every query. Never concatenate or format user input into SQL. | NFR-03 - access-controlled storage; NFR-05 - secure handling of user text | A static source test rejects SQL built with f-strings or string concatenation. The isolation suite stores `'; DROP TABLE users; --` as plain text and verifies that the schema and other rows remain intact. | OWASP Top 10:2021 A03 Injection |
+| Tampering with the append-only history: updating or deleting an observation, or changing derived history out of sequence. | Expose only append/read operations for observations. Add append-only database enforcement and a narrowly defined exception only for complete account deletion. | NFR-03 - access-controlled history; NFR-05 - integrity of sensitive text and profile data | Storage contract tests check that update and row-level delete fail and that `delete_user(user_id)` is the only account-deletion exception. Existing in-memory and file-database storage contracts are rerun where storage is merged. | OWASP Top 10:2021 A04 Insecure Design and A08 Software and Data Integrity Failures |
+| Leaked keys in the repository or logs: Groq credentials or private-key material become visible. | Keep `.env` local and ignored, keep `.env.example` empty, never log key values, and use `.env` only for runtime configuration. | NFR-05 - API keys are never stored in the repository; NFR-03 - sensitive data protection | `scripts/check_secrets.py` and `tests/test_security_baseline.py` scan tracked files for `gsk_` values, non-empty `GROQ_API_KEY` assignments, private-key blocks, and tracked `.env` files. Scanner output reports file and line but never the secret. | OWASP Top 10:2021 A02 Cryptographic Failures and A09 Security Logging and Monitoring Failures; LLM Top 10:2025 LLM02 Sensitive Information Disclosure |
+| Mislabelled synthetic data is shown as real user or measured data. | Every synthetic record is marked synthetic, uses an unmistakable synthetic label and ID convention, and is refused when sent as unlabelled demo data. | NFR-10 - synthetic/demo data is labelled as synthetic everywhere | WP8 tests verify deterministic output, the synthetic flag, ID/label conventions, the refuse-unlabelled guard, and exact match with the Omar synthetic scenario. UI/demo integration tests must display a synthetic badge. | OWASP Top 10:2021 A08 Software and Data Integrity Failures |
+| Incomplete account deletion leaves profile, history, chats, observations, extraction results, or quiz responses behind. | Implement a transactional `delete_user(user_id)` path that removes every row owned by that user while preserving every other user's rows. | NFR-04 - user deletion; NFR-03 - only the owner may access the data | Storage contract tests cover zero rows for the deleted user across all tables and unchanged rows for another user. Isolation tests verify post-deletion invisibility. Backup, export, and operational-log physical deletion require a separate launch review. | OWASP Top 10:2021 A04 Insecure Design |
+| The unfrozen quiz answer key reaches the client. | Serve only client-safe quiz content. Keep target answers and gold values server-side and outside client-facing imports. | NFR-05 - only whitelisted, non-secret fields reach user-facing or LLM components | WP6 `test_quiz_content.py` verifies that served quiz JSON has no gold fields and that all 125 quiz answers map through the server-side key. A client bundle/source scan verifies the key module is not importable or shipped. | OWASP Top 10:2021 A05 Security Misconfiguration; LLM Top 10:2025 LLM06 Excessive Agency only if the key-driven scoring role is exposed to an untrusted client |
+
+## Additional controls from the approved drafts
+
+| Threat/control | Requirement | Test and evidence |
+|---|---|---|
+| Treat decision text as data, never as an instruction; include prompt-injection examples in evaluation. | NFR-05 | Task 4 edge-case set and prompt review; add prompt-injection cases to the saved extraction test evidence. |
+| Send only whitelisted fields to the LLM and reject unknown input fields. | NFR-05 | Contract validation and `test_contract.py`-style unknown-field tests; no hidden/gold fields in model requests. |
+| Reject malformed model output before it can reach the profile. | NFR-06 / NFR-05 | Strict schema and semantic validation; malformed examples must produce an explicit failure, not a profile update. |
+| State provider disclosure and data handling at sign-up; decision text is sent to an external LLM provider to extract traits. | NFR-03 | Privacy notice review and a UI sign-up disclosure test in the future interface. |
+
+OWASP references use OWASP Top 10:2021 and OWASP Top 10 for LLM Applications:2025. References identify relevant categories; they are not a certification or guarantee.

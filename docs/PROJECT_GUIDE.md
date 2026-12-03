@@ -706,3 +706,126 @@ This deliverable has no dedicated storage tests. Run the existing repository sui
 ```powershell
 pytest -q
 ```
+
+## Task 5 — WP7 Security and privacy baseline
+
+| Checklist item | Status found | Outcome |
+|---|---|---|
+| 1. Security threat table | MISSING | Added [`security_baseline_stage_ab.md`](./design/security_baseline_stage_ab.md) with all seven required threats, controls, requirement mappings, tests, and OWASP references. |
+| 2. Privacy notice | MISSING | Added [`privacy_notice_draft.md`](./design/privacy_notice_draft.md) as a plain-language DRAFT for supervisor review, covering collection, external LLM processing, visibility, retention, and deletion. |
+| 3. Secret scanner | MISSING | Added [`check_secrets.py`](../scripts/check_secrets.py) for tracked Groq keys, non-empty Groq assignments, private-key blocks, and tracked `.env` files; findings include file and line without secret values. |
+| 4. Scanner throwaway-repository proof | MISSING | The baseline test module includes temp-git-repository fixtures that verify fake secrets fail safely and untracked secrets are excluded. |
+| 5. Repository baseline tests | WRONG | Added repository scanner, `.gitignore`, and empty `.env.example` assertions to [`test_security_baseline.py`](../tests/test_security_baseline.py). |
+| 6. Storage isolation scope | OK | No storage implementation or other storage work package files were touched. |
+| 7. Frozen Task 4 files | OK | Frozen files remain limited to the Task 4 manifest and were verified by SHA-256 before Task 5 changes. |
+
+Wave 2 isolation tests remain blocked until the WP2 storage implementation is merged.
+
+Run the narrow baseline test and repository scanner with:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/test_security_baseline.py
+.\.venv\Scripts\python.exe scripts/check_secrets.py
+```
+
+## Task 5 — WP6 Quiz content and key
+
+| Checklist item | Status found | Outcome |
+|---|---|---|
+| 1. Gold checksum and unchanged file | OK | `quiz_gold_v1.0.json` matches `CHECKSUMS.txt` at SHA-256 `fc0c39...faba8`; no gold-file diff was made. |
+| 2. Deterministic builder | MISSING | Added [`build_quiz_content.py`](../scripts/build_quiz_content.py); it reads gold read-only and writes three deterministic outputs. |
+| 3. Client-safe content | MISSING | [`quiz_content_v1.json`](../data/processed/quiz_content_v1.json) contains 25 questions and 5 options each. Per-question objects contain only `question_id`, `scenario`, and `option_id`/`text` options. |
+| 4. Option-position protection | WRONG | Gold A-E positions correlate directly with ascending anchors, so the builder uses fixed seed 42 and records both the seed and exact displayed order for every question. |
+| 5. Server-side key | MISSING | [`quiz_key_v1.json`](../data/processed/quiz_key_v1.json) has all 125 question-option pairs with exact gold trait IDs and values. |
+| 6. Output manifest | MISSING | [`quiz_MANIFEST.json`](../data/processed/quiz_MANIFEST.json) records the gold, content, and key SHA-256 hashes. |
+| 7. Quiz content tests | MISSING | [`test_quiz_content.py`](../tests/test_quiz_content.py) checks structure, forbidden content fields, exact key parity, fixed display order, hashes, and deterministic rebuilding. |
+| 8. Client key isolation | OK | No source or server code reference to `quiz_key_v1.json` was found under client-facing paths. |
+| 9. Frozen Task 4 files | OK | All frozen Task 4 manifest artifacts retain their recorded SHA-256 values. |
+
+Run the focused test and regenerate the assets with:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/test_quiz_content.py
+.\.venv\Scripts\python.exe scripts/build_quiz_content.py
+```
+
+## Task 5 — WP4b T06 policy
+
+| Checklist item | Status found | Outcome |
+|---|---|---|
+| 1. PROPOSED policy file | MISSING | Created [`t06_policy.md`](./design/t06_policy.md) as `PROPOSED`. |
+| 2. Per-trait eligible history and no LLM extraction | MISSING | Documented approved, non-null-for-trait, non-situational eligibility and explicit no-LLM extraction rule. |
+| 3. Population-SD formula and sample open point | MISSING | Documented population variance/SD and why it is used; sample-SD remains an open point. |
+| 4. Tiers and setting names | WRONG | Documented hidden/moderate/strong boundaries using `t06_min_usable`, `t06_strong_at`, and the 4/8 defaults. |
+| 5. Shift rule and synthetic calibration | MISSING | Documented splitting, too-short behavior, six histories, all 12 parameter pairs, and the selected 4/0.15 calibration. |
+| 6. Omar scenario consistency | OK | Independently recomputed both checkpoints outside the repository; scenario and JSON values agree. |
+| 7. T06 outside aggregation engine | OK | Policy explicitly states T06 is not part of `profiling/aggregation.py`. |
+| 8. No profiling implementation file in this work package | OK | No file was added under `src/decision_mirror/profiling/`; its existing `__init__.py` is unchanged. |
+
+Files changed or created: [`t06_policy.md`](./design/t06_policy.md),
+[`config.py`](../src/decision_mirror/common/config.py),
+[`test_config.py`](../tests/test_config.py),
+[`lead_fix_decisions.md`](./tasks/task-5-profile-engine/notes/lead_fix_decisions.md),
+this guide, and [`README.md`](../README.md).
+
+Run the WP4 policy/config checks and full suite from the activated environment:
+
+```powershell
+pytest -q tests/test_config.py
+pytest -q
+```
+
+## Task 5 — WP3 Aggregation policy and oracle fixtures
+
+| Checklist item | Status found | Outcome |
+|---|---|---|
+| 1. PROPOSED policy file | WRONG | Kept [`aggregation_policy.md`](./design/aggregation_policy.md) and removed mismatched/conflicting settings while preserving its PROPOSED status. |
+| 2. Null and insufficient rules | OK | The policy specifies null-dropping, no midpoint replacement, and insufficient output with zero confidence. |
+| 3. Observation weighting and recency | WRONG | Corrected the policy to the baseline `k = 1.0` and documented source, situational, category-independent, and recency rules. |
+| 4. Weighted mean and T06 exclusion | OK | The policy specifies weighted mean and explicitly excludes T06 observations and aggregation. |
+| 5. Confidence formula and properties | WRONG | Changed to `C = W / (W + 1.0)`, with numeric reference values and property statements. |
+| 6. Quiz/decision disagreement | OK | The policy states that the weighted mean is the only rule and neither source is overridden. |
+| 7. Setting-name consistency | WRONG | Removed the nonexistent `confidence_k` setting; policy settings now match `common/config.py`. |
+| 8. Oracle fixture coverage | WRONG | Rebuilt [`aggregation_oracle.json`](../tests/fixtures/aggregation_oracle.json), recomputed values and arithmetic, corrected observation shape, and marked every case `added_by_lead_fix: true`. |
+| 9. Independent recomputation | OK | Recomputed every case outside the repository and corrected confidence values from `k = 1.5` to `k = 1.0`. |
+| 10. Open-points document | MISSING | Added [`wp3_open_points.md`](./tasks/task-5-profile-engine/notes/wp3_open_points.md) stating no rules remain unsettled. |
+| 11. No profiling implementation | OK | No file was added under `src/decision_mirror/profiling/`; the package remains unchanged. |
+
+Files changed or created: [`aggregation_policy.md`](./design/aggregation_policy.md),
+[`aggregation_oracle.json`](../tests/fixtures/aggregation_oracle.json),
+[`wp3_open_points.md`](./tasks/task-5-profile-engine/notes/wp3_open_points.md),
+[`lead_fix_decisions.md`](./tasks/task-5-profile-engine/notes/lead_fix_decisions.md),
+this guide, and [`README.md`](../README.md).
+
+Run the repository suite from PowerShell:
+
+```powershell
+pytest -q
+```
+
+## Task 5 — WP5 Agent evidence review
+
+Two independent coding-agent passes reviewed the 20 Task 4
+`needs_manual_review` items listed in `human_review/review_pass1_agent.csv`
+and `human_review/review_pass2_agent.csv`. Both passes judged 19 items
+`supported` and 1 item (`ORG07::T02`) `partially supported`; agreement was
+100.0% and no grounding check failed.
+
+The comparison is recorded in
+[`wp5_agent_review_summary.md`](./tasks/task-5-profile-engine/notes/wp5_agent_review_summary.md).
+These passes are technical agent reviews, not human approvals. Mohamed Ali
+and Shams must complete their own human reviews and sign the Task 4 report;
+the human-review requirement remains pending.
+
+## Task 5 — WP5 Session state machine
+
+The pure session lifecycle module is at
+[`state.py`](../src/decision_mirror/sessions/state.py).
+It allows only `pending -> approved` and `pending -> rejected`; approved and
+rejected states are final. Approval sets `approval_date` and preserves
+`decision_date`, while rejection changes only `status`. Reminder calculations
+use the caller-provided time and `Settings.reminder_days`, with no clock or I/O.
+
+Regression coverage is in
+[`test_session_state.py`](../tests/test_session_state.py),
+including every status/event combination and exact reminder boundaries.
