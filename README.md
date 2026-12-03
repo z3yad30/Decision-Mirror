@@ -146,6 +146,7 @@ supplementary addendum. No API key is needed for this reproduction.
 
 - [x] WP4a Omar reference scenario (Zeyad)
 - [x] WP4b T06 policy (Zeyad)
+- [x] WP4c T06 engine and tests (Zeyad)
 - [x] WP3 Aggregation: policy, oracle fixtures, engine, and tests (Mohamed Abdelhakam)
 - [x] WP1 Shared models and configuration (Habiba)
 - [x] WP2 Storage layer: design and SQLite implementation (Ahmed Osama)

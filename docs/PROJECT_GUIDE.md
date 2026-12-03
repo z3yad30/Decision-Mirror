@@ -775,6 +775,21 @@ pytest -q tests/test_config.py
 pytest -q
 ```
 
+## Task 5 — WP4c T06 engine
+
+The T06 implementation is in
+[`self_consistency.py`](../src/decision_mirror/profiling/self_consistency.py).
+It computes population-SD values and shift flags only for approved, non-null,
+non-situational per-trait observations. The function is pure and reads thresholds
+and calibration settings from `Settings`; it is not part of aggregation.
+
+Run the focused T06 tests and full suite:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest -q tests/test_self_consistency.py
+.\\.venv\\Scripts\\python.exe -m pytest -q
+```
+
 ## Task 5 — WP3 Aggregation policy and oracle fixtures
 
 | Checklist item | Status found | Outcome |
