@@ -68,7 +68,8 @@ Decision-Mirror/
 |   |       |   |-- wp1_models_config.md
 |   |       |   |-- wp2_storage_design.md
 |   |       |   |-- wp3_open_points.md
-|   |       |   `-- wp5_agent_review_summary.md
+|   |       |   |-- wp5_agent_review_summary.md
+|   |       |   `-- wp5_human_review_summary.md
 |   |       |-- source/
 |   |       |   `-- omar_reference_scenario.md
 |   |       |-- 00_task5_brief.md
@@ -131,7 +132,8 @@ Decision-Mirror/
 |       `-- README.md
 |-- human_review/
 |   |-- review_pass1_agent.csv
-|   `-- review_pass2_agent.csv
+|   |-- review_pass2_agent.csv
+|   `-- wp5_review_mohamed_ali_completed.csv
 |-- prompts/  # Versioned model prompts
 |   `-- extraction/
 |       |-- legacy/
@@ -201,6 +203,7 @@ Decision-Mirror/
 |       |   `-- validation.py
 |       |-- profiling/
 |       |   |-- __init__.py
+|       |   |-- aggregation.py
 |       |   `-- self_consistency.py
 |       |-- quiz/
 |       |   |-- __init__.py
@@ -220,11 +223,13 @@ Decision-Mirror/
 |   |-- fixtures/
 |   |   `-- aggregation_oracle.json
 |   |-- .gitkeep
+|   |-- test_aggregation.py
 |   |-- test_config.py
 |   |-- test_contract.py
 |   |-- test_eval_set.py
 |   |-- test_evaluate_run_cli.py
 |   |-- test_evaluation.py
+|   |-- test_gate1_profile_engine.py
 |   |-- test_models.py
 |   |-- test_prompt_leakage.py
 |   |-- test_prompt_loader.py
@@ -235,9 +240,11 @@ Decision-Mirror/
 |   |-- test_self_consistency.py
 |   |-- test_session_state.py
 |   |-- test_split.py
+|   |-- test_sql_construction_static.py
 |   |-- test_storage_contract.py
 |   |-- test_supplementary.py
-|   `-- test_synthetic.py
+|   |-- test_synthetic.py
+|   `-- test_user_isolation.py
 |-- .env
 |-- .env.example
 |-- .gitignore
