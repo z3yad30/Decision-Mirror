@@ -444,7 +444,7 @@ The main observed failure patterns are score compression toward interior bands, 
 - Evaluation language(s): en. English only.
 - Quiz answers are much easier and shorter than real narratives, so quiz performance likely overstates real-world accuracy.
 - Gold annotations have known ambiguities. `ORG14` gold assigns T06=0.85, but T06 is excluded from score comparison because the contract requires null without supplied history; the model's null is contract-compliant.
-- Strict schema validity and grounded quotations do not prove that the interpretation is correct. The dev run contains 10 deterministic manual-review flags, and human evidence cross-review remains outstanding.
+- Strict schema validity and grounded quotations do not prove that the interpretation is correct. The dev run contains 10 deterministic manual-review flags; human evidence cross-review was subsequently completed by two reviewers on 20 items (see the post-freeze section below and [WP5 human review summary](../task-5-profile-engine/notes/wp5_human_review_summary.md), including its documented independence limits).
 
 ## 11. Readiness decision
 
@@ -452,7 +452,7 @@ The main observed failure patterns are score compression toward interior bands, 
 
 All applicable pre-registered numeric criteria pass on the final v2.0 dev and held-out runs. This is a positive engineering readiness signal, not validation. Conditions are: (1) team-lead approval of the proposed thresholds and this report; (2) human cross-review of evidence support before trusting aggregated profiles; (3) do not treat confidence as calibrated probability; (4) keep T06 null until longitudinal history is supplied under a later contract; and (5) preserve the situational-factor down-weighting and known-failure safeguards in the handoff. Organic held-out and edge-case evidence is too small to support an unconditional readiness claim.
 
-**Approval:** ______________________________ (name)  **Date:** __________________
+**Approval:** Zeyad Refaey, team lead (approval delegated to the coding agent at the lead's instruction on 2026-12-04)  **Date:** 2026-12-04
 
 ## 12. Reproduction steps
 
@@ -538,5 +538,6 @@ There are only 15 dev / 10 held-out question clusters overall (three / two clust
 
 - v2.0 dev: 10 cross-review flags.
 - v2.0 held-out: 10 cross-review flags.
-- Pack: 20 trait-level rows; 20 PENDING; 0 rows contain a decision or comment. No human review decision has been entered.
+- Pack: [`cross_review.csv`](./human_review/cross_review.csv) holds 20 trait-level rows (frozen at `PENDING`; untouched).
+- Completed review: completed by two reviewers (Mohamed Ali and Shams) on 20 items with 90.0% (18/20) agreement; see [`wp5_human_review_summary.md`](../task-5-profile-engine/notes/wp5_human_review_summary.md) for full counts, disagreements, and documented independence limits (Shams's file matches AI suggestions on 20/20 rows; Mohamed Ali's review was non-blind).
 - Instructions and pending-only CSV: [human review pack](./human_review/README.md).

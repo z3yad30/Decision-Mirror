@@ -272,7 +272,7 @@
       "decisions": [
         {
           "id": "SYN_BELOW_MIN_01",
-          "date": "2025-05-15",
+          "date": "2025-05-15T00:00:00+00:00",
           "description": "I picked a quieter desk corner near the window for morning reading.",
           "status": "approved",
           "synthetic": true,
@@ -303,7 +303,7 @@
         },
         {
           "id": "SYN_BELOW_MIN_02",
-          "date": "2025-06-19",
+          "date": "2025-06-19T00:00:00+00:00",
           "description": "I chose a smaller backpack for short weekend bus trips.",
           "status": "approved",
           "synthetic": true,
@@ -334,7 +334,7 @@
         },
         {
           "id": "SYN_BELOW_MIN_03",
-          "date": "2025-07-24",
+          "date": "2025-07-24T00:00:00+00:00",
           "description": "I switched to a weekly grocery list to reduce wasted produce.",
           "status": "approved",
           "synthetic": true,
@@ -374,7 +374,7 @@
       "decisions": [
         {
           "id": "SYN_MODERATE_01",
-          "date": "2025-02-24",
+          "date": "2025-02-24T00:00:00+00:00",
           "description": "I compared two local internet plans before signing a one-year contract.",
           "status": "approved",
           "synthetic": true,
@@ -405,7 +405,7 @@
         },
         {
           "id": "SYN_MODERATE_02",
-          "date": "2025-04-05",
+          "date": "2025-04-05T00:00:00+00:00",
           "description": "I bought a refurbished desk lamp instead of ordering a new model.",
           "status": "approved",
           "synthetic": true,
@@ -436,7 +436,7 @@
         },
         {
           "id": "SYN_MODERATE_03",
-          "date": "2025-05-15",
+          "date": "2025-05-15T00:00:00+00:00",
           "description": "I joined a Saturday running group after checking the weekly route length.",
           "status": "approved",
           "synthetic": true,
@@ -467,7 +467,7 @@
         },
         {
           "id": "SYN_MODERATE_04",
-          "date": "2025-06-24",
+          "date": "2025-06-24T00:00:00+00:00",
           "description": "I moved my monthly savings transfer to the first day after payday.",
           "status": "approved",
           "synthetic": true,
@@ -498,7 +498,7 @@
         },
         {
           "id": "SYN_MODERATE_05",
-          "date": "2025-08-03",
+          "date": "2025-08-03T00:00:00+00:00",
           "description": "I kept my older bicycle and replaced only the worn brake pads.",
           "status": "approved",
           "synthetic": true,
@@ -538,7 +538,7 @@
       "decisions": [
         {
           "id": "SYN_OMAR_01",
-          "date": "2024-02-11",
+          "date": "2024-02-11T00:00:00+00:00",
           "description": "I took a smaller workshop room after comparing several lease terms.",
           "status": "approved",
           "synthetic": true,
@@ -569,7 +569,7 @@
         },
         {
           "id": "SYN_OMAR_02",
-          "date": "2024-04-03",
+          "date": "2024-04-03T00:00:00+00:00",
           "description": "I booked a mountain lodge only after reviewing the cancellation options.",
           "status": "approved",
           "synthetic": true,
@@ -600,7 +600,7 @@
         },
         {
           "id": "SYN_OMAR_03",
-          "date": "2024-07-22",
+          "date": "2024-07-22T00:00:00+00:00",
           "description": "I replaced an aging screen with a refurbished unit after testing samples.",
           "status": "approved",
           "synthetic": true,
@@ -631,7 +631,7 @@
         },
         {
           "id": "SYN_OMAR_04",
-          "date": "2024-10-14",
+          "date": "2024-10-14T00:00:00+00:00",
           "description": "I delayed a neighborhood planting plot until the annual fee was confirmed.",
           "status": "approved",
           "synthetic": true,
@@ -662,7 +662,7 @@
         },
         {
           "id": "SYN_OMAR_05",
-          "date": "2025-01-08",
+          "date": "2025-01-08T00:00:00+00:00",
           "description": "A rail service interruption reshaped my route choice for the regional fair.",
           "status": "approved",
           "synthetic": true,
@@ -696,7 +696,7 @@
         },
         {
           "id": "SYN_OMAR_06",
-          "date": "2025-03-17",
+          "date": "2025-03-17T00:00:00+00:00",
           "description": "I chose a flexible evening course instead of the fixed-term cohort.",
           "status": "approved",
           "synthetic": true,
@@ -727,7 +727,7 @@
         },
         {
           "id": "SYN_OMAR_07",
-          "date": "2025-06-02",
+          "date": "2025-06-02T00:00:00+00:00",
           "description": "I scheduled a repair visit after the replacement parts arrived.",
           "status": "approved",
           "synthetic": true,
@@ -758,7 +758,7 @@
         },
         {
           "id": "SYN_OMAR_08",
-          "date": "2025-09-11",
+          "date": "2025-09-11T00:00:00+00:00",
           "description": "I shared a workroom to keep the recurring monthly cost manageable.",
           "status": "approved",
           "synthetic": true,
@@ -789,7 +789,7 @@
         },
         {
           "id": "SYN_OMAR_09",
-          "date": "2026-02-26",
+          "date": "2026-02-26T00:00:00+00:00",
           "description": "I returned to one project outline after comparing notes from earlier attempts.",
           "status": "approved",
           "synthetic": true,
@@ -830,7 +830,7 @@
       "decisions": [
         {
           "id": "SYN_MIXED_01",
-          "date": "2025-05-31",
+          "date": "2025-05-31T00:00:00+00:00",
           "description": "I selected a morning language class that fit around my commute.",
           "status": "approved",
           "synthetic": true,
@@ -861,7 +861,7 @@
         },
         {
           "id": "SYN_MIXED_02",
-          "date": "2025-06-30",
+          "date": "2025-06-30T00:00:00+00:00",
           "description": "I renewed my library card instead of buying reference books.",
           "status": "approved",
           "synthetic": true,
@@ -892,7 +892,7 @@
         },
         {
           "id": "SYN_MIXED_03",
-          "date": "2025-07-30",
+          "date": "2025-07-30T00:00:00+00:00",
           "description": "I am weighing whether to rent a storage locker for seasonal gear.",
           "status": "pending",
           "synthetic": true,
@@ -902,7 +902,7 @@
         },
         {
           "id": "SYN_MIXED_04",
-          "date": "2025-08-29",
+          "date": "2025-08-29T00:00:00+00:00",
           "description": "I considered switching to an overnight shift but dropped the idea.",
           "status": "rejected",
           "synthetic": true,
@@ -921,7 +921,7 @@
       "decisions": [
         {
           "id": "SYN_SITUATIONAL_01",
-          "date": "2025-08-19",
+          "date": "2025-08-19T00:00:00+00:00",
           "description": "A sudden power outage forced me to submit the form from a nearby cafe.",
           "status": "approved",
           "synthetic": true,

@@ -27,17 +27,20 @@ All date/time columns use ISO-8601 UTC strings. SQLite stores these as `TEXT`.
 | `decision_id` | TEXT | PRIMARY KEY |
 | `session_id` | TEXT | NOT NULL, UNIQUE |
 | `user_id` | TEXT | NOT NULL, FOREIGN KEY -> `users.user_id` |
+| `name` | TEXT | NULL |
+| `context_paragraph` | TEXT | NULL |
 | `decision_text` | TEXT | NOT NULL |
+| `options_json` | TEXT | NULL; JSON array |
 | `decision_date` | TEXT | NOT NULL |
 | `approval_date` | TEXT | NULL |
 | `status` | TEXT | NOT NULL; `pending`, `approved`, or `rejected` |
-| `prompt_version` | TEXT | NOT NULL |
-| `prompt_sha256` | TEXT | NOT NULL |
-| `model_version` | TEXT | NOT NULL |
 | `advisor_top_choice_approved` | INTEGER | NULL or 0/1 |
 | `synthetic` | INTEGER | NOT NULL, default 0 |
 
 `decision_id` is the primary key and matches `DecisionRecord.decision_id`.
+`name`, `context_paragraph`, and `options` are optional session fields.
+Sign-in credentials belong to the API layer and are deliberately deferred;
+the `users` table contains only `user_id` and `created_at`.
 `decision_date` is when the decision occurred.
 `approval_date` is when the session was approved.
 They are separate columns and a late approval must not rewrite `decision_date`.
@@ -148,13 +151,13 @@ observation agrees with `quiz_responses.user_id`.
 | `DecisionRecord.decision_id` | `sessions.decision_id` | Match |
 | `DecisionRecord.user_id` | `sessions.user_id` | Match |
 | `DecisionRecord.session_id` | `sessions.session_id` | Match |
+| `DecisionRecord.name` | `sessions.name` | Match; nullable |
+| `DecisionRecord.context_paragraph` | `sessions.context_paragraph` | Match; nullable |
 | `DecisionRecord.decision_text` | `sessions.decision_text` | Match |
+| `DecisionRecord.options` | `sessions.options_json` | Name/adaptation: JSON text array; nullable |
 | `DecisionRecord.decision_date` | `sessions.decision_date` | Match |
-| `DecisionRecord.approval_date` | `sessions.approval_date` | Match |
+| `DecisionRecord.approval_date` | `sessions.approved_at` / implementation column `sessions.approval_date` | Adapted; ERD name `approved_at` maps to model and implementation name `approval_date` |
 | `DecisionRecord.status` | `sessions.status` | Match |
-| `DecisionRecord.prompt_version` | `sessions.prompt_version` | Match |
-| `DecisionRecord.prompt_sha256` | `sessions.prompt_sha256` | Match |
-| `DecisionRecord.model_version` | `sessions.model_version` | Match |
 | `DecisionRecord.advisor_top_choice_approved` | `sessions.advisor_top_choice_approved` | Match |
 | `DecisionRecord.synthetic` | `sessions.synthetic` | Match |
 | `ExtractionResult.model_version`, `prompt_version`, `prompt_sha256` | `extraction_results` matching columns | Match |

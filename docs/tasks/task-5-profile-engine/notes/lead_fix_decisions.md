@@ -27,3 +27,9 @@ P7 — 2026-12-04: I added `confidence_k = 1.0` with a positive-only Pydantic co
 P7 — 2026-12-04: I corrected `test_aggregation.py` to read the policy/source-model field `situational_factor` from oracle records instead of the obsolete `situational_category` key; no oracle values or frozen files were changed.
 
 P8 — 2026-12-04: I extended `refuse_unlabelled` to validate nested `users`, `decisions`, and `quiz_observations` in synthetic payloads and updated the CLI to guard the complete payload before writing it; no frozen files or synthetic Omar values were changed.
+
+## CLEANUP (Task 5 close-out)
+- Found during resume audit — D2: README.md and docs/PROJECT_GUIDE.md still contained stale pending human-review and approval statements; updated the close-out status to completed human review with independence limits.
+- Found during resume audit — WP1: wp1_models_config.md had stale `shift_window = 4` and omitted `confidence_k`; regenerated the settings table from Settings.
+- Found during resume audit — WP3: wp3_open_points.md listed `confidence_k = 1.5` and unsettled points that are settled by the final code/policy; reconciled the open-point list to the implemented 1.0 baseline.
+- Found during resume audit — WP2: the model-to-column table still listed provenance on sessions; corrected provenance and approval-date ERD mappings and documented deferred API credentials.

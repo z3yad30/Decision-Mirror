@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 from copy import deepcopy
-from datetime import date
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -118,7 +118,7 @@ def test_omar_user_matches_reference_scenario_exactly() -> None:
 
     for generated, expected in zip(omar["decisions"], scenario["decisions"]):
         assert generated["id"] == expected["id"]
-        assert generated["date"] == expected["date"]
+        assert generated["date"] == f"{expected['date']}T00:00:00+00:00"
         assert generated["description"] == expected["description"]
         assert generated["status"] == expected["status"]
         assert generated["synthetic"] is True
@@ -151,10 +151,11 @@ def test_user_counts_and_profiles_match_specification() -> None:
 
 
 def test_decision_dates_are_in_past_and_ascending() -> None:
-    today = date.today()
+    now = datetime.now(timezone.utc)
     for user in build_synthetic_users(seed=42):
-        dates = [date.fromisoformat(d["date"]) for d in user["decisions"]]
-        assert all(d < today for d in dates)
+        dates = [datetime.fromisoformat(d["date"]) for d in user["decisions"]]
+        assert all(d.tzinfo == timezone.utc for d in dates)
+        assert all(d < now for d in dates)
         assert dates == sorted(dates)
         assert len(dates) == len(set(dates))
 
@@ -226,16 +227,15 @@ def test_generated_decisions_validate_against_common_models() -> None:
                         )
                     )
 
+            dt = datetime.fromisoformat(decision["date"])
             DecisionRecord(
                 decision_id=decision["id"],
                 user_id=user["user_id"],
                 session_id=f"{decision['id']}_session",
                 decision_text=decision["description"],
-                decision_date=date.fromisoformat(decision["date"]),
+                decision_date=dt,
+                approval_date=dt if decision["status"] == "approved" else None,
                 status=decision["status"],
                 observations=observations,
-                prompt_version="v1",
-                prompt_sha256="0" * 64,
-                model_version="synthetic",
                 synthetic=True,
             )

@@ -13,6 +13,7 @@ from decision_mirror.storage.interfaces import (
     ChatMessageRepository,
     ExtractionResultRepository,
     ObservationRepository,
+    QuizResponseRepository,
     SessionRepository,
     UserRepository,
 )
@@ -37,9 +38,6 @@ def _create_session(store, user_id, decision_id, session_id):
         decision_date="2026-11-20T10:00:00Z",
         approval_date="2026-11-21T10:00:00Z",
         status="approved",
-        prompt_version="2.0",
-        prompt_sha256="a" * 64,
-        model_version="model-1",
         advisor_top_choice_approved=True,
         synthetic=False,
     )
@@ -143,6 +141,8 @@ def test_chat_messages_and_observations_are_scoped_to_the_owner(isolated_store):
 
     assert len(store.list_user_observations("U001")) == 1
     assert len(store.list_user_observations("U002")) == 1
+    assert [r["quiz_response_id"] for r in store.list_quiz_responses("U001")] == ["Q001"]
+    assert [r["quiz_response_id"] for r in store.list_quiz_responses("U002")] == ["Q002"]
     assert store.list_quiz_observations("U001", "Q002") == []
     with pytest.raises(ValueError, match="does not belong"):
         store.append_observation(
@@ -155,6 +155,7 @@ def _interface_methods():
         UserRepository,
         SessionRepository,
         ChatMessageRepository,
+        QuizResponseRepository,
         ObservationRepository,
         ExtractionResultRepository,
     )
@@ -212,9 +213,13 @@ def test_every_repository_interface_method_is_exercised(isolated_store):
         store.list_chat_messages("U001", "SB")
     exercised.add(("ChatMessageRepository", "list_chat_messages"))
 
-    # ObservationRepository
+    # QuizResponseRepository & ObservationRepository
     store.save_quiz_response("U001", "QA", "Q1", "A")
     store.save_quiz_response("U002", "QB", "Q1", "B")
+    exercised.add(("QuizResponseRepository", "save_quiz_response"))
+    assert [r["quiz_response_id"] for r in store.list_quiz_responses("U001")] == ["QA"]
+    assert [r["quiz_response_id"] for r in store.list_quiz_responses("U002")] == ["QB"]
+    exercised.add(("QuizResponseRepository", "list_quiz_responses"))
 
     observation_a = TraitObservation(
         trait_id="T01",
@@ -262,6 +267,7 @@ def test_every_repository_interface_method_is_exercised(isolated_store):
     assert store.user_exists("U002")
     assert store.get_session("U002", "DB") is not None
     assert [m["text"] for m in store.list_chat_messages("U002", "SB")] == ["message B"]
+    assert [r["quiz_response_id"] for r in store.list_quiz_responses("U002")] == ["QB"]
     assert len(store.list_user_observations("U002")) == 7
     assert store.get_extraction_result("U002", "DB") is not None
 

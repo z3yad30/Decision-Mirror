@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import inspect
 import sqlite3
 from pathlib import Path
@@ -15,6 +16,7 @@ from decision_mirror.storage.interfaces import (
     ChatMessageRepository,
     ExtractionResultRepository,
     ObservationRepository,
+    QuizResponseRepository,
     SessionRepository,
     UserRepository,
 )
@@ -30,21 +32,32 @@ def store(request, tmp_path):
     instance.close()
 
 
-def create_session(store, status="approved", decision_id="D001", session_id="S001", user_id="U001"):
-    approval = "2026-11-21T10:00:00Z" if status != "pending" else None
+def create_session(
+    store,
+    status="approved",
+    decision_id="D001",
+    session_id="S001",
+    user_id="U001",
+    decision_date="2026-11-20T10:00:00+00:00",
+    approval_date="2026-11-21T10:00:00+00:00",
+    name=None,
+    context_paragraph=None,
+    options=None,
+):
+    approval = approval_date if status == "approved" else None
     store.create_session(
         user_id=user_id,
         decision_id=decision_id,
         session_id=session_id,
         decision_text="Should I accept the internship?",
-        decision_date="2026-11-20T10:00:00Z",
+        decision_date=decision_date,
         approval_date=approval,
         status=status,
-        prompt_version="2.0",
-        prompt_sha256="a" * 64,
-        model_version="model-1",
         advisor_top_choice_approved=True,
         synthetic=False,
+        name=name,
+        context_paragraph=context_paragraph,
+        options=options,
     )
 
 
@@ -103,6 +116,7 @@ def test_repository_interfaces_every_method_starts_with_user_id():
         UserRepository,
         SessionRepository,
         ChatMessageRepository,
+        QuizResponseRepository,
         ObservationRepository,
         ExtractionResultRepository,
     )
@@ -228,13 +242,101 @@ def test_rejected_and_pending_lifecycle(store):
 
 
 def test_decision_dates_and_late_approval(store):
-    create_session(store, status="pending")
+    create_session(store, status="pending", decision_date="2026-11-20T14:00:00+00:00")
+    pending = store.get_session("U001", "D001")
+    assert pending is not None
+    assert pending.decision_date == datetime(2026, 11, 20, 14, 0, 0, tzinfo=timezone.utc)
+    assert pending.approval_date is None
+
     store.update_session_status(
-        "U001", "D001", "approved", "2026-11-25T15:00:00Z"
+        "U001", "D001", "approved", "2026-11-25T15:00:00+00:00"
     )
     session = store.get_session("U001", "D001")
-    assert str(session.decision_date) == "2026-11-20"
-    assert str(session.approval_date) == "2026-11-25"
+    assert session is not None
+    assert session.decision_date == datetime(2026, 11, 20, 14, 0, 0, tzinfo=timezone.utc)
+    assert session.approval_date == datetime(2026, 11, 25, 15, 0, 0, tzinfo=timezone.utc)
+
+    raw = store.connection.execute(
+        "SELECT decision_date, approval_date FROM sessions WHERE decision_id = ?",
+        ("D001",),
+    ).fetchone()
+    assert raw["decision_date"] == "2026-11-20T14:00:00+00:00"
+    assert raw["approval_date"] == "2026-11-25T15:00:00+00:00"
+
+    with pytest.raises(ValueError, match="earlier"):
+        create_session(
+            store,
+            decision_id="D_BAD",
+            session_id="S_BAD",
+            status="approved",
+            decision_date="2026-11-20T14:00:00+00:00",
+            approval_date="2026-11-20T13:59:59+00:00",
+        )
+    with pytest.raises(ValueError, match="approval date"):
+        store.create_session(
+            user_id="U001",
+            decision_id="D_REJ",
+            session_id="S_REJ",
+            decision_text="Rejected",
+            decision_date="2026-11-20T14:00:00+00:00",
+            approval_date="2026-11-21T14:00:00+00:00",
+            status="rejected",
+            advisor_top_choice_approved=None,
+            synthetic=False,
+        )
+
+
+def test_pending_session_has_no_provenance_and_approved_reads_extraction_provenance(store):
+    create_session(store, status="pending")
+    pending = store.get_session("U001", "D001")
+    assert pending is not None
+    assert pending.prompt_version is None
+    assert pending.prompt_sha256 is None
+    assert pending.model_version is None
+
+    store.update_session_status("U001", "D001", "approved", "2026-11-21T10:00:00+00:00")
+    result = make_extraction_result()
+    store.save_extraction_result("U001", "D001", result)
+    approved = store.get_session("U001", "D001")
+    assert approved is not None
+    assert approved.prompt_version == result.prompt_version
+    assert approved.prompt_sha256 == result.prompt_sha256
+    assert approved.model_version == result.model_version
+    listed = store.list_sessions("U001")
+    assert listed[0].prompt_version == result.prompt_version
+
+
+def test_session_erd_fields_round_trip_and_accept_none(store):
+    create_session(
+        store,
+        decision_id="D001",
+        session_id="S001",
+        name="Summer internship",
+        context_paragraph="Comparing two offers before graduation.",
+        options=["Accept", "Decline", "Defer"],
+    )
+    loaded = store.get_session("U001", "D001")
+    assert loaded is not None
+    assert loaded.name == "Summer internship"
+    assert loaded.context_paragraph == "Comparing two offers before graduation."
+    assert loaded.options == ["Accept", "Decline", "Defer"]
+
+    create_session(store, decision_id="D002", session_id="S002")
+    loaded_none = store.get_session("U001", "D002")
+    assert loaded_none is not None
+    assert loaded_none.name is None
+    assert loaded_none.context_paragraph is None
+    assert loaded_none.options is None
+
+
+def test_quiz_response_repository_round_trip(store):
+    store.save_quiz_response("U001", "QR001", "Q01", "A")
+    store.save_quiz_response("U001", "QR002", "Q02", "C")
+    responses = store.list_quiz_responses("U001")
+    assert responses == [
+        {"quiz_response_id": "QR001", "user_id": "U001", "question_id": "Q01", "selected_answer": "A"},
+        {"quiz_response_id": "QR002", "user_id": "U001", "question_id": "Q02", "selected_answer": "C"},
+    ]
 
 
 def test_extraction_provenance_round_trip(store):

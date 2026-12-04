@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from math import sqrt
 from typing import Iterable, Literal, Sequence
 
 from decision_mirror.common.config import Settings
-from decision_mirror.common.models import TraitId
+from decision_mirror.common.models import TraitId, _normalize_utc_datetime
 
 Tier = Literal["hidden", "moderate", "strong"]
 
@@ -27,19 +28,23 @@ def shift_flag(
     usable_scores: Iterable[object],
     shift_window: int,
     shift_threshold: object,
+    min_usable: int | None = None,
 ) -> bool:
-    """Return whether the last complete window differs from the earlier one."""
+    """Return whether the last window mean differs from all earlier usable scores."""
     scores = [_decimal(value) for value in usable_scores]
     if shift_window < 1:
         raise ValueError("shift_window must be at least 1")
-    if len(scores) < 2 * shift_window:
+    required_min = Settings().t06_min_usable if min_usable is None else min_usable
+    if required_min < 0:
+        raise ValueError("min_usable must be non-negative")
+    if len(scores) < required_min or len(scores) < shift_window + 2:
         return False
 
     threshold = _decimal(shift_threshold)
     recent = scores[-shift_window:]
-    earlier = scores[-2 * shift_window:-shift_window]
-    recent_mean = sum(recent, Decimal(0)) / Decimal(shift_window)
-    earlier_mean = sum(earlier, Decimal(0)) / Decimal(shift_window)
+    earlier = scores[:-shift_window]
+    recent_mean = sum(recent, Decimal(0)) / Decimal(len(recent))
+    earlier_mean = sum(earlier, Decimal(0)) / Decimal(len(earlier))
     return abs(recent_mean - earlier_mean) >= threshold
 
 
@@ -87,11 +92,15 @@ def _trait_score_and_factor(trait_entry: object, decision: object) -> tuple[obje
     return score, factor
 
 
-def _history_date(decision: object) -> tuple[int, object]:
+def _history_sort_key(decision: object) -> tuple[int, datetime, str]:
     date_value = _value(decision, "decision_date", _value(decision, "date", None))
+    decision_id = str(_value(decision, "decision_id", _value(decision, "id", "")) or "")
     if date_value is None:
-        return (1, "")
-    return (0, str(date_value))
+        return (1, datetime.min.replace(tzinfo=timezone.utc), decision_id)
+    normalized = _normalize_utc_datetime(date_value)
+    if not isinstance(normalized, datetime):
+        return (1, datetime.min.replace(tzinfo=timezone.utc), decision_id)
+    return (0, normalized, decision_id)
 
 
 def compute_t06(
@@ -99,7 +108,7 @@ def compute_t06(
     settings: Settings,
 ) -> dict[TraitId, T06State]:
     """Compute T01-T05 self-consistency states from a decision history."""
-    ordered = sorted(list(decisions), key=_history_date)
+    ordered = sorted(list(decisions), key=_history_sort_key)
     traits = (
         TraitId.T01,
         TraitId.T02,
@@ -142,6 +151,7 @@ def compute_t06(
                 usable_scores,
                 settings.shift_window,
                 settings.shift_threshold,
+                min_usable=settings.t06_min_usable,
             ),
         )
 

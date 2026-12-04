@@ -1,10 +1,18 @@
 from __future__ import annotations
 
-from datetime import date
+import re
+from datetime import date, datetime, time, timezone
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 
 class StrictModel(BaseModel):
@@ -200,17 +208,70 @@ class ExtractionResult(StrictModel):
         return self
 
 
+def _normalize_utc_datetime(value: object) -> object:
+    """Normalize dates, naive datetimes, and ISO-8601 strings to UTC datetimes."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    if isinstance(value, date):
+        return datetime.combine(value, time.min, tzinfo=timezone.utc)
+    if isinstance(value, str):
+        text = value.strip()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            parsed_date = date.fromisoformat(text)
+            return datetime.combine(parsed_date, time.min, tzinfo=timezone.utc)
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    return value
+
+
 class DecisionRecord(StrictModel):
     decision_id: str = Field(pattern=r"^[A-Za-z0-9_.\-]{1,64}$")
     user_id: str
     session_id: str
+    name: Optional[str] = None
+    context_paragraph: Optional[str] = None
     decision_text: str
-    decision_date: date
-    approval_date: Optional[date] = None
+    options: Optional[list[str]] = None
+    decision_date: datetime
+    approval_date: Optional[datetime] = None
     status: SessionStatus
     observations: list[TraitObservation]
-    prompt_version: str
-    prompt_sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
-    model_version: str
+    prompt_version: Optional[str] = None
+    prompt_sha256: Optional[str] = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+    model_version: Optional[str] = None
     advisor_top_choice_approved: Optional[bool] = None
     synthetic: bool = False
+
+    @field_validator("decision_date", "approval_date", mode="before")
+    @classmethod
+    def normalize_utc_dates(cls, value: object) -> object:
+        return _normalize_utc_datetime(value)
+
+    @field_serializer("decision_date", "approval_date", when_used="json")
+    @classmethod
+    def serialize_utc_dates(cls, value: Optional[datetime]) -> Optional[str]:
+        if value is None:
+            return None
+        return value.astimezone(timezone.utc).isoformat()
+
+    @model_validator(mode="after")
+    def validate_session_lifecycle(self) -> "DecisionRecord":
+        if self.status == SessionStatus.APPROVED:
+            if self.approval_date is None:
+                raise ValueError("approved DecisionRecord requires approval_date")
+        else:
+            if self.approval_date is not None:
+                raise ValueError(f"{self.status.value} DecisionRecord must have approval_date=None")
+            if self.observations:
+                raise ValueError(f"{self.status.value} DecisionRecord must have empty observations")
+        if self.approval_date is not None and self.approval_date < self.decision_date:
+            raise ValueError("approval_date cannot be earlier than decision_date")
+        return self

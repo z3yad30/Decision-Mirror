@@ -2,8 +2,8 @@
 groq==1.7.0
 httpx==0.28.1
 jsonschema==4.26.0
+pydantic==2.14.1
 python-dotenv==1.2.4
 
 # Test dependency
 pytest==9.1.1
-pydantic==2.14.1

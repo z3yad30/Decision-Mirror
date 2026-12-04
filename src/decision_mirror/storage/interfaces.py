@@ -32,11 +32,11 @@ class SessionRepository(ABC):
         decision_date: str,
         approval_date: str | None,
         status: str,
-        prompt_version: str,
-        prompt_sha256: str,
-        model_version: str,
         advisor_top_choice_approved: bool | None,
         synthetic: bool,
+        name: str | None = None,
+        context_paragraph: str | None = None,
+        options: list[str] | None = None,
     ) -> None:
         pass
 
@@ -110,6 +110,22 @@ class ObservationRepository(ABC):
         self,
         user_id: str,
     ) -> list[TraitObservation]:
+        pass
+
+
+class QuizResponseRepository(ABC):
+    @abstractmethod
+    def save_quiz_response(
+        self,
+        user_id: str,
+        quiz_response_id: str,
+        question_id: str,
+        selected_answer: str,
+    ) -> None:
+        pass
+
+    @abstractmethod
+    def list_quiz_responses(self, user_id: str) -> list[dict]:
         pass
 
 
