@@ -7,11 +7,20 @@ from __future__ import annotations
 
 import random
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Iterable
 
 SYNTHETIC_LABEL = "SYNTHETIC_TEST_DATA_NOT_MEASURED"
 TRAIT_IDS = ("T01", "T02", "T03", "T04", "T05")
+
+
+def _utc_midnight_iso(value: str | date | datetime) -> str:
+    if isinstance(value, str):
+        value = date.fromisoformat(value)
+    if isinstance(value, datetime):
+        dt = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    return datetime.combine(value, time.min, tzinfo=timezone.utc).isoformat()
 
 
 def refuse_unlabelled(records: Iterable[dict[str, Any]]) -> None:
@@ -90,7 +99,7 @@ def _make_traits(rng: random.Random) -> dict[str, dict[str, float]]:
 def _make_decision(
     *,
     decision_id: str,
-    decision_date: date,
+    decision_date: date | datetime,
     description: str,
     status: str,
     traits: dict[str, Any],
@@ -98,7 +107,7 @@ def _make_decision(
 ) -> dict[str, Any]:
     return {
         "id": decision_id,
-        "date": decision_date.isoformat(),
+        "date": _utc_midnight_iso(decision_date),
         "description": description,
         "status": status,
         "synthetic": True,
@@ -347,13 +356,17 @@ def _build_omar_user() -> dict[str, Any]:
         },
     ]
 
+    omar_decisions = deepcopy(decisions)
+    for decision in omar_decisions:
+        decision["date"] = _utc_midnight_iso(decision["date"])
+
     return {
         "user_id": "SYN_OMAR",
         "profile_type": "omar_reference",
         "synthetic": True,
         "synthetic_label": SYNTHETIC_LABEL,
         "quiz_observations": [],
-        "decisions": deepcopy(decisions),
+        "decisions": omar_decisions,
     }
 
 

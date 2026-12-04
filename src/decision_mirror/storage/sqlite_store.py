@@ -11,12 +11,14 @@ from decision_mirror.common.models import (
     SessionStatus,
     TRAIT_NAMES,
     TraitObservation,
+    _normalize_utc_datetime,
 )
 
 from .interfaces import (
     ChatMessageRepository,
     ExtractionResultRepository,
     ObservationRepository,
+    QuizResponseRepository,
     SessionRepository,
     UserRepository,
 )
@@ -26,6 +28,7 @@ class SQLiteStore(
     UserRepository,
     SessionRepository,
     ChatMessageRepository,
+    QuizResponseRepository,
     ObservationRepository,
     ExtractionResultRepository,
 ):
@@ -52,12 +55,15 @@ class SQLiteStore(
         return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
     @staticmethod
-    def _date_iso(value: str | date | datetime) -> str:
-        if isinstance(value, datetime):
-            return value.date().isoformat()
-        if isinstance(value, date):
-            return value.isoformat()
-        return str(value)[:10]
+    def _parse_utc_datetime(value: str | date | datetime) -> datetime:
+        parsed = _normalize_utc_datetime(value)
+        if not isinstance(parsed, datetime):
+            raise ValueError(f"Invalid datetime value: {value!r}")
+        return parsed
+
+    @classmethod
+    def _utc_datetime_iso(cls, value: str | date | datetime) -> str:
+        return cls._parse_utc_datetime(value).astimezone(timezone.utc).isoformat()
 
     def _create_schema(self) -> None:
         self.connection.executescript(
@@ -73,13 +79,13 @@ class SQLiteStore(
                 decision_id TEXT PRIMARY KEY,
                 session_id TEXT NOT NULL UNIQUE,
                 user_id TEXT NOT NULL,
+                name TEXT,
+                context_paragraph TEXT,
                 decision_text TEXT NOT NULL,
+                options_json TEXT,
                 decision_date TEXT NOT NULL,
                 approval_date TEXT,
                 status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
-                prompt_version TEXT NOT NULL,
-                prompt_sha256 TEXT NOT NULL,
-                model_version TEXT NOT NULL,
                 advisor_top_choice_approved INTEGER,
                 synthetic INTEGER NOT NULL DEFAULT 0,
                 FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
@@ -245,38 +251,42 @@ class SQLiteStore(
         decision_date: str,
         approval_date: str | None,
         status: str,
-        prompt_version: str,
-        prompt_sha256: str,
-        model_version: str,
         advisor_top_choice_approved: bool | None,
         synthetic: bool,
+        name: str | None = None,
+        context_paragraph: str | None = None,
+        options: list[str] | None = None,
     ) -> None:
         self._require_user(user_id)
         if status not in {"pending", "approved", "rejected"}:
             raise ValueError(f"Invalid session status: {status}")
-        if status == "pending" and approval_date is not None:
-            raise ValueError("Pending sessions cannot have an approval date")
+        if status != "approved" and approval_date is not None:
+            raise ValueError(f"{status} sessions cannot have an approval date")
         if status == "approved" and approval_date is None:
             raise ValueError("Approved sessions require an approval date")
+        decision_dt = self._parse_utc_datetime(decision_date)
+        approval_dt = self._parse_utc_datetime(approval_date) if approval_date is not None else None
+        if approval_dt is not None and approval_dt < decision_dt:
+            raise ValueError("Approval date cannot be earlier than decision date")
         self.connection.execute(
             """
             INSERT INTO sessions (
-                decision_id, session_id, user_id, decision_text, decision_date,
-                approval_date, status, prompt_version, prompt_sha256,
-                model_version, advisor_top_choice_approved, synthetic
+                decision_id, session_id, user_id, name, context_paragraph,
+                decision_text, options_json, decision_date, approval_date,
+                status, advisor_top_choice_approved, synthetic
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 decision_id,
                 session_id,
                 user_id,
+                name,
+                context_paragraph,
                 decision_text,
-                self._date_iso(decision_date),
-                self._date_iso(approval_date) if approval_date is not None else None,
+                json.dumps(options) if options is not None else None,
+                decision_dt.isoformat(),
+                approval_dt.isoformat() if approval_dt is not None else None,
                 status,
-                prompt_version,
-                prompt_sha256,
-                model_version,
                 1 if advisor_top_choice_approved else (0 if advisor_top_choice_approved is False else None),
                 1 if synthetic else 0,
             ),
@@ -291,7 +301,10 @@ class SQLiteStore(
             decision_id=row["decision_id"],
             user_id=row["user_id"],
             session_id=row["session_id"],
+            name=row["name"],
+            context_paragraph=row["context_paragraph"],
             decision_text=row["decision_text"],
+            options=json.loads(row["options_json"]) if row["options_json"] is not None else None,
             decision_date=row["decision_date"],
             approval_date=row["approval_date"],
             status=SessionStatus(row["status"]),
@@ -308,7 +321,13 @@ class SQLiteStore(
 
     def get_session(self, user_id: str, decision_id: str) -> DecisionRecord | None:
         row = self.connection.execute(
-            "SELECT * FROM sessions WHERE user_id = ? AND decision_id = ?",
+            """
+            SELECT s.*, e.prompt_version, e.prompt_sha256, e.model_version
+            FROM sessions s
+            LEFT JOIN extraction_results e
+              ON e.decision_id = s.decision_id AND e.user_id = s.user_id
+            WHERE s.user_id = ? AND s.decision_id = ?
+            """,
             (user_id, decision_id),
         ).fetchone()
         return self._session_to_model(row) if row else None
@@ -316,7 +335,14 @@ class SQLiteStore(
     def list_sessions(self, user_id: str) -> list[DecisionRecord]:
         self._require_user(user_id)
         rows = self.connection.execute(
-            "SELECT * FROM sessions WHERE user_id = ? ORDER BY decision_date, decision_id",
+            """
+            SELECT s.*, e.prompt_version, e.prompt_sha256, e.model_version
+            FROM sessions s
+            LEFT JOIN extraction_results e
+              ON e.decision_id = s.decision_id AND e.user_id = s.user_id
+            WHERE s.user_id = ?
+            ORDER BY s.decision_date, s.decision_id
+            """,
             (user_id,),
         ).fetchall()
         return [self._session_to_model(row) for row in rows]
@@ -331,16 +357,22 @@ class SQLiteStore(
         session = self._require_session(user_id, decision_id)
         if status not in {"pending", "approved", "rejected"}:
             raise ValueError(f"Invalid session status: {status}")
-        if status == "pending":
-            approval_date = None
-        elif status == "approved" and approval_date is None:
+        if status != "approved" and approval_date is not None:
+            raise ValueError(f"{status} sessions cannot have an approval date")
+        if status == "approved" and approval_date is None:
             raise ValueError("Approved sessions require an approval date")
+        approval_dt = None
+        if approval_date is not None:
+            approval_dt = self._parse_utc_datetime(approval_date)
+            decision_dt = self._parse_utc_datetime(session["decision_date"])
+            if approval_dt < decision_dt:
+                raise ValueError("Approval date cannot be earlier than decision date")
         self.connection.execute(
             """
             UPDATE sessions SET status = ?, approval_date = ?
             WHERE user_id = ? AND decision_id = ?
             """,
-            (status, self._date_iso(approval_date) if approval_date is not None else None, user_id, decision_id),
+            (status, approval_dt.isoformat() if approval_dt is not None else None, user_id, decision_id),
         )
         self.connection.commit()
 
@@ -429,6 +461,19 @@ class SQLiteStore(
             (quiz_response_id, user_id, question_id, selected_answer),
         )
         self.connection.commit()
+
+    def list_quiz_responses(self, user_id: str) -> list[dict]:
+        self._require_user(user_id)
+        rows = self.connection.execute(
+            """
+            SELECT quiz_response_id, user_id, question_id, selected_answer
+            FROM quiz_responses
+            WHERE user_id = ?
+            ORDER BY quiz_response_id
+            """,
+            (user_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def append_observation(
         self,

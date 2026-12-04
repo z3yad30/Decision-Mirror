@@ -101,13 +101,20 @@ repository. `sum_sq` is `sum((score - mean)^2)`; the population variance is
   variance `0.0054000000`; SD `0.0734846923`;
   `1 - 2 × 0.0734846923 = 0.8530306154` → **0.85**.
 
-### Shift example
+### Shift results (`shift_window = 3`, `shift_threshold = 0.15`)
 
-For T01, the first four usable scores average `0.500`; the later four usable
-scores (decisions 6–9) average `0.265`. Their absolute mean difference is
-`|0.265 - 0.500| = 0.235`. For this scenario check only, a four-observation
-window and an illustrative threshold of `0.20` produce an expected shift flag:
-`0.235 >= 0.20`. This is not a project-wide threshold calibration.
+Using the final policy (`shift_window = 3`, `shift_threshold = 0.15`, `t06_min_usable = 4`, requiring at least 2 earlier usable decisions before the last 3):
+
+- **4-decision checkpoint:** Every trait has 4 usable decisions and only 1 earlier decision before the last 3 (`1 < 2`), so every trait is ineligible and `shift_flag = false`.
+- **9-decision checkpoint:**
+
+| Trait | Usable | Earlier mean | Recent mean (last 3) | Absolute difference | Shift flag |
+|---|---:|---:|---:|---:|---|
+| T01 | 8 | `0.438000` | `0.290000` | `0.148000` | `false` |
+| T02 | 8 | `0.482000` | `0.690000` | `0.208000` | `true` |
+| T03 | 7 | `0.450000` | `0.700000` | `0.250000` | `true` |
+| T04 | 8 | `0.570000` | `0.420000` | `0.150000` | `true` |
+| T05 | 8 | `0.508000` | `0.566667` | `0.058667` | `false` |
 
 ## Machine-readable scenario
 
@@ -262,21 +269,21 @@ window and an illustrative threshold of `0.20` produce an expected shift flag:
   "checkpoints": {
     "4": {
       "traits": {
-        "T01": {"value": 0.90, "usable_count": 4},
-        "T02": {"value": 0.84, "usable_count": 4},
-        "T03": {"value": 0.78, "usable_count": 4},
-        "T04": {"value": 0.96, "usable_count": 4},
-        "T05": {"value": 0.89, "usable_count": 4}
+        "T01": {"value": 0.90, "usable_count": 4, "shift_flag": false},
+        "T02": {"value": 0.84, "usable_count": 4, "shift_flag": false},
+        "T03": {"value": 0.78, "usable_count": 4, "shift_flag": false},
+        "T04": {"value": 0.96, "usable_count": 4, "shift_flag": false},
+        "T05": {"value": 0.89, "usable_count": 4, "shift_flag": false}
       },
       "excluded_decisions": []
     },
     "9": {
       "traits": {
-        "T01": {"value": 0.74, "usable_count": 8},
-        "T02": {"value": 0.74, "usable_count": 8},
-        "T03": {"value": 0.70, "usable_count": 7},
-        "T04": {"value": 0.83, "usable_count": 8},
-        "T05": {"value": 0.85, "usable_count": 8}
+        "T01": {"value": 0.74, "usable_count": 8, "shift_flag": false},
+        "T02": {"value": 0.74, "usable_count": 8, "shift_flag": true},
+        "T03": {"value": 0.70, "usable_count": 7, "shift_flag": true},
+        "T04": {"value": 0.83, "usable_count": 8, "shift_flag": true},
+        "T05": {"value": 0.85, "usable_count": 8, "shift_flag": false}
       },
       "excluded_decisions": [
         {

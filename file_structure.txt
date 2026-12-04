@@ -46,7 +46,11 @@ Decision-Mirror/
 |   |   |-- task-4-llm-extraction/
 |   |   |   |-- human_review/
 |   |   |   |   |-- cross_review.csv
-|   |   |   |   `-- README.md
+|   |   |   |   |-- README.md
+|   |   |   |   |-- review_pass1_agent.csv
+|   |   |   |   |-- review_pass2_agent.csv
+|   |   |   |   |-- shams_review_completed.csv
+|   |   |   |   `-- wp5_review_mohamed_ali_completed.csv
 |   |   |   |-- source/
 |   |   |   |   |-- Decision_Mirror_Task4_Habiba_Final.pdf
 |   |   |   |   |-- Decision_Mirror_Task4_Shams_Amr.docx
@@ -59,9 +63,11 @@ Decision-Mirror/
 |   |   |   |-- 05_error_analysis.md
 |   |   |   |-- 06_evaluation_report.md
 |   |   |   |-- 07_handoff_to_profile_aggregation.md
+|   |   |   |-- CLOSEOUT_NOTE.md
 |   |   |   |-- gold_data.md
 |   |   |   |-- how_to_run.md
-|   |   |   `-- TASK4_MANIFEST.json
+|   |   |   |-- TASK4_MANIFEST.json
+|   |   |   `-- TASK4_MANIFEST_NOTE.md
 |   |   `-- task-5-profile-engine/
 |   |       |-- notes/
 |   |       |   |-- lead_fix_decisions.md
@@ -74,6 +80,7 @@ Decision-Mirror/
 |   |       |   `-- omar_reference_scenario.md
 |   |       |-- 00_task5_brief.md
 |   |       |-- 01_task5_schedule.md
+|   |       |-- 02_task5_handoff.md
 |   |       |-- task5_brief.md.pdf
 |   |       `-- task5_schedule.md.pdf
 |   `-- PROJECT_GUIDE.md
@@ -130,10 +137,6 @@ Decision-Mirror/
 |   `-- legacy/
 |       |-- ahmed_main_v0.py
 |       `-- README.md
-|-- human_review/
-|   |-- review_pass1_agent.csv
-|   |-- review_pass2_agent.csv
-|   `-- wp5_review_mohamed_ali_completed.csv
 |-- prompts/  # Versioned model prompts
 |   `-- extraction/
 |       |-- legacy/
@@ -247,15 +250,9 @@ Decision-Mirror/
 |   `-- test_user_isolation.py
 |-- .env
 |-- .env.example
+|-- .gitattributes
 |-- .gitignore
-|-- build_quiz_content.py
-|-- content.py
 |-- file_structure.txt
 |-- pyproject.toml
-|-- quiz_content_v1.json
-|-- quiz_key_v1.json
-|-- quiz_MANIFEST.json
 |-- README.md
-|-- requirements.txt
-|-- scoring.py
-`-- shams_review_completed.csv
+`-- requirements.txt

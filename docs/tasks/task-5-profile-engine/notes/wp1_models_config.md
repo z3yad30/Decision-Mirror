@@ -42,6 +42,12 @@ Date: 2026-11-27
 
 The `ExtractionOutput` example is intentionally a reduction of the contract for illustration; a real output contains exactly six ordered traits.
 
+`DecisionRecord` also carries the session fields `name`, `context_paragraph`,
+`decision_text`, `options`, UTC `decision_date` and optional `approval_date`.
+Pending and rejected records have no approval date or observations and no
+extraction provenance; approved records may receive provenance joined from
+their `ExtractionResult`.
+
 ## Settings
 
 | Setting | Default | Status | Override |
@@ -53,5 +59,6 @@ The `ExtractionOutput` example is intentionally a reduction of the contract for 
 | `quiz_weight` | 0.5 | PROPOSED | `DM_QUIZ_WEIGHT` |
 | `quiz_confidence` | 0.30 | PROPOSED | `DM_QUIZ_CONFIDENCE` |
 | `recency_half_life_days` | null | PROPOSED | `DM_RECENCY_HALF_LIFE_DAYS` |
-| `shift_window` | 4 | PROPOSED | `DM_SHIFT_WINDOW` |
+| `confidence_k` | 1.0 | FIXED v1; > 0 | `DM_CONFIDENCE_K` |
+| `shift_window` | 3 | PROPOSED; final recalibration | `DM_SHIFT_WINDOW` |
 | `shift_threshold` | 0.15 | PROPOSED | `DM_SHIFT_THRESHOLD` |

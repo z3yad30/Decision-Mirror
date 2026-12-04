@@ -1,9 +1,0 @@
-{
-  "version": "1.0",
-  "hash_algorithm": "SHA-256",
-  "files": {
-    "data/gold/quiz_gold_v1.0.json": "fc0c39a69da072c532a8abe54d5cfddfee6d0437dbe7ab16d41ed9fc7fafaba8",
-    "data/processed/quiz_content_v1.json": "e1b82b727afd936f3097007ba8b579dd251832c13c063df3c2b360f2cbccaf11",
-    "data/processed/quiz_key_v1.json": "e0847e55377e126de554e90e5186bab43b417bbb42f8ae63207b08a56338190d"
-  }
-}

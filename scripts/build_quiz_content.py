@@ -2,6 +2,7 @@
 """Build the deterministic client quiz and server-side answer key from gold data."""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import random
@@ -10,9 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLD_PATH = ROOT / "data" / "gold" / "quiz_gold_v1.0.json"
-CONTENT_PATH = ROOT / "data" / "processed" / "quiz_content_v1.json"
-KEY_PATH = ROOT / "data" / "processed" / "quiz_key_v1.json"
-MANIFEST_PATH = ROOT / "data" / "processed" / "quiz_MANIFEST.json"
+DEFAULT_OUTPUT_DIR = ROOT / "data" / "processed"
 SHUFFLE_SEED = 42
 
 
@@ -20,7 +19,16 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build() -> None:
+def _write_lf(path: Path, content: str) -> None:
+    path.write_text(content, encoding="utf-8", newline="\n")
+
+
+def build(output_dir: Path | None = None) -> None:
+    target_dir = output_dir if output_dir is not None else DEFAULT_OUTPUT_DIR
+    content_path = target_dir / "quiz_content_v1.json"
+    key_path = target_dir / "quiz_key_v1.json"
+    manifest_path = target_dir / "quiz_MANIFEST.json"
+
     gold = json.loads(GOLD_PATH.read_text(encoding="utf-8"))
     questions = gold["questions"]
 
@@ -74,14 +82,14 @@ def build() -> None:
         "questions": content_questions,
     }
 
-    CONTENT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CONTENT_PATH.write_text(
+    content_path.parent.mkdir(parents=True, exist_ok=True)
+    _write_lf(
+        content_path,
         json.dumps(content, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
     )
-    KEY_PATH.write_text(
+    _write_lf(
+        key_path,
         json.dumps(key_records, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
     )
 
     manifest = {
@@ -89,15 +97,30 @@ def build() -> None:
         "hash_algorithm": "SHA-256",
         "files": {
             "data/gold/quiz_gold_v1.0.json": sha256(GOLD_PATH),
-            "data/processed/quiz_content_v1.json": sha256(CONTENT_PATH),
-            "data/processed/quiz_key_v1.json": sha256(KEY_PATH),
+            "data/processed/quiz_content_v1.json": sha256(content_path),
+            "data/processed/quiz_key_v1.json": sha256(key_path),
         },
     }
-    MANIFEST_PATH.write_text(
+    _write_lf(
+        manifest_path,
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
     )
 
 
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Build deterministic client quiz content, key, and manifest."
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIR,
+        help="Output directory (default: data/processed).",
+    )
+    args = parser.parse_args(argv)
+    build(output_dir=args.output_dir)
+    return 0
+
+
 if __name__ == "__main__":
-    build()
+    raise SystemExit(main())

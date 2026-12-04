@@ -127,9 +127,24 @@ def test_manifest_hashes_are_correct() -> None:
     assert files["data/processed/quiz_key_v1.json"] == sha256(KEY)
 
 
-def test_builder_is_deterministic() -> None:
-    before = (sha256(CONTENT), sha256(KEY), sha256(MANIFEST))
-    subprocess.run([sys.executable, str(BUILDER)], cwd=ROOT, check=True)
-    after = (sha256(CONTENT), sha256(KEY), sha256(MANIFEST))
+def test_builder_is_deterministic(tmp_path: Path) -> None:
+    run1 = tmp_path / "run1"
+    run2 = tmp_path / "run2"
+    subprocess.run(
+        [sys.executable, str(BUILDER), "--output-dir", str(run1)],
+        cwd=ROOT,
+        check=True,
+    )
+    subprocess.run(
+        [sys.executable, str(BUILDER), "--output-dir", str(run2)],
+        cwd=ROOT,
+        check=True,
+    )
 
-    assert before == after
+    for filename, committed in (
+        ("quiz_content_v1.json", CONTENT),
+        ("quiz_key_v1.json", KEY),
+        ("quiz_MANIFEST.json", MANIFEST),
+    ):
+        assert (run1 / filename).read_bytes() == (run2 / filename).read_bytes()
+        assert (run1 / filename).read_bytes() == committed.read_bytes()

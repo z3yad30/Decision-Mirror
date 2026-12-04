@@ -64,9 +64,6 @@ def _store_omar(database: str) -> SQLiteStore:
             decision_date=decision["date"],
             approval_date=decision["date"],
             status=decision["status"],
-            prompt_version="v1",
-            prompt_sha256="a" * 64,
-            model_version="synthetic",
             advisor_top_choice_approved=True,
             synthetic=True,
         )
@@ -169,6 +166,7 @@ def test_gate1_omar_profile_and_t06(database: str, tmp_path: Path) -> None:
         state = t06_9[TraitId(trait_id)]
         assert state.usable_count == expected["usable_count"]
         assert round(state.value, 2) == expected["value"]
+        assert state.shift_flag is expected["shift_flag"]
 
     first_four = sessions[:4]
     t06_4 = compute_t06(first_four, Settings())
@@ -176,6 +174,7 @@ def test_gate1_omar_profile_and_t06(database: str, tmp_path: Path) -> None:
         state = t06_4[TraitId(trait_id)]
         assert state.usable_count == expected["usable_count"]
         assert round(state.value, 2) == expected["value"]
+        assert state.shift_flag is expected["shift_flag"]
 
     assert omar["synthetic"] is True
     store.close()

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class Settings(BaseModel):
@@ -25,9 +25,16 @@ class Settings(BaseModel):
     # PROPOSED: no recency decay in the first version.
     recency_half_life_days: float | None = Field(default=None)
     # PROPOSED: calibrated synthetic shift window.
-    shift_window: int = Field(default=4, ge=1)
+    shift_window: int = Field(default=3, ge=1)
     # PROPOSED: calibrated synthetic shift threshold.
     shift_threshold: float = Field(default=0.15, ge=0.0, le=1.0)
+
+    @field_validator("recency_half_life_days", mode="before")
+    @classmethod
+    def parse_recency_half_life(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip().lower() == "none":
+            return None
+        return value
 
     @field_validator("recency_half_life_days")
     @classmethod
@@ -35,6 +42,12 @@ class Settings(BaseModel):
         if value is not None and value <= 0:
             raise ValueError("recency_half_life_days must be positive or None")
         return value
+
+    @model_validator(mode="after")
+    def validate_t06_thresholds(self) -> "Settings":
+        if self.t06_strong_at < self.t06_min_usable:
+            raise ValueError("t06_strong_at must be >= t06_min_usable")
+        return self
 
     def __init__(self, **data):
         for name in type(self).model_fields:

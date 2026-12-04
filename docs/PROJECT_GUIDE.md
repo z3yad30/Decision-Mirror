@@ -17,6 +17,7 @@
 13. [How-to recipes](#13-how-to-recipes)
 14. [FAQ and troubleshooting](#14-faq-and-troubleshooting)
 15. [Open items and limitations](#15-open-items-and-limitations)
+16. [Task 5 — Profile engine](#16-task-5--profile-engine)
 
 ## 1. What this repository is
 
@@ -30,9 +31,9 @@ Decision Mirror in five lines:
 
 **Task 4 covers:** input/output contracts v1.0; quiz, organic, and qualitative edge-case evaluation data; a versioned extraction prompt; a resumable Groq API runner; strict offline validation and metrics; and a profile-aggregation handoff.
 
-**Task 4 does not cover:** profile aggregation itself, durable user storage, retrieval, advisory/recommendation logic, a user interface, longitudinal T06 scoring, clinical validation, or production fitness. These are not implemented in the current repository.
+**Task 4 covers as history:** Task 4 remains the frozen extraction implementation and evaluation history; it does not itself implement downstream profile storage or aggregation.
 
-`src/decision_mirror/extraction/` is the implemented application area. The `quiz`, `profiling`, `retrieval`, `advisory`, `storage`, and `common` packages under `src/decision_mirror/` are placeholders: each currently contains only `__init__.py`, with no feature implementation.
+After Task 5, `common` holds strict Pydantic models and settings, `storage` implements isolated SQLite repositories, `profiling` implements T01-T05 aggregation and T06 self-consistency, `sessions` implements lifecycle/reminders, and `quiz` provides client-safe content plus server-side scoring. `retrieval` and `advisory` remain deliberate placeholders.
 
 ## 2. Quick start on Windows PowerShell
 
@@ -210,6 +211,11 @@ The “editable?” column describes intended stewardship, not filesystem permis
 | `data/processed/split_v1.json` | Fixed split assignments | Seed/method/freeze marker plus exact IDs per set and split | Initially authored and frozen | Builder, runner, report | Frozen after first API run |
 | `data/processed/eval_set_v1.json` | Unified 156-item evaluation input | `item_id`, `gold_set`, `split`, `payload`, and `gold` | `build_eval_set.py` | Runner, evaluator, report | Generated; do not edit by hand |
 | `data/processed/MANIFEST.json` | Dataset fingerprints | SHA-256 of three gold files, split, and generated eval set | `build_eval_set.py` | Tests and human integrity checks | Generated |
+| `data/processed/quiz_content_v1.json` | Client-safe quiz | 25 questions and 125 option objects with no gold answer key fields | `scripts/build_quiz_content.py` | Quiz client module | Generated |
+| `data/processed/quiz_key_v1.json` | Server-only answer key | 125 question-option records with trait IDs and gold values | `scripts/build_quiz_content.py` | `quiz/scoring.py` | Server-only generated data |
+| `data/processed/quiz_MANIFEST.json` | Quiz asset hashes | SHA-256 of gold, client content, and server key | `scripts/build_quiz_content.py` | Quiz integrity tests | Generated |
+| `data/processed/synthetic_users_v1.json` | Synthetic lab profiles | Seeded synthetic users, decisions, and quiz observations labelled `SYNTHETIC_TEST_DATA_NOT_MEASURED` | `scripts/make_synthetic_users.py --seed 42` | Synthetic tests/demo | Generated; no measured people |
+| `data/processed/synthetic_users_v1.json.sha256` | Synthetic payload hash | SHA-256 of the synthetic JSON | `scripts/make_synthetic_users.py --seed 42` | Integrity tests | Generated |
 | `data/processed/.gitkeep` | Empty directory placeholder | Keeps processed directory present | Repository scaffold | Git | Placeholder |
 | `data/raw/.gitkeep` | Empty directory placeholder | Keeps raw-data directory present | Repository scaffold | Git | Placeholder |
 
@@ -238,12 +244,29 @@ The “editable?” column describes intended stewardship, not filesystem permis
 | `docs/tasks/task-4-llm-extraction/TASK4_MANIFEST.json` | Task 4 reproducibility manifest | SHA-256 values for contracts, prompt, datasets, saved runs, metrics, and post-hoc sources/outputs | `build_task4_report.py` | Reproduction checks | Generated |
 | `docs/tasks/task-4-llm-extraction/gold_data.md` | Gold provenance notes | Dataset origins, split design, ambiguity and known issues | Hand-written | Dataset users | Hand-written |
 | `docs/tasks/task-4-llm-extraction/how_to_run.md` | Runner instructions | Setup, settings, batch counts, resume/rate-limit and outputs | Hand-written | Operators | Hand-written |
-| `docs/tasks/task-4-llm-extraction/human_review/README.md`, `cross_review.csv` | Pending evidence cross-review pack | Instructions and deterministically ordered, pending-only review rows | Created from v2.0 error logs | Human reviewers | Review decisions must be human-entered |
+| `docs/tasks/task-4-llm-extraction/human_review/README.md`, `cross_review.csv` | Human evidence cross-review pack | Frozen instructions and 20-row pending-only CSV plus completed external human summaries | Created from v2.0 error logs | Human reviewers | CSV rows remain frozen `PENDING`; verdicts are in completed reviewer files |
 | `docs/tasks/task-4-llm-extraction/source/Decision_Mirror_Task4_Habiba_Final.pdf` | Task 4 source archive | Original Task 4 assignment material | Project source archive | Contract provenance | Source archive |
 | `docs/tasks/task-4-llm-extraction/source/Decision_Mirror_Task4_Shams_Amr.docx` | Task 4 source archive | Prompt-related assignment material | Project source archive | Prompt provenance | Source archive |
 | `docs/tasks/task-4-llm-extraction/source/Decision_Mirror_Task_4_Team_Assignments.docx` | Task 4 source archive | Team assignment source | Project source archive | Task context | Source archive |
 
 Detailed field rules and evaluation methodology remain in the linked Task 4 documents; this guide summarizes their operation rather than duplicating their full tables.
+
+### Task 5 additions
+
+Task 5 adds `.gitattributes`; `src/decision_mirror/common/` (`config.py`,
+`models.py`, `synthetic.py`), `storage/` (`interfaces.py`, `sqlite_store.py`),
+`profiling/` (`aggregation.py`, `self_consistency.py`), `sessions/state.py`,
+and `quiz/` (`content.py`, `scoring.py`). Scripts added or maintained for
+Task 5 are `scripts/build_quiz_content.py`, `scripts/check_secrets.py`,
+`scripts/make_synthetic_users.py`, and `scripts/update_file_structure.py`.
+Test coverage is in `test_config.py`, `test_models.py`, `test_storage_contract.py`,
+`test_user_isolation.py`, `test_sql_construction_static.py`,
+`test_security_baseline.py`, `test_synthetic.py`, `test_session_state.py`,
+`test_aggregation.py`, `test_self_consistency.py`, `test_gate1_profile_engine.py`,
+`test_quiz_content.py`, and `test_quiz_scoring.py`. Task 5 policy and handoff
+documents live under `docs/design/` and
+`docs/tasks/task-5-profile-engine/`. The completed and agent review CSVs for
+Task 4 now live under `docs/tasks/task-4-llm-extraction/human_review/`.
 
 ### `evaluation/`
 
@@ -319,7 +342,8 @@ Detailed field rules and evaluation methodology remain in the linked Task 4 docu
 | `src/decision_mirror/extraction/validation.py` | Output validation | `ValidationOutcome`; strict JSON duplicate/nonfinite checks; `classify_response()`, semantic checks, recovery diagnostic; `classify_api_error()` | Hand-written | Runner, evaluator, tests | Code |
 | `src/decision_mirror/extraction/pipeline.py` | Single-item call flow | `run_item()` returns raw completion metadata; `build_result_envelope()` creates the schema-shaped envelope | Hand-written | Extraction runner | Code |
 | `src/decision_mirror/extraction/llm_client.py` | LLM client abstraction | `Completion`, `LLMClient`, `GroqClient`, and test `MockClient`; reads API key and calls Groq | Hand-written | Runner/tests | Code |
-| `src/decision_mirror/quiz/__init__.py`, `src/decision_mirror/profiling/__init__.py`, `src/decision_mirror/retrieval/__init__.py`, `src/decision_mirror/advisory/__init__.py`, `src/decision_mirror/storage/__init__.py`, `src/decision_mirror/common/__init__.py` | Placeholder packages | Only package initialization; no feature functions/classes | Scaffold | Future work | Empty placeholders |
+| `src/decision_mirror/common/`, `storage/`, `profiling/`, `sessions/`, `quiz/` | Task 5 implementation packages | Models/settings/synthetic data, SQLite repositories, aggregation/T06, lifecycle/reminders, and quiz content/scoring | Implemented | Profile engine | Tested |
+| `src/decision_mirror/retrieval/`, `src/decision_mirror/advisory/` | Future Task 6+ placeholders | Package initialization only | Scaffold | Future work | Deliberate placeholders |
 
 ### `tests/`
 
@@ -457,7 +481,7 @@ All detailed values and item-level quote status differences are in the
 
 ### The 13 proposed readiness criteria
 
-They are proposed and **pending team-lead approval**. A missing denominator is `not_applicable`, not a pass.
+They remain proposed readiness criteria; approval for the report is recorded by Zeyad Refaey on 2026-12-04. A missing denominator is `not_applicable`, not a pass.
 
 | Criterion | Threshold |
 |---|---:|
@@ -517,6 +541,13 @@ post-freeze report addendum and per-run supplementary reports.
 5. Do not treat recovered JSON as valid output, model confidence as calibrated probability, or the held-out organic estimate as statistically stable.
 6. Do not assign T06 from one narrative or a claim such as “I always do this”; Task 4 supplies no longitudinal history.
 7. Do not turn situational factors into stable user traits. The downstream handoff recommends an explicit, validated relative weighting policy.
+8. Observations are append-only; account deletion is the only permitted deletion path.
+9. Every storage method takes `user_id` first and scopes reads/writes to that user.
+10. Tunable values exist only in `src/decision_mirror/common/config.py`.
+11. Synthetic records are always labelled and use `SYN_`-prefixed identifiers.
+12. The quiz answer key never reaches a client.
+13. Task 5 code makes no LLM or network call.
+14. Stored decision and approval dates are timezone-aware UTC datetimes.
 
 ## 13. How-to recipes
 
@@ -600,6 +631,24 @@ py -3 -m venv .venv
 
 The report builder regenerates the report date and `TASK4_MANIFEST.json`; compare regenerated metrics with the committed values in the manifest before relying on the result. It also writes the post-freeze addendum from the supplementary files; report headline numbers remain unchanged.
 
+### Run Task 5 synthetic and quiz generators
+
+```powershell
+.\.venv\Scripts\python.exe scripts\make_synthetic_users.py --seed 42
+.\.venv\Scripts\python.exe scripts\build_quiz_content.py
+```
+
+### Run the Task 5 secret scan and Gate 1 tests
+
+```powershell
+.\.venv\Scripts\python.exe scripts\check_secrets.py
+.\.venv\Scripts\python.exe -m pytest -q tests/test_gate1_profile_engine.py
+```
+
+The line-ending note exists because frozen Task 4 files were hashed with CRLF
+byte sequences. `.gitattributes` restores CRLF for exactly the listed manifest
+artifacts without changing the manifest or Task 4 source bytes.
+
 ## 14. FAQ and troubleshooting
 
 | Symptom | What to do |
@@ -611,19 +660,25 @@ The report builder regenerates the report date and `TASK4_MANIFEST.json`; compar
 | Evaluation-set hash mismatch | Restore the eval set associated with that run. Do not regenerate or modify the split/eval set to force an old run to evaluate. |
 | Missing API key | Review `.env.example`, create local `.env` from it, and add your own `GROQ_API_KEY` without printing or committing the secret. Offline evaluation does not need it. |
 | `--help` appears to execute work | `build_eval_set.py`, `build_task4_report.py`, and `update_file_structure.py` have no CLI parser; do not pass `--help` to them unless you intend their normal file-writing action. |
+| pytest fails with SHA-256 mismatch on Linux/macOS | The root `.gitattributes` checks out the 13 CRLF-frozen Task 4 files with `eol=crlf`; verify the manifest in the recorded CRLF form. |
 
 ## 15. Open items and limitations
 
-- Team-lead approval of the proposed readiness criteria and report is pending; the report's approval line is blank.
-- Human evidence-support cross-review remains outstanding. The CSV contains the 20 counted v2.0 `needs_manual_review` flags (10 dev and 10 held-out), as trait-level rows; every row is `PENDING` and the queue is not a finding.
+- Team-lead approval is recorded in the Task 4 report: Zeyad Refaey on 2026-12-04.
+- Completed by two reviewers (Mohamed Ali, Shams) on 20 items, 90% agreement (18/20). The frozen `cross_review.csv` stays `PENDING` and untouched; the human verdicts and independence limits are in [`wp5_human_review_summary.md`](./tasks/task-5-profile-engine/notes/wp5_human_review_summary.md).
 - Quiz confidence gold has a documented 0.70/0.90 source inconsistency; organic gold is only 20 records; edge checks are self-authored; and the held-out organic split is only six records.
 - `docs/tasks/task-4-llm-extraction/07_handoff_to_profile_aggregation.md` expects downstream aggregation to keep T01–T05 evidence distinct from context, treat confidence as relative evidence weight only after defining policy, down-weight contextual observations via a documented policy, and leave T06 null until a future history-capable contract.
 - The question-cluster bootstrap has only 15 dev / 10 held-out clusters and does not provide stable intervals. The original/corrected normalizer comparison is complete; the corrected normalizer remains official.
 - The v2.1 prompt heading discrepancy (“System Prompt v2.0”) is documented in the prompt changelog and intentionally left unchanged because its hash is recorded in the registry and run manifest.
 - `00_team_review.md` is retained as historical review material; its initial planning-state findings are not a current implementation status.
 - **UNVERIFIED:** the Task 4 source archive's original assignment requirements were not independently reconciled against every final implementation detail; this guide relies on current repository code and checked-in Task 4 Markdown/specifications.
+- Advisory and retrieval packages are empty placeholders for Task 6+.
+- Sign-in credentials are deferred to the API layer; `users` contains only repository identity fields.
+- Settings are PROPOSED and remain unvalidated on real users.
 
-## Task 5 — WP4a Omar reference scenario
+## 16. Task 5 — Profile engine
+
+### WP4a Omar reference scenario
 
 | Checklist item | Status found | Outcome |
 |---|---|---|
@@ -653,7 +708,7 @@ This deliverable adds no dedicated pytest module; run the repository suite from 
 
 The full suite passed: `97 passed in 4.97s`. The scenario calculations and JSON/table parity were separately checked with a throwaway local Python script; no API call is needed.
 
-## Task 5 — WP1 Shared models and configuration
+### WP1 Shared models and configuration
 
 | Checklist item | Status found | Outcome |
 |---|---|---|
@@ -681,7 +736,7 @@ Run this work package's tests from the activated project environment:
 pytest -q tests/test_models.py tests/test_config.py
 ```
 
-## Task 5 — WP2 Storage layer design
+### WP2 Storage layer design
 
 | Checklist item | Status found | Outcome |
 |---|---|---|
@@ -707,7 +762,7 @@ This deliverable has no dedicated storage tests. Run the existing repository sui
 pytest -q
 ```
 
-## Task 5 — WP7 Security and privacy baseline
+### WP7 Security and privacy baseline
 
 | Checklist item | Status found | Outcome |
 |---|---|---|
@@ -736,7 +791,7 @@ Run the narrow baseline test and repository scanner with:
 .\.venv\Scripts\python.exe scripts/check_secrets.py
 ```
 
-## Task 5 — WP6 Quiz content and key
+### WP6 Quiz content and key
 
 | Checklist item | Status found | Outcome |
 |---|---|---|
@@ -757,7 +812,7 @@ Run the focused test and regenerate the assets with:
 .\.venv\Scripts\python.exe scripts/build_quiz_content.py
 ```
 
-## Task 5 — WP4b T06 policy
+### WP4b T06 policy
 
 | Checklist item | Status found | Outcome |
 |---|---|---|
@@ -783,7 +838,7 @@ pytest -q tests/test_config.py
 pytest -q
 ```
 
-## Task 5 — WP4c T06 engine
+### WP4c T06 engine
 
 The T06 implementation is in
 [`self_consistency.py`](../src/decision_mirror/profiling/self_consistency.py).
@@ -798,7 +853,7 @@ Run the focused T06 tests and full suite:
 .\\.venv\\Scripts\\python.exe -m pytest -q
 ```
 
-## Task 5 — WP3 Aggregation policy and oracle fixtures
+### WP3 Aggregation policy and oracle fixtures
 
 | Checklist item | Status found | Outcome |
 |---|---|---|
@@ -826,7 +881,7 @@ Run the repository suite from PowerShell:
 pytest -q
 ```
 
-## Task 5 — WP5 Agent evidence review
+### WP5 Agent evidence review
 
 Two independent coding-agent passes reviewed the 20 Task 4
 `needs_manual_review` items listed in `human_review/review_pass1_agent.csv`
@@ -837,10 +892,11 @@ and `human_review/review_pass2_agent.csv`. Both passes judged 19 items
 The comparison is recorded in
 [`wp5_agent_review_summary.md`](./tasks/task-5-profile-engine/notes/wp5_agent_review_summary.md).
 These passes are technical agent reviews, not human approvals. Mohamed Ali
-and Shams must complete their own human reviews and sign the Task 4 report;
-the human-review requirement remains pending.
+and Shams completed their human reviews. The human review is completed by two
+reviewers on 20 items with 90% agreement; independence limits are documented
+in [`wp5_human_review_summary.md`](./tasks/task-5-profile-engine/notes/wp5_human_review_summary.md).
 
-## Task 5 — WP5 Session state machine
+### WP5 Session state machine
 
 The pure session lifecycle module is at
 [`state.py`](../src/decision_mirror/sessions/state.py).
@@ -853,7 +909,7 @@ Regression coverage is in
 [`test_session_state.py`](../tests/test_session_state.py),
 including every status/event combination and exact reminder boundaries.
 
-## Task 5 — WP8 Synthetic data generator
+### WP8 Synthetic data generator
 
 **Authored by: coding agent — 2026-12-04**
 

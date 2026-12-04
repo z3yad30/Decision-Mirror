@@ -101,8 +101,12 @@ python scripts/evaluate_supplementary.py
 
 The supplementary outputs are labeled post-hoc and include non-target quiz
 scoring diagnostics, factor category agreement, quote-normalizer comparison,
-and question-cluster bootstrap results. The human evidence-review pack remains
-`PENDING`; its CSV and instructions are under
+and question-cluster bootstrap results. Human review is completed by two
+reviewers (Mohamed Ali, Shams) on 20 items with 90% agreement; independence
+limits are documented in
+[`wp5_human_review_summary.md`](./docs/tasks/task-5-profile-engine/notes/wp5_human_review_summary.md).
+The frozen `cross_review.csv` remains untouched with its original `PENDING`
+status and is under
 [`human_review/`](./docs/tasks/task-4-llm-extraction/human_review/README.md).
 Quiz gold labels only the target trait, so non-target scoring is descriptive
 (not an error rate), and quiz non-target traits plus T06 are unassessed against
@@ -154,7 +158,31 @@ supplementary addendum. No API key is needed for this reproduction.
 - [x] WP7 Security and privacy: Wave 1 baseline, notice, secret scanner, and Wave 2 isolation tests (Mohamed Esawy)
 - [x] WP5 Session state machine (Mohamed Ali); pending/approved/rejected transitions and reminder boundary implemented
 - [x] WP8 Synthetic data generator and labelling guard (Roney)
-- [ ] WP5 Human evidence review (Mohamed Ali and Shams); human sign-off remains pending
+- [x] WP5 Human evidence review (Mohamed Ali and Shams); completed by two reviewers on 20 items, 90% agreement, with independence limits documented in the WP5 summary
+
+### Task 5 commands
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe scripts\make_synthetic_users.py --seed 42
+.\.venv\Scripts\python.exe scripts\build_quiz_content.py
+.\.venv\Scripts\python.exe scripts\check_secrets.py
+.\.venv\Scripts\python.exe -m pytest -q tests/test_gate1_profile_engine.py
+```
+
+### Task 5 repository layout
+
+- `src/decision_mirror/common/`: strict domain models, settings, and synthetic data.
+- `src/decision_mirror/storage/`: repository interfaces and SQLite persistence.
+- `src/decision_mirror/profiling/`: T01-T05 aggregation and T06 self-consistency.
+- `src/decision_mirror/sessions/`: pending/approved/rejected lifecycle and reminders.
+- `src/decision_mirror/quiz/`: client-safe quiz content and server-side answer scoring.
+
+Task 5 settings are proposed overrides from environment variables:
+`DM_T06_MIN_USABLE`, `DM_T06_STRONG_AT`, `DM_REMINDER_DAYS`,
+`DM_SITUATIONAL_WEIGHT`, `DM_QUIZ_WEIGHT`, `DM_QUIZ_CONFIDENCE`,
+`DM_CONFIDENCE_K`, `DM_RECENCY_HALF_LIFE_DAYS`, `DM_SHIFT_WINDOW`,
+and `DM_SHIFT_THRESHOLD`. `.env.example` lists these names without secrets.
 
 ## Data
 
@@ -217,5 +245,6 @@ archived for provenance and are not used for official evaluation.
 - [x] Prompt 8: final evaluation report, conditional readiness decision, reproducibility freeze, and profile-aggregation handoff.
 
 **Task 4 status:** Complete for a guarded downstream pilot, with conditions.
-Team-lead approval and human evidence cross-review remain required; see the
-report's blank approval line and readiness conditions.
+Completed by two reviewers (Mohamed Ali and Shams) on 20 items with 90%
+agreement (18/20); independence limits are documented in the WP5 summary.
+Team-lead approval is recorded in the report on 2026-12-04.
