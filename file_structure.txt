@@ -70,6 +70,7 @@ Decision-Mirror/
 |   |   |   `-- TASK4_MANIFEST_NOTE.md
 |   |   `-- task-5-profile-engine/
 |   |       |-- notes/
+|   |       |   |-- cleanup_report.md
 |   |       |   |-- lead_fix_decisions.md
 |   |       |   |-- wp1_models_config.md
 |   |       |   |-- wp2_storage_design.md
