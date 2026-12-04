@@ -12,6 +12,13 @@ from pathlib import Path
 
 import pytest
 
+from decision_mirror.common.models import (
+    DecisionRecord,
+    SituationalFactor,
+    Source,
+    TraitId,
+    TraitObservation,
+)
 from decision_mirror.common.synthetic import build_synthetic_users, refuse_unlabelled
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,6 +101,11 @@ def test_refuse_unlabelled_raises_on_stripped_records() -> None:
     with pytest.raises(ValueError):
         refuse_unlabelled(missing_label)
 
+    payload = {"synthetic": True, "synthetic_label": "TEST", "users": users}
+    payload["users"][0]["synthetic"] = False
+    with pytest.raises(ValueError):
+        refuse_unlabelled(payload)
+
 
 def test_omar_user_matches_reference_scenario_exactly() -> None:
     scenario = _load_omar_scenario_json()
@@ -145,3 +157,85 @@ def test_decision_dates_are_in_past_and_ascending() -> None:
         assert all(d < today for d in dates)
         assert dates == sorted(dates)
         assert len(dates) == len(set(dates))
+
+
+def _normalized(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _gold_decision_texts() -> list[str]:
+    gold_texts: list[str] = []
+
+    quiz = json.loads((ROOT / "data/gold/quiz_gold_v1.0.json").read_text(encoding="utf-8"))
+    for question in quiz["questions"]:
+        gold_texts.append(question["scenario"])
+        for option in question["options"]:
+            gold_texts.append(option["text"])
+
+    organic = json.loads((ROOT / "data/gold/organic_gold_v1.0.json").read_text(encoding="utf-8"))
+    gold_texts.extend(record["decision_text"] for record in organic["records"])
+
+    edge = json.loads((ROOT / "data/gold/edge_cases_v1.0.json").read_text(encoding="utf-8"))
+    gold_texts.extend(record["decision_text"] for record in edge["records"])
+    return gold_texts
+
+
+def test_decision_text_is_invented_and_not_copied_from_gold() -> None:
+    gold = [_normalized(text) for text in _gold_decision_texts()]
+    for user in build_synthetic_users(seed=42):
+        for decision in user["decisions"]:
+            text = _normalized(decision["description"])
+            assert len(text) <= 200
+            for copied in gold:
+                assert text not in copied
+                assert copied not in text
+
+
+def test_generated_decisions_validate_against_common_models() -> None:
+    for user in build_synthetic_users(seed=42):
+        for decision in user["decisions"]:
+            observations = []
+            factor = None
+            if decision["situational_factor"] is not None:
+                factor = SituationalFactor.model_validate(decision["situational_factor"])
+
+            for trait_id, trait in decision["traits"].items():
+                score = trait["score"]
+                if score is None:
+                    observations.append(
+                        TraitObservation(
+                            trait_id=TraitId(trait_id),
+                            score=None,
+                            confidence=0.0,
+                            evidence=[],
+                            situational_factor=factor,
+                            context_notes=trait["null_reason"],
+                            source=Source.DECISION,
+                        )
+                    )
+                else:
+                    observations.append(
+                        TraitObservation(
+                            trait_id=TraitId(trait_id),
+                            score=score,
+                            confidence=trait["confidence"],
+                            evidence=[decision["description"]],
+                            situational_factor=factor,
+                            context_notes="",
+                            source=Source.DECISION,
+                        )
+                    )
+
+            DecisionRecord(
+                decision_id=decision["id"],
+                user_id=user["user_id"],
+                session_id=f"{decision['id']}_session",
+                decision_text=decision["description"],
+                decision_date=date.fromisoformat(decision["date"]),
+                status=decision["status"],
+                observations=observations,
+                prompt_version="v1",
+                prompt_sha256="0" * 64,
+                model_version="synthetic",
+                synthetic=True,
+            )

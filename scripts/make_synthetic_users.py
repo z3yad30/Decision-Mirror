@@ -33,6 +33,7 @@ def generate_file(seed: int, output_path: Path = DEFAULT_OUTPUT) -> str:
         "synthetic_label": SYNTHETIC_LABEL,
         "users": users,
     }
+    refuse_unlabelled(payload)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"

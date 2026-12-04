@@ -1,5 +1,22 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import Iterable
+from math import sqrt
+from typing import Iterable, Literal, Sequence
+
+from decision_mirror.common.config import Settings
+from decision_mirror.common.models import TraitId
+
+Tier = Literal["hidden", "moderate", "strong"]
+
+
+@dataclass(frozen=True)
+class T06State:
+    value: float | None
+    tier: Tier
+    usable_count: int
+    shift_flag: bool
 
 
 def _decimal(value: object) -> Decimal:
@@ -24,3 +41,108 @@ def shift_flag(
     recent_mean = sum(recent, Decimal(0)) / Decimal(shift_window)
     earlier_mean = sum(earlier, Decimal(0)) / Decimal(shift_window)
     return abs(recent_mean - earlier_mean) >= threshold
+
+
+def _value(source: object, name: str, default: object = None) -> object:
+    if isinstance(source, dict):
+        return source.get(name, default)
+    return getattr(source, name, default)
+
+
+def _status(source: object) -> str:
+    value = _value(source, "status")
+    return str(getattr(value, "value", value)).lower()
+
+
+def _decision_situational_factor(decision: object) -> object:
+    return _value(decision, "situational_factor")
+
+
+def _trait_entries(decision: object) -> dict[object, object]:
+    traits = _value(decision, "traits", None)
+    if isinstance(traits, dict):
+        return traits
+
+    observations = _value(decision, "observations", None)
+    if isinstance(observations, Sequence):
+        entries: dict[object, object] = {}
+        for observation in observations:
+            trait_id = _value(observation, "trait_id")
+            key = getattr(trait_id, "value", trait_id)
+            entries[key] = observation
+        return entries
+    return {}
+
+
+def _trait_score_and_factor(trait_entry: object, decision: object) -> tuple[object, object]:
+    if isinstance(trait_entry, dict):
+        score = trait_entry.get("score")
+        factor = trait_entry.get("situational_factor")
+    else:
+        score = _value(trait_entry, "score")
+        factor = _value(trait_entry, "situational_factor")
+
+    if factor is None:
+        factor = _decision_situational_factor(decision)
+    return score, factor
+
+
+def _history_date(decision: object) -> tuple[int, object]:
+    date_value = _value(decision, "decision_date", _value(decision, "date", None))
+    if date_value is None:
+        return (1, "")
+    return (0, str(date_value))
+
+
+def compute_t06(
+    decisions: Iterable[object],
+    settings: Settings,
+) -> dict[TraitId, T06State]:
+    """Compute T01-T05 self-consistency states from a decision history."""
+    ordered = sorted(list(decisions), key=_history_date)
+    traits = (
+        TraitId.T01,
+        TraitId.T02,
+        TraitId.T03,
+        TraitId.T04,
+        TraitId.T05,
+    )
+    result: dict[TraitId, T06State] = {}
+
+    for trait in traits:
+        trait_key = trait.value
+        usable_scores: list[float] = []
+        for decision in ordered:
+            if _status(decision) != "approved":
+                continue
+            entries = _trait_entries(decision)
+            entry = entries.get(trait_key, entries.get(trait))
+            if entry is None:
+                continue
+            score, factor = _trait_score_and_factor(entry, decision)
+            if score is None or factor is not None:
+                continue
+            usable_scores.append(float(score))
+
+        count = len(usable_scores)
+        if count < settings.t06_min_usable:
+            tier: Tier = "hidden"
+            value = None
+        else:
+            tier = "strong" if count >= settings.t06_strong_at else "moderate"
+            mean = sum(usable_scores) / count
+            variance = sum((score - mean) ** 2 for score in usable_scores) / count
+            value = 1.0 - 2.0 * sqrt(variance)
+
+        result[trait] = T06State(
+            value=value,
+            tier=tier,
+            usable_count=count,
+            shift_flag=shift_flag(
+                usable_scores,
+                settings.shift_window,
+                settings.shift_threshold,
+            ),
+        )
+
+    return result

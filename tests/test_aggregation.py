@@ -50,8 +50,10 @@ def make_obs(trait_id, score, confidence, source="decision", category=None):
 
 
 def from_raw(raw):
+    factor = raw["situational_factor"]
+    category = None if factor is None else factor["category"]
     return make_obs(
-        raw["trait_id"], raw["score"], raw["confidence"], raw["source"], raw["situational_category"]
+        raw["trait_id"], raw["score"], raw["confidence"], raw["source"], category
     )
 
 
@@ -139,7 +141,7 @@ def test_order_of_observations_does_not_matter():
 
 @pytest.mark.parametrize(
     "override",
-    [{"quiz_weight": 1.0}, {"situational_weight": 1.0}, {"confidence_k": 1.0}],
+    [{"quiz_weight": 1.0}, {"situational_weight": 1.0}, {"confidence_k": 2.0}],
     ids=["quiz_weight", "situational_weight", "confidence_k"],
 )
 def test_changing_a_setting_changes_the_result(override):

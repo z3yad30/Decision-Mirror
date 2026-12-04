@@ -146,12 +146,14 @@ supplementary addendum. No API key is needed for this reproduction.
 
 - [x] WP4a Omar reference scenario (Zeyad)
 - [x] WP4b T06 policy (Zeyad)
-- [x] WP3 Aggregation: policy and oracle fixtures (Mohamed Abdelhakam)
+- [x] WP4c T06 engine and tests (Zeyad)
+- [x] WP3 Aggregation: policy, oracle fixtures, engine, and tests (Mohamed Abdelhakam)
 - [x] WP1 Shared models and configuration (Habiba)
 - [x] WP2 Storage layer: design and SQLite implementation (Ahmed Osama)
 - [x] WP6 Quiz module: client-safe content, server-side key, and fixed-anchor scoring (Shams)
-- [x] WP7 Security and privacy: Wave 1 baseline, notice, and secret scanner (Mohamed Esawy)
+- [x] WP7 Security and privacy: Wave 1 baseline, notice, secret scanner, and Wave 2 isolation tests (Mohamed Esawy)
 - [x] WP5 Session state machine (Mohamed Ali); pending/approved/rejected transitions and reminder boundary implemented
+- [x] WP8 Synthetic data generator and labelling guard (Roney)
 - [ ] WP5 Human evidence review (Mohamed Ali and Shams); human sign-off remains pending
 
 ## Data

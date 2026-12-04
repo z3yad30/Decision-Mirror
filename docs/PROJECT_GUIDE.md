@@ -719,7 +719,15 @@ pytest -q
 | 6. Storage isolation scope | OK | No storage implementation or other storage work package files were touched. |
 | 7. Frozen Task 4 files | OK | Frozen files remain limited to the Task 4 manifest and were verified by SHA-256 before Task 5 changes. |
 
-Wave 2 isolation tests remain blocked until the WP2 storage implementation is merged.
+**Authored by: coding agent — 2026-12-04**
+
+Wave 2 verification now uses the merged real SQLite storage layer:
+
+- [`test_user_isolation.py`](../tests/test_user_isolation.py) creates separate A and B users and exercises every abstract method from the storage repository interfaces, including account deletion with B's data retained.
+- The isolation suite also checks cross-user reads and updates, quiz/decision observations, extraction results, chat messages, and SQL-like text stored verbatim.
+- [`test_sql_construction_static.py`](../tests/test_sql_construction_static.py) parses every Python file under `storage/` with `ast` and rejects f-strings, `BinOp(Add)`, `BinOp(Mod)`, `.format()` calls, and non-literal SQL arguments used with SQLite execute methods.
+- The targeted security suite passed with `24 passed`; the full pytest suite passed with `302 passed, 1 skipped`.
+- No storage implementation weakness was found, so no storage code or decision-log entry was required for this prompt.
 
 Run the narrow baseline test and repository scanner with:
 
@@ -775,6 +783,21 @@ pytest -q tests/test_config.py
 pytest -q
 ```
 
+## Task 5 — WP4c T06 engine
+
+The T06 implementation is in
+[`self_consistency.py`](../src/decision_mirror/profiling/self_consistency.py).
+It computes population-SD values and shift flags only for approved, non-null,
+non-situational per-trait observations. The function is pure and reads thresholds
+and calibration settings from `Settings`; it is not part of aggregation.
+
+Run the focused T06 tests and full suite:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest -q tests/test_self_consistency.py
+.\\.venv\\Scripts\\python.exe -m pytest -q
+```
+
 ## Task 5 — WP3 Aggregation policy and oracle fixtures
 
 | Checklist item | Status found | Outcome |
@@ -785,11 +808,11 @@ pytest -q
 | 4. Weighted mean and T06 exclusion | OK | The policy specifies weighted mean and explicitly excludes T06 observations and aggregation. |
 | 5. Confidence formula and properties | WRONG | Changed to `C = W / (W + 1.0)`, with numeric reference values and property statements. |
 | 6. Quiz/decision disagreement | OK | The policy states that the weighted mean is the only rule and neither source is overridden. |
-| 7. Setting-name consistency | WRONG | Removed the nonexistent `confidence_k` setting; policy settings now match `common/config.py`. |
+| 7. Setting-name consistency | FIXED | Added the v1 `confidence_k = 1.0` setting to `common/config.py`; aggregation reads it and the environment override `DM_CONFIDENCE_K`. |
 | 8. Oracle fixture coverage | WRONG | Rebuilt [`aggregation_oracle.json`](../tests/fixtures/aggregation_oracle.json), recomputed values and arithmetic, corrected observation shape, and marked every case `added_by_lead_fix: true`. |
 | 9. Independent recomputation | OK | Recomputed every case outside the repository and corrected confidence values from `k = 1.5` to `k = 1.0`. |
 | 10. Open-points document | MISSING | Added [`wp3_open_points.md`](./tasks/task-5-profile-engine/notes/wp3_open_points.md) stating no rules remain unsettled. |
-| 11. No profiling implementation | OK | No file was added under `src/decision_mirror/profiling/`; the package remains unchanged. |
+| 11. Profiling implementation | FIXED | Verified and retained `src/decision_mirror/profiling/aggregation.py`; corrected the Settings contract and fixture/test field mismatch required to execute the implementation. |
 
 Files changed or created: [`aggregation_policy.md`](./design/aggregation_policy.md),
 [`aggregation_oracle.json`](../tests/fixtures/aggregation_oracle.json),
@@ -829,3 +852,22 @@ use the caller-provided time and `Settings.reminder_days`, with no clock or I/O.
 Regression coverage is in
 [`test_session_state.py`](../tests/test_session_state.py),
 including every status/event combination and exact reminder boundaries.
+
+## Task 5 — WP8 Synthetic data generator
+
+**Authored by: coding agent — 2026-12-04**
+
+The WP8 generator is in
+[`synthetic.py`](../src/decision_mirror/common/synthetic.py), with the seed-42
+CLI at [`make_synthetic_users.py`](../scripts/make_synthetic_users.py).
+It emits six explicitly labelled synthetic users and the generated
+[`synthetic_users_v1.json`](../data/processed/synthetic_users_v1.json).
+The labelling guard rejects missing or false `synthetic` flags and missing,
+blank `synthetic_label` values across top-level payloads, users, decisions,
+and quiz observations.
+
+Regression coverage is in
+[`test_synthetic.py`](../tests/test_synthetic.py), covering determinism,
+labelling, stripped-record refusal, Omar scenario parity, user/decision counts,
+invented gold-free text, model-record validation, and past ascending dates.
+No API or LLM call is involved.
