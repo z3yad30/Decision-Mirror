@@ -303,6 +303,7 @@ Decision-Mirror/
 |-- .gitattributes
 |-- .gitignore
 |-- file_structure.txt
+|-- package-lock.json
 |-- pyproject.toml
 |-- README.md
 `-- requirements.txt
