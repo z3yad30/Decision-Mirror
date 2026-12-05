@@ -3,6 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = {".venv", ".git", "__pycache__", ".pytest_cache"}
+COLLAPSED = {"node_modules", "dist", ".vite"}
 PURPOSES = {
     ".vscode": "Workspace editor settings",
     "data": "Gold, raw, and processed datasets",
@@ -36,7 +37,7 @@ def render_tree(path: Path, prefix: str = "") -> list[str]:
             if purpose:
                 name += f"  # {purpose}"
         lines.append(prefix + connector + name)
-        if entry.is_dir():
+        if entry.is_dir() and entry.name not in COLLAPSED:
             child_prefix = prefix + ("    " if is_last else "|   ")
             lines.extend(render_tree(entry, child_prefix))
     return lines

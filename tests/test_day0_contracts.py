@@ -59,6 +59,19 @@ def test_every_request_model_forbids_extra_fields():
         assert model.model_config.get("extra") == "forbid", model.__name__
 
 
+def test_register_requires_privacy_acceptance():
+    assert "accepted_privacy_notice" in schemas.RegisterRequest.model_fields
+    assert schemas.RegisterRequest.model_fields[
+        "accepted_privacy_notice"
+    ].is_required()
+
+
+def test_profile_confidence_description_matches_aggregation():
+    description = schemas.TraitProfile.model_fields["confidence"].description
+    assert "W / (W + k)" in description
+    assert "average" not in description.lower()
+
+
 def test_advice_response_ranks_every_option_once():
     response = {
         "pattern": "Growth is important.",
@@ -85,8 +98,17 @@ def test_advice_response_ranks_every_option_once():
 def test_every_api_route_returns_501():
     client = TestClient(app)
     requests = (
-        ("POST", "/auth/register", {"email": "user@example.com", "password": "password123"}),
+        (
+            "POST",
+            "/auth/register",
+            {
+                "email": "user@example.com",
+                "password": "password123",
+                "accepted_privacy_notice": True,
+            },
+        ),
         ("POST", "/auth/login", {"email": "user@example.com", "password": "password123"}),
+        ("GET", "/quiz", None),
         ("POST", "/quiz/answers", {"answers": {"Q01": "A"}}),
         ("POST", "/sessions", {"context_paragraph": "Context", "options": ["A", "B"]}),
         ("POST", "/sessions/S001/messages", {"message": "I am unsure"}),
@@ -114,6 +136,7 @@ def test_every_api_route_returns_501():
     expected_routes = {
         ("POST", "/auth/register"),
         ("POST", "/auth/login"),
+        ("GET", "/quiz"),
         ("POST", "/quiz/answers"),
         ("POST", "/sessions"),
         ("POST", "/sessions/{session_id}/messages"),

@@ -12,9 +12,9 @@ from decision_mirror.app.schemas import (
     LoginRequest,
     OpenSessionRequest,
     ProfileResponse,
+    QuizResponse,
     QuizSubmissionRequest,
     QuizSubmissionResponse,
-    RegisterRequest,
     RejectRequest,
     SendMessageRequest,
     SessionActionResponse,
@@ -23,7 +23,11 @@ from decision_mirror.app.schemas import (
 )
 
 
-def register(request: RegisterRequest) -> AuthResponse:
+def register(
+    email: str,
+    password: str,
+    accepted_privacy_notice: bool,
+) -> AuthResponse:
     """Create an account; its user identifier is generated during registration."""
     raise NotImplementedError
 
@@ -37,6 +41,11 @@ def submit_quiz(
     user_id: str, request: QuizSubmissionRequest
 ) -> QuizSubmissionResponse:
     """Save a user's quiz answers and return their initial observations."""
+    raise NotImplementedError
+
+
+def get_quiz(user_id: str) -> QuizResponse:
+    """Return the safe quiz questions for the specified user."""
     raise NotImplementedError
 
 

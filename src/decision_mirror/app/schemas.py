@@ -12,10 +12,13 @@ from decision_mirror.common.models import (
 )
 
 _PROFILE_CONFIDENCE_DESCRIPTION = (
-    "Trait confidence = the average of the Task 4 extraction confidence of the "
-    "decisions behind the trait. Draft rule, to be confirmed by Habiba by end "
-    "of Day 2. Null when the trait has no decisions behind it (a quiz-only user); "
-    "the UI then shows 'Not enough decisions yet'."
+    "Trait confidence is W / (W + k), computed by profiling/aggregation.py "
+    "with k = 1.0 (confidence_k in common/config.py). W is total observation "
+    "weight, including quiz observations; confidence is calculated from "
+    "observation weights, not extraction confidence values. Therefore, "
+    "n_decision = 0 alone does not imply "
+    "null confidence. When this API field is null, the UI shows "
+    "'Not enough decisions yet'."
 )
 
 
@@ -26,6 +29,7 @@ class RequestModel(BaseModel):
 class RegisterRequest(RequestModel):
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: SecretStr = Field(min_length=8, max_length=128)
+    accepted_privacy_notice: bool
 
 
 class LoginRequest(RequestModel):
@@ -46,6 +50,21 @@ class QuizSubmissionRequest(RequestModel):
 class QuizSubmissionResponse(BaseModel):
     quiz_response_id: str
     observations: list[TraitObservation]
+
+
+class QuizAnswerOption(BaseModel):
+    option_id: str
+    text: str
+
+
+class QuizQuestion(BaseModel):
+    question_id: str
+    scenario: str
+    options: list[QuizAnswerOption]
+
+
+class QuizResponse(BaseModel):
+    questions: list[QuizQuestion]
 
 
 class OpenSessionRequest(RequestModel):

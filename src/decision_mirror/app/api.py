@@ -58,6 +58,15 @@ def submit_quiz(request: schemas.QuizSubmissionRequest) -> None:
     raise _not_implemented()
 
 
+@app.get(
+    "/quiz",
+    response_model=schemas.QuizResponse,
+    responses=_NOT_IMPLEMENTED,
+)
+def get_quiz() -> None:
+    raise _not_implemented()
+
+
 @app.post(
     "/sessions",
     response_model=schemas.SessionDetailResponse,

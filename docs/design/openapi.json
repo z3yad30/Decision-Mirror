@@ -325,6 +325,66 @@
         "title": "ProfileResponse",
         "type": "object"
       },
+      "QuizAnswerOption": {
+        "properties": {
+          "option_id": {
+            "title": "Option Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "option_id",
+          "text"
+        ],
+        "title": "QuizAnswerOption",
+        "type": "object"
+      },
+      "QuizQuestion": {
+        "properties": {
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/QuizAnswerOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "string"
+          },
+          "scenario": {
+            "title": "Scenario",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question_id",
+          "scenario",
+          "options"
+        ],
+        "title": "QuizQuestion",
+        "type": "object"
+      },
+      "QuizResponse": {
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuizQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "title": "QuizResponse",
+        "type": "object"
+      },
       "QuizSubmissionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -390,6 +450,10 @@
       "RegisterRequest": {
         "additionalProperties": false,
         "properties": {
+          "accepted_privacy_notice": {
+            "title": "Accepted Privacy Notice",
+            "type": "boolean"
+          },
           "email": {
             "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
             "title": "Email",
@@ -406,7 +470,8 @@
         },
         "required": [
           "email",
-          "password"
+          "password",
+          "accepted_privacy_notice"
         ],
         "title": "RegisterRequest",
         "type": "object"
@@ -695,7 +760,7 @@
                 "type": "null"
               }
             ],
-            "description": "Trait confidence = the average of the Task 4 extraction confidence of the decisions behind the trait. Draft rule, to be confirmed by Habiba by end of Day 2. Null when the trait has no decisions behind it (a quiz-only user); the UI then shows 'Not enough decisions yet'.",
+            "description": "Trait confidence is W / (W + k), computed by profiling/aggregation.py with k = 1.0 (confidence_k in common/config.py). W is total observation weight, including quiz observations; confidence is calculated from observation weights, not extraction confidence values. Therefore, n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.",
             "title": "Confidence"
           },
           "score": {
@@ -830,7 +895,7 @@
                 "type": "null"
               }
             ],
-            "description": "Trait confidence = the average of the Task 4 extraction confidence of the decisions behind the trait. Draft rule, to be confirmed by Habiba by end of Day 2. Null when the trait has no decisions behind it (a quiz-only user); the UI then shows 'Not enough decisions yet'.",
+            "description": "Trait confidence is W / (W + k), computed by profiling/aggregation.py with k = 1.0 (confidence_k in common/config.py). W is total observation weight, including quiz observations; confidence is calculated from observation weights, not extraction confidence values. Therefore, n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.",
             "title": "Confidence"
           },
           "n_observations_used": {
@@ -1125,6 +1190,27 @@
           }
         },
         "summary": "Get History"
+      }
+    },
+    "/quiz": {
+      "get": {
+        "operationId": "get_quiz_quiz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "501": {
+            "description": "Contract skeleton only; implementation is not available."
+          }
+        },
+        "summary": "Get Quiz"
       }
     },
     "/quiz/answers": {

@@ -63,7 +63,7 @@ const profile = {
   description: "A developing profile shaped by a small number of recorded decisions.",
 } satisfies components["schemas"]["ProfileResponse"];
 
-const quizResponse = {
+const quizSubmissionResponse = {
   quiz_response_id: "QR001",
   observations: [
     {
@@ -77,6 +77,35 @@ const quizResponse = {
     },
   ],
 } satisfies components["schemas"]["QuizSubmissionResponse"];
+
+const quizResponse = {
+  questions: [
+    {
+      question_id: "Q01",
+      scenario: "You receive two opportunities with different levels of uncertainty.",
+      options: [
+        { option_id: "A", text: "Choose the more predictable opportunity." },
+        { option_id: "B", text: "Choose the opportunity with greater potential." },
+      ],
+    },
+    {
+      question_id: "Q02",
+      scenario: "You have time to learn a new skill or complete a familiar task.",
+      options: [
+        { option_id: "A", text: "Focus on the familiar task." },
+        { option_id: "B", text: "Spend time learning the new skill." },
+      ],
+    },
+    {
+      question_id: "Q03",
+      scenario: "A group decision is approaching a deadline.",
+      options: [
+        { option_id: "A", text: "Make the best choice with the information available." },
+        { option_id: "B", text: "Ask for more time to compare the choices." },
+      ],
+    },
+  ],
+} satisfies components["schemas"]["QuizResponse"];
 
 const chatResponse = {
   user_message: {
@@ -128,9 +157,25 @@ const historyResponse = {
 } satisfies components["schemas"]["HistoryResponse"];
 
 export const handlers = [
-  http.post("/api/auth/register", () => HttpResponse.json(authResponse)),
+  http.post("/api/auth/register", async ({ request }) => {
+    const registration = await request.json();
+    if (
+      typeof registration !== "object" ||
+      registration === null ||
+      typeof registration.accepted_privacy_notice !== "boolean"
+    ) {
+      return HttpResponse.json(
+        { detail: "accepted_privacy_notice is required" },
+        { status: 422 },
+      );
+    }
+    return HttpResponse.json(authResponse);
+  }),
   http.post("/api/auth/login", () => HttpResponse.json(authResponse)),
-  http.post("/api/quiz/answers", () => HttpResponse.json(quizResponse)),
+  http.get("/api/quiz", () => HttpResponse.json(quizResponse)),
+  http.post("/api/quiz/answers", () =>
+    HttpResponse.json(quizSubmissionResponse),
+  ),
   http.post("/api/sessions", () => HttpResponse.json(sessionDetail)),
   http.post("/api/sessions/:sessionId/messages", () =>
     HttpResponse.json(chatResponse),

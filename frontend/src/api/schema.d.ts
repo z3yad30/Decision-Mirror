@@ -89,6 +89,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/quiz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Quiz */
+        get: operations["get_quiz_quiz_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/quiz/answers": {
         parameters: {
             query?: never;
@@ -327,6 +344,27 @@ export interface components {
             /** Traits */
             traits: (components["schemas"]["TraitProfile"] | components["schemas"]["T06Profile"])[];
         };
+        /** QuizAnswerOption */
+        QuizAnswerOption: {
+            /** Option Id */
+            option_id: string;
+            /** Text */
+            text: string;
+        };
+        /** QuizQuestion */
+        QuizQuestion: {
+            /** Options */
+            options: components["schemas"]["QuizAnswerOption"][];
+            /** Question Id */
+            question_id: string;
+            /** Scenario */
+            scenario: string;
+        };
+        /** QuizResponse */
+        QuizResponse: {
+            /** Questions */
+            questions: components["schemas"]["QuizQuestion"][];
+        };
         /** QuizSubmissionRequest */
         QuizSubmissionRequest: {
             /** Answers */
@@ -352,6 +390,8 @@ export interface components {
         };
         /** RegisterRequest */
         RegisterRequest: {
+            /** Accepted Privacy Notice */
+            accepted_privacy_notice: boolean;
             /** Email */
             email: string;
             /**
@@ -453,7 +493,7 @@ export interface components {
         T06Profile: {
             /**
              * Confidence
-             * @description Trait confidence = the average of the Task 4 extraction confidence of the decisions behind the trait. Draft rule, to be confirmed by Habiba by end of Day 2. Null when the trait has no decisions behind it (a quiz-only user); the UI then shows 'Not enough decisions yet'.
+             * @description Trait confidence is W / (W + k), computed by profiling/aggregation.py with k = 1.0 (confidence_k in common/config.py). W is total observation weight, including quiz observations; confidence is calculated from observation weights, not extraction confidence values. Therefore, n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.
              */
             confidence: number | null;
             /** Score */
@@ -496,7 +536,7 @@ export interface components {
         TraitProfile: {
             /**
              * Confidence
-             * @description Trait confidence = the average of the Task 4 extraction confidence of the decisions behind the trait. Draft rule, to be confirmed by Habiba by end of Day 2. Null when the trait has no decisions behind it (a quiz-only user); the UI then shows 'Not enough decisions yet'.
+             * @description Trait confidence is W / (W + k), computed by profiling/aggregation.py with k = 1.0 (confidence_k in common/config.py). W is total observation weight, including quiz observations; confidence is calculated from observation weights, not extraction confidence values. Therefore, n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.
              */
             confidence: number | null;
             /** N Observations Used */
@@ -703,6 +743,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Contract skeleton only; implementation is not available. */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_quiz_quiz_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuizResponse"];
                 };
             };
             /** @description Contract skeleton only; implementation is not available. */
