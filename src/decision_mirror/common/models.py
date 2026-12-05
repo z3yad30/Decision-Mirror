@@ -275,3 +275,31 @@ class DecisionRecord(StrictModel):
         if self.approval_date is not None and self.approval_date < self.decision_date:
             raise ValueError("approval_date cannot be earlier than decision_date")
         return self
+
+
+class DecisionEmbedding(StrictModel):
+    decision_id: str
+    user_id: str
+    model_version: str
+    dim: int
+    vector: list[float]
+    source_text_sha256: str
+    created_at: datetime
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def normalize_created_at(cls, value: object) -> object:
+        return _normalize_utc_datetime(value)
+
+    @field_serializer("created_at", when_used="json")
+    @classmethod
+    def serialize_created_at(cls, value: datetime) -> str:
+        return value.astimezone(timezone.utc).isoformat()
+
+    @model_validator(mode="after")
+    def validate_dimensions(self) -> "DecisionEmbedding":
+        if self.dim <= 0:
+            raise ValueError("dim must be greater than zero")
+        if self.dim != len(self.vector):
+            raise ValueError("dim must equal the vector length")
+        return self

@@ -10,6 +10,8 @@ dependencies = [
     "fastapi==0.115.12",
     "uvicorn==0.34.0",
     "argon2-cffi==23.1.0",
+    "numpy==2.2.6",
+    "sentence-transformers==6.3.0",
 ]
 
 [tool.setuptools]

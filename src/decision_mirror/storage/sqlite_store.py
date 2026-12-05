@@ -2,7 +2,10 @@ import json
 import sqlite3
 from datetime import date, datetime, timezone
 
+import numpy
+
 from decision_mirror.common.models import (
+    DecisionEmbedding,
     DecisionRecord,
     ExtractionError,
     ExtractionResult,
@@ -17,7 +20,9 @@ from decision_mirror.common.models import (
 from .interfaces import (
     ChatMessageRepository,
     ExtractionResultRepository,
+    EmbeddingRepository,
     ObservationRepository,
+    PasswordRepository,
     QuizResponseRepository,
     SessionRepository,
     UserRepository,
@@ -31,12 +36,18 @@ class SQLiteStore(
     QuizResponseRepository,
     ObservationRepository,
     ExtractionResultRepository,
+    EmbeddingRepository,
+    PasswordRepository,
 ):
     def __init__(self, database: str = ":memory:") -> None:
         self.connection = sqlite3.connect(database)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self._create_schema()
+        user_columns = self.connection.execute("PRAGMA table_info(users)").fetchall()
+        if not any(column["name"] == "password_hash" for column in user_columns):
+            self.connection.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+            self.connection.commit()
 
     @staticmethod
     def _iso_utc(value: str | date | datetime) -> str:
@@ -70,7 +81,8 @@ class SQLiteStore(
             """
             CREATE TABLE IF NOT EXISTS users (
                 user_id TEXT PRIMARY KEY,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                password_hash TEXT
             );
             CREATE TABLE IF NOT EXISTS account_deletion_marker (
                 user_id TEXT PRIMARY KEY
@@ -88,6 +100,18 @@ class SQLiteStore(
                 status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
                 advisor_top_choice_approved INTEGER,
                 synthetic INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS decision_embeddings (
+                decision_id TEXT NOT NULL,
+                model_version TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                dim INTEGER NOT NULL,
+                vector BLOB NOT NULL,
+                source_text_sha256 TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (decision_id, model_version),
+                FOREIGN KEY (decision_id) REFERENCES sessions(decision_id) ON DELETE CASCADE,
                 FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
             );
             CREATE TABLE IF NOT EXISTS chat_messages (
@@ -226,6 +250,9 @@ class SQLiteStore(
                 "DELETE FROM chat_messages WHERE user_id = ?", (user_id,)
             )
             self.connection.execute(
+                "DELETE FROM decision_embeddings WHERE user_id = ?", (user_id,)
+            )
+            self.connection.execute(
                 "DELETE FROM sessions WHERE user_id = ?", (user_id,)
             )
             self.connection.execute(
@@ -241,6 +268,21 @@ class SQLiteStore(
                 "DELETE FROM account_deletion_marker WHERE user_id = ?", (user_id,)
             )
             raise
+
+    def set_password_hash(self, user_id: str, password_hash: str) -> None:
+        self._require_user(user_id)
+        self.connection.execute(
+            "UPDATE users SET password_hash = ? WHERE user_id = ?",
+            (password_hash, user_id),
+        )
+        self.connection.commit()
+
+    def get_password_hash(self, user_id: str) -> str | None:
+        row = self.connection.execute(
+            "SELECT password_hash FROM users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+        return row["password_hash"] if row is not None else None
 
     def create_session(
         self,
@@ -375,6 +417,84 @@ class SQLiteStore(
             (status, approval_dt.isoformat() if approval_dt is not None else None, user_id, decision_id),
         )
         self.connection.commit()
+
+    def save_embedding(self, embedding: DecisionEmbedding) -> None:
+        self._require_session(embedding.user_id, embedding.decision_id)
+        vector_bytes = numpy.asarray(embedding.vector, dtype=numpy.float32).tobytes()
+        self.connection.execute(
+            """
+            INSERT OR REPLACE INTO decision_embeddings (
+                decision_id, model_version, user_id, dim, vector,
+                source_text_sha256, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                embedding.decision_id,
+                embedding.model_version,
+                embedding.user_id,
+                embedding.dim,
+                vector_bytes,
+                embedding.source_text_sha256,
+                self._iso_utc(embedding.created_at),
+            ),
+        )
+        self.connection.commit()
+
+    def get_embeddings(
+        self,
+        user_id: str,
+        model_version: str,
+    ) -> list[DecisionEmbedding]:
+        rows = self.connection.execute(
+            """
+            SELECT e.decision_id, e.user_id, e.model_version, e.dim, e.vector,
+                   e.source_text_sha256, e.created_at
+            FROM decision_embeddings e
+            JOIN sessions s
+              ON s.decision_id = e.decision_id AND s.user_id = e.user_id
+            WHERE e.user_id = ? AND s.user_id = ?
+              AND e.model_version = ? AND s.status = 'approved'
+            ORDER BY s.decision_date, s.decision_id
+            """,
+            (user_id, user_id, model_version),
+        ).fetchall()
+        return [
+            DecisionEmbedding(
+                decision_id=row["decision_id"],
+                user_id=row["user_id"],
+                model_version=row["model_version"],
+                dim=row["dim"],
+                vector=numpy.frombuffer(row["vector"], dtype=numpy.float32).copy().tolist(),
+                source_text_sha256=row["source_text_sha256"],
+                created_at=row["created_at"],
+            )
+            for row in rows
+        ]
+
+    def list_approved_without_embedding(
+        self,
+        user_id: str,
+        model_version: str,
+    ) -> list[DecisionRecord]:
+        rows = self.connection.execute(
+            """
+            SELECT s.*, x.prompt_version, x.prompt_sha256, x.model_version
+            FROM sessions s
+            LEFT JOIN extraction_results x
+              ON x.decision_id = s.decision_id AND x.user_id = s.user_id
+            WHERE s.user_id = ? AND s.status = 'approved'
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM decision_embeddings e
+                  WHERE e.decision_id = s.decision_id
+                    AND e.user_id = s.user_id
+                    AND e.model_version = ?
+              )
+            ORDER BY s.decision_date, s.decision_id
+            """,
+            (user_id, model_version),
+        ).fetchall()
+        return [self._session_to_model(row) for row in rows]
 
     def append_chat_message(
         self,

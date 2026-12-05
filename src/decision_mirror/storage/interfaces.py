@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 
 from decision_mirror.common.models import (
+    DecisionEmbedding,
     DecisionRecord,
     ExtractionResult,
     TraitObservation,
@@ -145,4 +146,36 @@ class ExtractionResultRepository(ABC):
         user_id: str,
         decision_id: str,
     ) -> ExtractionResult | None:
+        pass
+
+
+class EmbeddingRepository(ABC):
+    @abstractmethod
+    def save_embedding(self, embedding: DecisionEmbedding) -> None:
+        pass
+
+    @abstractmethod
+    def get_embeddings(
+        self,
+        user_id: str,
+        model_version: str,
+    ) -> list[DecisionEmbedding]:
+        pass
+
+    @abstractmethod
+    def list_approved_without_embedding(
+        self,
+        user_id: str,
+        model_version: str,
+    ) -> list[DecisionRecord]:
+        pass
+
+
+class PasswordRepository(ABC):
+    @abstractmethod
+    def set_password_hash(self, user_id: str, password_hash: str) -> None:
+        pass
+
+    @abstractmethod
+    def get_password_hash(self, user_id: str) -> str | None:
         pass
