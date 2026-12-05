@@ -6,6 +6,11 @@ build-backend = "setuptools.build_meta"
 name = "decision-mirror"
 version = "0.1.0"
 requires-python = ">=3.10"
+dependencies = [
+    "fastapi==0.115.12",
+    "uvicorn==0.34.0",
+    "argon2-cffi==23.1.0",
+]
 
 [tool.setuptools]
 package-dir = {"" = "src"}

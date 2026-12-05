@@ -36,6 +36,89 @@ Run the test suite:
 pytest -q
 ```
 
+## Day 0 application contracts
+
+The Phase 1 API skeleton is in `src/decision_mirror/app/api.py`; every route
+below currently returns HTTP 501. Request and response models are in
+`src/decision_mirror/app/schemas.py`, and the exported contract is
+`docs/design/openapi.json`.
+
+| Method | Route |
+|---|---|
+| POST | `/auth/register` |
+| POST | `/auth/login` |
+| POST | `/quiz/answers` |
+| POST | `/sessions` |
+| POST | `/sessions/{session_id}/messages` |
+| POST | `/sessions/{session_id}/advice` |
+| POST | `/sessions/{session_id}/approve` |
+| POST | `/sessions/{session_id}/reject` |
+| GET | `/sessions` |
+| GET | `/sessions/{session_id}` |
+| GET | `/profile` |
+| GET | `/profile/history` |
+| DELETE | `/me` |
+
+The service interface in `src/decision_mirror/app/services.py` is:
+
+```text
+register(request: RegisterRequest) -> AuthResponse
+login(email: str, password: str) -> AuthResponse
+submit_quiz(user_id: str, request: QuizSubmissionRequest) -> QuizSubmissionResponse
+open_session(user_id: str, request: OpenSessionRequest) -> SessionDetailResponse
+send_message(user_id: str, session_id: str, request: SendMessageRequest) -> ChatResponse
+get_advice(user_id: str, session_id: str) -> AdviceResponse
+approve(user_id: str, session_id: str, request: ApproveRequest) -> SessionActionResponse
+reject(user_id: str, session_id: str, request: RejectRequest) -> SessionActionResponse
+list_sessions(user_id: str) -> SessionListResponse
+get_session(user_id: str, session_id: str) -> SessionDetailResponse
+get_profile(user_id: str) -> ProfileResponse
+get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse
+delete_account(user_id: str, request: DeleteAccountRequest) -> DeleteAccountResponse
+```
+
+The profile confidence field is nullable. Its draft rule is the average of
+Task 4 extraction confidence for the decisions behind each trait, to be
+confirmed by Habiba. It is null when there are no decisions behind the trait
+(for example, a quiz-only user); the UI then shows “Not enough decisions yet”.
+
+Export or check the OpenAPI contract from the repository root:
+
+```powershell
+python scripts/export_openapi.py
+python scripts/export_openapi.py --check
+```
+
+Regenerate the frontend API client:
+
+```powershell
+cd frontend
+npm run generate:api
+```
+
+Run the frontend:
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Build the frontend:
+
+```powershell
+cd frontend
+npm run build
+```
+
+Run the test suite from the repository root:
+
+```powershell
+pytest -q
+```
+
+The planned model-client retry/backoff module name is
+`src/decision_mirror/common/llm_retry.py`; it is not implemented yet.
+
 ## Running extraction
 
 Activate `.venv`, configure `GROQ_API_KEY` in `.env`, and repeat each command

@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+
+from decision_mirror.common.models import (
+    SessionStatus,
+    TraitId,
+    TraitObservation,
+)
+
+_PROFILE_CONFIDENCE_DESCRIPTION = (
+    "Trait confidence = the average of the Task 4 extraction confidence of the "
+    "decisions behind the trait. Draft rule, to be confirmed by Habiba by end "
+    "of Day 2. Null when the trait has no decisions behind it (a quiz-only user); "
+    "the UI then shows 'Not enough decisions yet'."
+)
+
+
+class RequestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RegisterRequest(RequestModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: SecretStr = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(RequestModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: SecretStr
+
+
+class AuthResponse(BaseModel):
+    user_id: str
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+
+
+class QuizSubmissionRequest(RequestModel):
+    answers: dict[str, str]
+
+
+class QuizSubmissionResponse(BaseModel):
+    quiz_response_id: str
+    observations: list[TraitObservation]
+
+
+class OpenSessionRequest(RequestModel):
+    name: str | None = None
+    context_paragraph: str
+    options: list[str]
+
+
+class SendMessageRequest(RequestModel):
+    message: str = Field(min_length=1)
+
+
+class ApproveRequest(RequestModel):
+    pass
+
+
+class RejectRequest(RequestModel):
+    pass
+
+
+class DeleteAccountRequest(RequestModel):
+    confirm: bool
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "system"]
+    text: str
+    created_at: datetime
+
+
+class ChatResponse(BaseModel):
+    user_message: ChatMessage
+    assistant_message: ChatMessage
+    ready_to_consolidate: bool
+
+
+class RankedOption(BaseModel):
+    option: str
+    rank: int = Field(ge=1)
+    justification: str
+
+
+class AdviceResponse(BaseModel):
+    pattern: str
+    tension: str
+    options: list[str] = Field(min_length=1)
+    ranked_options: list[RankedOption]
+
+    @model_validator(mode="after")
+    def validate_ranked_options(self) -> AdviceResponse:
+        if len(set(self.options)) != len(self.options):
+            raise ValueError("options must be unique")
+        ranked_names = [item.option for item in self.ranked_options]
+        if len(ranked_names) != len(set(ranked_names)):
+            raise ValueError("each option must appear exactly once")
+        if set(ranked_names) != set(self.options):
+            raise ValueError("ranked_options must include every option exactly once")
+        ranks = [item.rank for item in self.ranked_options]
+        if sorted(ranks) != list(range(1, len(self.options) + 1)):
+            raise ValueError("ranks must be contiguous and unique, starting at 1")
+        return self
+
+
+class SessionActionResponse(BaseModel):
+    session_id: str
+    status: SessionStatus
+    approval_date: datetime | None = None
+
+
+class SessionSummary(BaseModel):
+    session_id: str
+    decision_id: str
+    name: str | None = None
+    context_paragraph: str | None = None
+    decision_text: str
+    options: list[str] | None = None
+    decision_date: datetime
+    status: SessionStatus
+    reminder_due: bool
+
+
+class SessionDetailResponse(SessionSummary):
+    saved_chat: list[ChatMessage]
+
+
+class SessionListResponse(BaseModel):
+    sessions: list[SessionSummary]
+
+
+class TraitProfile(BaseModel):
+    trait_id: Literal["T01", "T02", "T03", "T04", "T05"]
+    score: float | None = Field(default=None, ge=0.0, le=1.0)
+    confidence: float | None = Field(
+        ge=0.0,
+        le=1.0,
+        description=_PROFILE_CONFIDENCE_DESCRIPTION,
+    )
+    status: Literal["sufficient", "insufficient"] | None = None
+    n_observations_used: int | None = Field(default=None, ge=0)
+
+
+class T06Profile(BaseModel):
+    trait_id: Literal["T06"]
+    score: float | None = Field(default=None, ge=0.0, le=1.0)
+    confidence: float | None = Field(
+        ge=0.0,
+        le=1.0,
+        description=_PROFILE_CONFIDENCE_DESCRIPTION,
+    )
+    tier: Literal["hidden", "moderate", "strong"]
+    usable_count: int = Field(ge=0)
+    shift_flag: bool
+
+
+ProfileTrait = Annotated[
+    TraitProfile | T06Profile, Field(discriminator="trait_id")
+]
+
+
+class ProfileResponse(BaseModel):
+    traits: list[ProfileTrait]
+    description: str
+
+    @model_validator(mode="after")
+    def validate_trait_order(self) -> ProfileResponse:
+        expected = [trait.value for trait in TraitId]
+        if [trait.trait_id for trait in self.traits] != expected:
+            raise ValueError("profile traits must be exactly T01-T06 in order")
+        return self
+
+
+HistoryPeriod = Literal["30d", "90d", "1y", "all"]
+
+
+class HistoryEntry(BaseModel):
+    decision_id: str | None = None
+    observed_at: datetime
+    trait_id: TraitId
+    score: float | None = Field(default=None, ge=0.0, le=1.0)
+    confidence: float = Field(ge=0.0, le=1.0)
+
+
+class HistoryResponse(BaseModel):
+    period: HistoryPeriod
+    entries: list[HistoryEntry]
+
+
+class DeleteAccountResponse(BaseModel):
+    deleted: bool
