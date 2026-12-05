@@ -69,7 +69,7 @@ def test_register_requires_privacy_acceptance():
 def test_profile_confidence_description_matches_aggregation():
     description = schemas.TraitProfile.model_fields["confidence"].description
     assert "W / (W + k)" in description
-    assert "average" not in description.lower()
+    assert "not an average" in description.lower()
 
 
 def test_advice_response_ranks_every_option_once():
