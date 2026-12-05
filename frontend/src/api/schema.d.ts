@@ -493,7 +493,7 @@ export interface components {
         T06Profile: {
             /**
              * Confidence
-             * @description Trait confidence is W / (W + k), where W is the total observation weight computed by profiling/aggregation.py and k = 1.0 (confidence_k in common/config.py). W includes quiz and decision observations; extraction confidence values do not determine this calculation. n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.
+             * @description Trait confidence is W / (W + k), where W is the sum of observation weights and k = 1.0 (confidence_k in common/config.py). Each observation weight is extraction confidence x source_weight x situational_weight, so extraction confidence is an input to W. Trait confidence is not an average of extraction confidences. n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.
              */
             confidence: number | null;
             /** Score */
@@ -536,7 +536,7 @@ export interface components {
         TraitProfile: {
             /**
              * Confidence
-             * @description Trait confidence is W / (W + k), where W is the total observation weight computed by profiling/aggregation.py and k = 1.0 (confidence_k in common/config.py). W includes quiz and decision observations; extraction confidence values do not determine this calculation. n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.
+             * @description Trait confidence is W / (W + k), where W is the sum of observation weights and k = 1.0 (confidence_k in common/config.py). Each observation weight is extraction confidence x source_weight x situational_weight, so extraction confidence is an input to W. Trait confidence is not an average of extraction confidences. n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.
              */
             confidence: number | null;
             /** N Observations Used */
