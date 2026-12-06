@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { ReminderCard, type SessionSummary } from "../components/ReminderCard";
@@ -118,6 +118,7 @@ export function History() {
       "/sessions/{session_id}/approve",
       {
         params: { path: { session_id: sessionId } },
+        body: {},
         headers: getAuthHeaders(),
       },
     );
@@ -144,6 +145,8 @@ export function History() {
 
     setApproving(false);
   }
+
+  const detailOptions = selectedDetail?.options ?? [];
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
@@ -278,13 +281,13 @@ export function History() {
                   <p className="mt-1 text-sm font-medium text-slate-900">
                     {selectedDetail.decision_text}
                   </p>
-                  {selectedDetail.options.length > 0 && (
+                  {detailOptions.length > 0 && (
                     <div className="mt-3">
                       <span className="text-xs font-medium text-slate-500">
                         Options considered:
                       </span>
                       <ul className="mt-1.5 flex flex-wrap gap-2">
-                        {selectedDetail.options.map((opt) => (
+                        {detailOptions.map((opt) => (
                           <li
                             key={opt}
                             className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-700"

@@ -1,4 +1,4 @@
-﻿import type { components } from "../api/schema";
+import type { components } from "../api/schema";
 import { Button } from "./ui/button";
 
 export type SessionSummary = components["schemas"]["SessionSummary"];
