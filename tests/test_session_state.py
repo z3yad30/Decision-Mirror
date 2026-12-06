@@ -28,7 +28,7 @@ def make_session(
         approval_date=approval_date,
         status=status,
         observations=[],
-        advisor_top_choice_approved=True,
+        advisor_top_choice=True,
         synthetic=False,
     )
 

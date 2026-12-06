@@ -35,7 +35,8 @@ def create_session(
         decision_date=decision_date,
         approval_date="2026-11-21T10:00:00Z" if status == "approved" else None,
         status=status,
-        advisor_top_choice_approved=True,
+        advisor_top_choice=True,
+        retry_flag=False,
         synthetic=False,
     )
 

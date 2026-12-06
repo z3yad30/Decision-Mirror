@@ -53,7 +53,8 @@ def create_session(
         decision_date=decision_date,
         approval_date=approval,
         status=status,
-        advisor_top_choice_approved=True,
+        advisor_top_choice=True,
+        retry_flag=False,
         synthetic=False,
         name=name,
         context_paragraph=context_paragraph,
@@ -281,7 +282,8 @@ def test_decision_dates_and_late_approval(store):
             decision_date="2026-11-20T14:00:00+00:00",
             approval_date="2026-11-21T14:00:00+00:00",
             status="rejected",
-            advisor_top_choice_approved=None,
+            advisor_top_choice=None,
+            retry_flag=False,
             synthetic=False,
         )
 
