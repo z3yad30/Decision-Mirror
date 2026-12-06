@@ -44,6 +44,7 @@ class SQLiteStore(
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self._create_schema()
+        self._migrate_schema()
 
         user_columns = self.connection.execute(
             "PRAGMA table_info(users)"
@@ -54,6 +55,39 @@ class SQLiteStore(
                 "ALTER TABLE users ADD COLUMN password_hash TEXT"
             )
             self.connection.commit()
+
+    def _migrate_schema(self) -> None:
+        session_columns = {
+            column["name"]
+            for column in self.connection.execute(
+                "PRAGMA table_info(sessions)"
+            ).fetchall()
+        }
+
+        if (
+            "advisor_top_choice_approved" in session_columns
+            and "advisor_top_choice" not in session_columns
+        ):
+            if sqlite3.sqlite_version_info < (3, 25, 0):
+                raise RuntimeError(
+                    "SQLite >= 3.25.0 is required to rename "
+                    "sessions.advisor_top_choice_approved"
+                )
+
+            self.connection.execute(
+                "ALTER TABLE sessions RENAME COLUMN "
+                "advisor_top_choice_approved TO advisor_top_choice"
+            )
+            session_columns.remove("advisor_top_choice_approved")
+            session_columns.add("advisor_top_choice")
+
+        if "retry_flag" not in session_columns:
+            self.connection.execute(
+                "ALTER TABLE sessions ADD COLUMN "
+                "retry_flag INTEGER NOT NULL DEFAULT 0"
+            )
+
+        self.connection.commit()
 
     @staticmethod
     def _iso_utc(value: str | date | datetime) -> str:
