@@ -1,0 +1,15 @@
+{
+  "role": "advisor",
+  "prompts": [
+    {
+      "version": "v0.1",
+      "file": "v0.1.md",
+      "sha256": "04ee75ae21b0d8f723f00eb413eb3f32f1e4f995c57545e698a32397d7334c16",
+      "status": "draft",
+      "parent": null,
+      "created": "2026-12-06",
+      "placeholder": true,
+      "summary": "Registry entry with a placeholder file; the advisor prompt text is still to be written by Mohamed Ali (C5)."
+    }
+  ]
+}

@@ -14,3 +14,14 @@ evaluation/supplementary.py text eol=crlf
 scripts/evaluate_supplementary.py text eol=crlf
 scripts/build_task4_report.py text eol=crlf
 docs/tasks/task-4-llm-extraction/human_review/README.md text eol=crlf
+
+# Role prompts (C2): keep LF so SHA-256 hashes match on every OS.
+prompts/elicitation/v0.1.md text eol=lf
+prompts/elicitation/registry.json text eol=lf
+prompts/elicitation/CHANGELOG.md text eol=lf
+prompts/advisor/v0.1.md text eol=lf
+prompts/advisor/registry.json text eol=lf
+prompts/advisor/CHANGELOG.md text eol=lf
+prompts/describer/v0.1.md text eol=lf
+prompts/describer/registry.json text eol=lf
+prompts/describer/CHANGELOG.md text eol=lf
