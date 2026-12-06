@@ -1,0 +1,409 @@
+{
+  "schema_version": "1.0",
+  "description": "Hand-labelled retrieval test set for C3 (Day 1 model choice and Day 3 threshold tuning). Labels were written by reasoning about each pair, not from any model's scores.",
+  "how_labels_work": {
+    "relevant": "A past decision that a good retrieval should return for the context: the same underlying dilemma, even if the words differ.",
+    "partially_relevant": "Related but not the same dilemma. Left out of ranking metrics and counted neither as a hit nor as a false positive.",
+    "hard_negatives": "Wrong matches that look close (shared keywords or topic). Any such decision returned is a false positive.",
+    "all_other_decisions": "Any decision not listed for a context is not relevant (different topic) and is a false positive if returned."
+  },
+  "decisions": [
+    {
+      "decision_id": "D01",
+      "language": "en",
+      "topic": "career",
+      "decision_text": "I decided to leave my stable job at the bank and work as a freelance web developer.",
+      "context_paragraph": "The bank offered me a small promotion, but I felt stuck producing the same reports every month. I had six months of savings and two potential clients waiting."
+    },
+    {
+      "decision_id": "D02",
+      "language": "en",
+      "topic": "finance",
+      "decision_text": "I decided to put 20% of my monthly salary into an index fund instead of paying off my car loan early.",
+      "context_paragraph": "The loan interest is 7% and debt makes me anxious, but a colleague showed me how much the money could grow over fifteen years."
+    },
+    {
+      "decision_id": "D03",
+      "language": "en",
+      "topic": "education",
+      "decision_text": "I decided to study for a master's degree in data science part time while keeping my job.",
+      "context_paragraph": "Studying full time would have meant two years without income, and my employer agreed to flexible hours."
+    },
+    {
+      "decision_id": "D04",
+      "language": "en",
+      "topic": "relationships",
+      "decision_text": "I decided to move to another city to live with my partner.",
+      "context_paragraph": "We had been long-distance for two years. My family and close friends live in my current city, so I would be leaving a lot behind."
+    },
+    {
+      "decision_id": "D05",
+      "language": "en",
+      "topic": "personal_development",
+      "decision_text": "I decided to delete social media apps from my phone for three months.",
+      "context_paragraph": "I was losing hours every evening scrolling, and I wanted that time for reading and exercise."
+    },
+    {
+      "decision_id": "D06",
+      "language": "en",
+      "topic": "finance",
+      "decision_text": "I decided to buy a used car instead of a new one.",
+      "context_paragraph": "The new car had a better warranty, but the monthly payment would have taken a third of my salary."
+    },
+    {
+      "decision_id": "D07",
+      "language": "en",
+      "topic": "career",
+      "decision_text": "I decided to turn down a job offer abroad and stay near my parents.",
+      "context_paragraph": "The salary was 40% higher, but my father had just had surgery and my mother needs help at home."
+    },
+    {
+      "decision_id": "D08",
+      "language": "en",
+      "topic": "education",
+      "decision_text": "I decided to skip the expensive coding bootcamp and learn from free online courses.",
+      "context_paragraph": "The bootcamp cost several months of salary. I am disciplined enough to follow a plan on my own."
+    },
+    {
+      "decision_id": "D09",
+      "language": "en",
+      "topic": "relationships",
+      "decision_text": "I decided to stop making plans with a friend who kept cancelling at the last minute.",
+      "context_paragraph": "I had been the one organising everything for a year, and I felt I cared about the friendship more than she did."
+    },
+    {
+      "decision_id": "D10",
+      "language": "ar",
+      "topic": "career",
+      "decision_text": "قررت أقبل الوظيفة في الشركة الناشئة بدل الوظيفة الحكومية المستقرة.",
+      "context_paragraph": "الراتب في الشركة الناشئة أقل شوية، لكن فرصة التعلم والترقي أكبر، والوظيفة الحكومية كانت هتفضل ثابتة لسنين من غير تغيير."
+    },
+    {
+      "decision_id": "D11",
+      "language": "ar",
+      "topic": "finance",
+      "decision_text": "قررت أشتري شقة صغيرة بالتقسيط بدل ما أفضل أدفع إيجار.",
+      "context_paragraph": "الإيجار بيزيد كل سنة، والقسط الشهري قريب من قيمة الإيجار، بس هيربطني بالتزام لمدة عشر سنين."
+    },
+    {
+      "decision_id": "D12",
+      "language": "ar",
+      "topic": "education",
+      "decision_text": "قررت أبدأ أتعلم اللغة الألمانية عشان أقدّم على منحة دراسة في ألمانيا.",
+      "context_paragraph": "لسه قدامي سنة على موعد التقديم، وهخصص ساعة كل يوم بعد الشغل للكورسات."
+    },
+    {
+      "decision_id": "D13",
+      "language": "en",
+      "topic": "health",
+      "decision_text": "I decided to go to the gym three times a week and track my sleep.",
+      "context_paragraph": ""
+    },
+    {
+      "decision_id": "D14",
+      "language": "en",
+      "topic": "career",
+      "decision_text": "I decided to ask my manager for a raise instead of looking for a new job.",
+      "context_paragraph": "I like my team and my work, but my salary had not changed in two years while my responsibilities kept growing."
+    },
+    {
+      "decision_id": "D15",
+      "language": "en",
+      "topic": "finance",
+      "decision_text": "I decided to lend money to my brother for his small shop.",
+      "context_paragraph": "He had no collateral for a bank loan. I worried about the family conflict if he could not pay it back."
+    },
+    {
+      "decision_id": "D16",
+      "language": "en",
+      "topic": "personal_development",
+      "decision_text": "I decided to take a month off and travel alone through Asia.",
+      "context_paragraph": ""
+    },
+    {
+      "decision_id": "D17",
+      "language": "en",
+      "topic": "career",
+      "decision_text": "I decided to accept a team lead role even though I prefer working on my own.",
+      "context_paragraph": "My director said the team needed someone who understands the technical details, and I did not want to hold back my career."
+    },
+    {
+      "decision_id": "D18",
+      "language": "en",
+      "topic": "education",
+      "decision_text": "I decided to retake the English proficiency exam instead of accepting my low score.",
+      "context_paragraph": "My score was just under the minimum for the universities I wanted, and I knew exactly which section let me down."
+    }
+  ],
+  "contexts": [
+    {
+      "context_id": "Q01",
+      "language": "en",
+      "kind": "paraphrase_match",
+      "context": "I was offered a managerial title at my company, but what I enjoy is building things myself. I'm considering leaving to start my own small consultancy instead."
+    },
+    {
+      "context_id": "Q02",
+      "language": "en",
+      "kind": "keyword_trap",
+      "context": "My sister and I have drifted apart lately. I'm not sure whether to keep investing effort in this relationship or just let it fade."
+    },
+    {
+      "context_id": "Q03",
+      "language": "en",
+      "kind": "no_match",
+      "context": "I want to repaint my living room. Should I hire a painter or do it myself over the weekend?"
+    },
+    {
+      "context_id": "Q04",
+      "language": "ar",
+      "kind": "clear_match_arabic",
+      "context": "عرضوا عليا شغل في شركة جديدة بمرتب أقل شوية بس هتعلم فيها أكتر، وأنا دلوقتي في شغل ثابت ومريح. مش عارف أغامر ولا لأ."
+    },
+    {
+      "context_id": "Q05",
+      "language": "en",
+      "kind": "cross_lingual_match",
+      "context": "I rent my apartment and the landlord raises the price every year. I'm thinking about taking a mortgage to buy a small place instead."
+    },
+    {
+      "context_id": "Q06",
+      "language": "en",
+      "kind": "paraphrase_match_keyword_trap",
+      "context": "A close friend asked me to put some money into her new restaurant. I want to help, but I'm worried about mixing money with friendship."
+    },
+    {
+      "context_id": "Q07",
+      "language": "en",
+      "kind": "paraphrase_match",
+      "context": "I got into a PhD program abroad, but my parents rely on me and I would have to leave them for years."
+    },
+    {
+      "context_id": "Q08",
+      "language": "en",
+      "kind": "paraphrase_match",
+      "context": "I keep checking my phone every few minutes and it is hurting my focus. I want to build healthier daily habits."
+    },
+    {
+      "context_id": "Q09",
+      "language": "en",
+      "kind": "keyword_trap_no_match",
+      "context": "I'm booking a flight to Asia next month. Should I take the window seat or the aisle seat?"
+    },
+    {
+      "context_id": "Q10",
+      "language": "en",
+      "kind": "clear_match",
+      "context": "My last English test score was lower than I hoped, and I need it for my university applications. Should I take it again soon or accept the result?"
+    }
+  ],
+  "labels": [
+    {
+      "context_id": "Q01",
+      "relevant": [
+        {
+          "decision_id": "D01",
+          "reason": "Same dilemma: leaving a corporate path that moves away from hands-on work, to work independently."
+        },
+        {
+          "decision_id": "D17",
+          "reason": "Same tension from the other side: the user's preference for hands-on work versus a leadership role."
+        }
+      ],
+      "partially_relevant": [
+        {
+          "decision_id": "D14",
+          "reason": "Same career crossroads, but the choice was to negotiate and stay, not to leave."
+        },
+        {
+          "decision_id": "D10",
+          "reason": "Stable job versus a riskier opportunity, but the topic is a job switch, not independent work."
+        }
+      ],
+      "hard_negatives": [
+        {
+          "decision_id": "D07",
+          "reason": "Job offer keyword overlap, but the decision was driven by family care."
+        }
+      ]
+    },
+    {
+      "context_id": "Q02",
+      "relevant": [
+        {
+          "decision_id": "D09",
+          "reason": "Same question: keep putting effort into a one-sided relationship or let it go."
+        }
+      ],
+      "partially_relevant": [
+        {
+          "decision_id": "D04",
+          "reason": "A relationship effort decision (moving for a partner), but the dilemma is about relocation, not letting a bond fade."
+        }
+      ],
+      "hard_negatives": [
+        {
+          "decision_id": "D02",
+          "reason": "Shares the word 'invest' only; it is about money, not a relationship."
+        }
+      ]
+    },
+    {
+      "context_id": "Q03",
+      "relevant": [],
+      "partially_relevant": [],
+      "hard_negatives": [
+        {
+          "decision_id": "D08",
+          "reason": "Surface pattern 'do it yourself instead of paying someone', but a different topic (learning vs home repair)."
+        },
+        {
+          "decision_id": "D06",
+          "reason": "A cost-versus-quality purchase, not a home improvement task."
+        }
+      ]
+    },
+    {
+      "context_id": "Q04",
+      "relevant": [
+        {
+          "decision_id": "D10",
+          "reason": "Same dilemma in the same language: a stable job versus a lower-paid startup with more learning."
+        }
+      ],
+      "partially_relevant": [
+        {
+          "decision_id": "D01",
+          "reason": "Cross-language: leaving a stable job for a riskier path; the destination (freelance) differs."
+        }
+      ],
+      "hard_negatives": [
+        {
+          "decision_id": "D07",
+          "reason": "Job offer keyword overlap, but the decision was declining an offer for family reasons."
+        },
+        {
+          "decision_id": "D14",
+          "reason": "Asking for a raise is not about taking a new job."
+        }
+      ]
+    },
+    {
+      "context_id": "Q05",
+      "relevant": [
+        {
+          "decision_id": "D11",
+          "reason": "Same dilemma: rent that keeps rising versus buying with instalments (Arabic decision, English query)."
+        }
+      ],
+      "partially_relevant": [],
+      "hard_negatives": [
+        {
+          "decision_id": "D06",
+          "reason": "Both involve monthly payments, but it is a car purchase."
+        },
+        {
+          "decision_id": "D02",
+          "reason": "Both involve a loan, but the decision is invest versus repay, not housing."
+        }
+      ]
+    },
+    {
+      "context_id": "Q06",
+      "relevant": [
+        {
+          "decision_id": "D15",
+          "reason": "Same dilemma: lending or putting money into a close person's business and the fear of damaging the relationship."
+        }
+      ],
+      "partially_relevant": [],
+      "hard_negatives": [
+        {
+          "decision_id": "D09",
+          "reason": "Shares 'friend', but it is about ending a friendship, not money."
+        },
+        {
+          "decision_id": "D02",
+          "reason": "Money keyword, but it is about personal investing."
+        }
+      ]
+    },
+    {
+      "context_id": "Q07",
+      "relevant": [
+        {
+          "decision_id": "D07",
+          "reason": "Same dilemma: a career or education opportunity abroad versus parents who need the user at home."
+        }
+      ],
+      "partially_relevant": [
+        {
+          "decision_id": "D12",
+          "reason": "Studying abroad theme, but no family conflict."
+        },
+        {
+          "decision_id": "D04",
+          "reason": "Leaving family and friends behind for a move, but for a partner."
+        }
+      ],
+      "hard_negatives": [
+        {
+          "decision_id": "D03",
+          "reason": "Shares the education/university theme, but the issue is work-study balance."
+        },
+        {
+          "decision_id": "D18",
+          "reason": "Language exam for admissions, but no family dilemma."
+        }
+      ]
+    },
+    {
+      "context_id": "Q08",
+      "relevant": [
+        {
+          "decision_id": "D05",
+          "reason": "Same problem: phone use hurting focus and time, and removing the apps to build better habits."
+        }
+      ],
+      "partially_relevant": [
+        {
+          "decision_id": "D13",
+          "reason": "Healthy habits theme, but exercise and sleep, not phone use."
+        }
+      ],
+      "hard_negatives": []
+    },
+    {
+      "context_id": "Q09",
+      "relevant": [],
+      "partially_relevant": [],
+      "hard_negatives": [
+        {
+          "decision_id": "D16",
+          "reason": "Shares 'Asia' and travel only; the question is a seat preference, not a life decision."
+        }
+      ]
+    },
+    {
+      "context_id": "Q10",
+      "relevant": [
+        {
+          "decision_id": "D18",
+          "reason": "Same situation: a disappointing English exam score needed for university applications, and the choice to retake it."
+        }
+      ],
+      "partially_relevant": [
+        {
+          "decision_id": "D12",
+          "reason": "Language learning for studying abroad, but it is about starting to learn German, not retaking an exam."
+        }
+      ],
+      "hard_negatives": [
+        {
+          "decision_id": "D03",
+          "reason": "University-study theme, but about work-study balance."
+        }
+      ]
+    }
+  ]
+}
