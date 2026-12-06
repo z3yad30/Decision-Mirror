@@ -1,0 +1,225 @@
+import pytest
+
+from decision_mirror.app import services
+from decision_mirror.app.schemas import T06Profile, TraitProfile
+from decision_mirror.common.config import Settings
+from decision_mirror.common.models import (
+    ExtractionResult,
+    ExtractionTrait,
+    ExtractionValidation,
+    SituationalFactor,
+    Source,
+    TraitId,
+    TraitObservation,
+    TRAIT_NAMES,
+)
+from decision_mirror.common.synthetic import (
+    build_synthetic_users,
+    refuse_unlabelled,
+)
+from decision_mirror.profiling.aggregation import compute_profile
+from decision_mirror.profiling.self_consistency import compute_t06
+from decision_mirror.storage.sqlite_store import SQLiteStore
+
+
+def _persist_synthetic_user(store, user):
+    user_id = user["user_id"]
+    store.create_user(user_id, "2026-12-01T10:00:00Z")
+
+    for quiz_observation in user["quiz_observations"]:
+        response_id = quiz_observation["observation_id"]
+        store.save_quiz_response(
+            user_id,
+            response_id,
+            quiz_observation["question_id"],
+            "SYNTHETIC_ANSWER",
+        )
+        store.append_observation(
+            user_id,
+            None,
+            response_id,
+            TraitObservation(
+                trait_id=TraitId(quiz_observation["trait_id"]),
+                score=quiz_observation["score"],
+                confidence=quiz_observation["confidence"],
+                evidence=["Synthetic quiz observation."],
+                situational_factor=None,
+                context_notes="Synthetic quiz data.",
+                source=Source.QUIZ,
+            ),
+            "2026-12-01T10:01:00Z",
+        )
+
+    for decision in user["decisions"]:
+        decision_id = decision["id"]
+        status = decision["status"]
+        situation = (
+            SituationalFactor.model_validate(decision["situational_factor"])
+            if decision["situational_factor"] is not None
+            else None
+        )
+        store.create_session(
+            user_id=user_id,
+            decision_id=decision_id,
+            session_id=f"session-{decision_id}",
+            decision_text=decision["description"],
+            decision_date=decision["date"],
+            approval_date=decision["date"] if status == "approved" else None,
+            status=status,
+            advisor_top_choice=None,
+            retry_flag=False,
+            synthetic=decision["synthetic"],
+        )
+        if status != "approved":
+            continue
+
+        traits = [
+            ExtractionTrait(
+                trait_id=trait_id,
+                trait_name=TRAIT_NAMES[TraitId(trait_id)],
+                score=decision["traits"][trait_id]["score"],
+                confidence=decision["traits"][trait_id]["confidence"],
+                evidence=(
+                    []
+                    if decision["traits"][trait_id]["score"] is None
+                    else ["Synthetic decision evidence."]
+                ),
+                situational_factor=situation,
+                context_notes=decision["traits"][trait_id].get(
+                    "null_reason",
+                    "Synthetic decision context.",
+                ),
+            )
+            for trait_id in ("T01", "T02", "T03", "T04", "T05")
+        ]
+        traits.append(
+            ExtractionTrait(
+                trait_id=TraitId.T06,
+                trait_name=TRAIT_NAMES[TraitId.T06],
+                score=None,
+                confidence=0.0,
+                evidence=[],
+                situational_factor=None,
+                context_notes="T06 is computed from synthetic history.",
+            )
+        )
+        store.save_extraction_result(
+            user_id,
+            decision_id,
+            ExtractionResult(
+                decision_id=decision_id,
+                extraction_status="success",
+                traits=traits,
+                model_version="synthetic-test",
+                prompt_version="synthetic-test",
+                prompt_sha256="a" * 64,
+                error=None,
+                validation=ExtractionValidation(
+                    schema_valid=True,
+                    semantic_valid=True,
+                    warnings=[],
+                ),
+            ),
+        )
+
+
+@pytest.fixture
+def synthetic_store(tmp_path, monkeypatch):
+    store = SQLiteStore(str(tmp_path / "profile.db"))
+    monkeypatch.setattr(services, "_profile_store", None)
+    users = build_synthetic_users(seed=42)
+    refuse_unlabelled(users)
+    selected = [
+        user
+        for user in users
+        if user["user_id"]
+        in {"SYN_QUIZ_ONLY", "SYN_BELOW_MIN", "SYN_OMAR"}
+    ]
+    for user in selected:
+        _persist_synthetic_user(store, user)
+    services.configure_store(store)
+    yield store
+    store.close()
+
+
+def _trait(response, trait_id):
+    return next(trait for trait in response.traits if trait.trait_id == trait_id)
+
+
+def test_quiz_only_profile_keeps_score_and_marks_no_decisions(synthetic_store):
+    response = services.get_profile("SYN_QUIZ_ONLY")
+    expected = compute_profile(
+        synthetic_store.list_user_observations("SYN_QUIZ_ONLY"),
+        Settings(),
+    )
+
+    for trait_id in (TraitId.T01, TraitId.T02):
+        profile_trait = _trait(response, trait_id.value)
+        aggregate = expected[trait_id]
+        assert isinstance(profile_trait, TraitProfile)
+        assert aggregate.n_decision == 0
+        assert 0.0 < aggregate.confidence < 0.5
+        assert profile_trait.score == aggregate.score
+        assert profile_trait.score is not None
+        assert profile_trait.confidence is None
+        assert profile_trait.status == aggregate.status
+        assert profile_trait.n_observations_used == aggregate.n_observations_used
+
+
+def test_decision_confidence_matches_aggregation_exactly(synthetic_store):
+    response = services.get_profile("SYN_OMAR")
+    expected = compute_profile(
+        synthetic_store.list_user_observations("SYN_OMAR"),
+        Settings(),
+    )
+
+    for trait_id, aggregate in expected.items():
+        profile_trait = _trait(response, trait_id.value)
+        assert isinstance(profile_trait, TraitProfile)
+        assert aggregate.n_decision > 0
+        assert profile_trait.confidence == aggregate.confidence
+
+
+def test_nine_decision_profile_keeps_t06_hidden_without_a_single_tier_rule(
+    synthetic_store,
+):
+    response = services.get_profile("SYN_OMAR")
+    underlying_t06 = compute_t06(
+        synthetic_store.list_sessions("SYN_OMAR"),
+        Settings(),
+    )
+    t06 = _trait(response, "T06")
+
+    assert underlying_t06[TraitId.T01].tier == "strong"
+    assert underlying_t06[TraitId.T03].tier == "moderate"
+    assert isinstance(t06, T06Profile)
+    assert t06.score is None
+    assert t06.confidence is None
+    assert t06.tier == "hidden"
+    assert t06.usable_count == 0
+    assert t06.shift_flag is False
+
+
+def test_profile_reads_only_the_requested_users_observations(synthetic_store):
+    user_id = "SYN_QUIZ_ONLY"
+    other_user_id = "SYN_BELOW_MIN"
+    response = services.get_profile(user_id)
+    own_observations = synthetic_store.list_user_observations(user_id)
+    other_observations = synthetic_store.list_user_observations(other_user_id)
+    own_profile = compute_profile(own_observations, Settings())
+    combined_profile = compute_profile(
+        own_observations + other_observations,
+        Settings(),
+    )
+
+    own_trait = _trait(response, TraitId.T01.value)
+    assert isinstance(own_trait, TraitProfile)
+    assert own_trait.score == own_profile[TraitId.T01].score
+    assert own_trait.score != combined_profile[TraitId.T01].score
+
+
+def test_get_profile_requires_a_configured_store(monkeypatch):
+    monkeypatch.setattr(services, "_profile_store", None)
+
+    with pytest.raises(RuntimeError, match="configure_store"):
+        services.get_profile("SYN_QUIZ_ONLY")

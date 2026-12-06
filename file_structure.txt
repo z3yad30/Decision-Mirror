@@ -69,22 +69,25 @@ Decision-Mirror/
 |   |   |   |-- how_to_run.md
 |   |   |   |-- TASK4_MANIFEST.json
 |   |   |   `-- TASK4_MANIFEST_NOTE.md
-|   |   `-- task-5-profile-engine/
-|   |       |-- notes/
-|   |       |   |-- cleanup_report.md
-|   |       |   |-- lead_fix_decisions.md
-|   |       |   |-- wp1_models_config.md
-|   |       |   |-- wp2_storage_design.md
-|   |       |   |-- wp3_open_points.md
-|   |       |   |-- wp5_agent_review_summary.md
-|   |       |   `-- wp5_human_review_summary.md
-|   |       |-- source/
-|   |       |   `-- omar_reference_scenario.md
-|   |       |-- 00_task5_brief.md
-|   |       |-- 01_task5_schedule.md
-|   |       |-- 02_task5_handoff.md
-|   |       |-- task5_brief.md.pdf
-|   |       `-- task5_schedule.md.pdf
+|   |   |-- task-5-profile-engine/
+|   |   |   |-- notes/
+|   |   |   |   |-- cleanup_report.md
+|   |   |   |   |-- lead_fix_decisions.md
+|   |   |   |   |-- wp1_models_config.md
+|   |   |   |   |-- wp2_storage_design.md
+|   |   |   |   |-- wp3_open_points.md
+|   |   |   |   |-- wp5_agent_review_summary.md
+|   |   |   |   `-- wp5_human_review_summary.md
+|   |   |   |-- source/
+|   |   |   |   `-- omar_reference_scenario.md
+|   |   |   |-- 00_task5_brief.md
+|   |   |   |-- 01_task5_schedule.md
+|   |   |   |-- 02_task5_handoff.md
+|   |   |   |-- task5_brief.md.pdf
+|   |   |   `-- task5_schedule.md.pdf
+|   |   `-- task-6-roles/
+|   |       |-- retrieval_model_choice.md
+|   |       `-- retrieval_model_comparison_results.json
 |   `-- PROJECT_GUIDE.md
 |-- evaluation/  # Evaluation outputs and results
 |   |-- comparisons/
@@ -149,8 +152,9 @@ Decision-Mirror/
 |   |   |   |-- client.ts
 |   |   |   `-- schema.d.ts
 |   |   |-- components/
-|   |   |   `-- ui/
-|   |   |       `-- button.tsx
+|   |   |   |-- ui/
+|   |   |   |   `-- button.tsx
+|   |   |   `-- ReminderCard.tsx
 |   |   |-- lib/
 |   |   |   `-- utils.ts
 |   |   |-- mocks/
@@ -222,6 +226,7 @@ Decision-Mirror/
 |   |-- build_quiz_content.py
 |   |-- build_task4_report.py
 |   |-- check_secrets.py
+|   |-- compare_embedding_models.py
 |   |-- compare_runs.py
 |   |-- evaluate_run.py
 |   |-- evaluate_supplementary.py
@@ -264,6 +269,7 @@ Decision-Mirror/
 |       |   `-- embedder.py
 |       |-- sessions/
 |       |   |-- __init__.py
+|       |   |-- approval.py
 |       |   `-- state.py
 |       |-- storage/
 |       |   |-- __init__.py
@@ -272,9 +278,11 @@ Decision-Mirror/
 |       `-- __init__.py
 |-- tests/  # Automated test suite
 |   |-- fixtures/
-|   |   `-- aggregation_oracle.json
+|   |   |-- aggregation_oracle.json
+|   |   `-- retrieval_labels.json
 |   |-- .gitkeep
 |   |-- test_aggregation.py
+|   |-- test_approval_pipeline.py
 |   |-- test_config.py
 |   |-- test_contract.py
 |   |-- test_day0_contracts.py
@@ -283,6 +291,8 @@ Decision-Mirror/
 |   |-- test_evaluate_run_cli.py
 |   |-- test_evaluation.py
 |   |-- test_gate1_profile_engine.py
+|   |-- test_get_profile.py
+|   |-- test_llm_client.py
 |   |-- test_models.py
 |   |-- test_prompt_leakage.py
 |   |-- test_prompt_loader.py
@@ -295,6 +305,7 @@ Decision-Mirror/
 |   |-- test_split.py
 |   |-- test_sql_construction_static.py
 |   |-- test_storage_contract.py
+|   |-- test_storage_migration.py
 |   |-- test_supplementary.py
 |   |-- test_synthetic.py
 |   `-- test_user_isolation.py
@@ -303,7 +314,6 @@ Decision-Mirror/
 |-- .gitattributes
 |-- .gitignore
 |-- file_structure.txt
-|-- package-lock.json
 |-- pyproject.toml
 |-- README.md
 `-- requirements.txt

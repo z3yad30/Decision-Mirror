@@ -22,11 +22,15 @@ OPENAPI = ROOT / "docs" / "design" / "openapi.json"
 
 def test_service_signatures_are_user_scoped_except_documented_registration():
     for name, function in inspect.getmembers(services, inspect.isfunction):
+        if name.startswith("_") or function.__module__ != services.__name__:
+            continue
         parameters = list(inspect.signature(function).parameters)
         if name == "register":
             assert "user identifier is generated" in (function.__doc__ or "")
         elif name == "login":
             assert parameters == ["email", "password"]
+        elif name == "configure_store":
+            assert parameters == ["store"]
         else:
             assert parameters[0] == "user_id", (name, parameters)
 
@@ -37,6 +41,8 @@ def test_every_service_body_only_raises_not_implemented():
         node
         for node in module.body
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not node.name.startswith("_")
+        and node.name not in {"configure_store", "get_profile"}
     ]
     assert functions
     for function in functions:
