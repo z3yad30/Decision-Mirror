@@ -1287,3 +1287,7 @@ The Task 4 human review is complete and the team lead's approval line in
 What follows Task 5 (not part of it):
  Task 6 builds the LLM roles (role client and fake client, role prompt registry, retrieval, Elicitation,
 Advisor, Profile describer) and the approval pipeline; Task 7 the command-line slice and the backend API; then the frontend.
+
+Storage note (2026-12-06): the session field is now named `advisor_top_choice`.
+Task 6 (B5) added `retry_flag`; earlier references above are retained as
+historical context.

@@ -338,3 +338,9 @@ An extraction result stores:
   therefore is used as the unique extraction owner key in this design.
 - The retention format for rejected-session chat messages is not finalized beyond retaining them.
 - Trigger syntax for the whole-user deletion exception should be reviewed against the final SQLite implementation and test suite.
+
+## 2026-12-06 update
+
+The session field is now named `advisor_top_choice`. Task 6 (B5) added
+`retry_flag`; older field names and signatures above are retained as historical
+design context.

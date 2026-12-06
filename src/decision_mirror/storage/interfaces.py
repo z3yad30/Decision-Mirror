@@ -69,6 +69,8 @@ class SessionRepository(ABC):
         advisor_top_choice: bool | None = None,
     ) -> None:
         pass
+
+
 class ChatMessageRepository(ABC):
     @abstractmethod
     def append_chat_message(

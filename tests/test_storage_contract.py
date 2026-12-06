@@ -331,6 +331,58 @@ def test_session_erd_fields_round_trip_and_accept_none(store):
     assert loaded_none.options is None
 
 
+def test_update_session_flags_individually_together_and_as_noop(store):
+    create_session(store)
+
+    store.update_session_flags("U001", "D001", retry_flag=True)
+    session = store.get_session("U001", "D001")
+    assert session is not None
+    assert session.retry_flag is True
+    assert session.advisor_top_choice is True
+
+    store.update_session_flags(
+        "U001",
+        "D001",
+        advisor_top_choice=False,
+    )
+    session = store.get_session("U001", "D001")
+    assert session is not None
+    assert session.retry_flag is True
+    assert session.advisor_top_choice is False
+
+    store.update_session_flags(
+        "U001",
+        "D001",
+        retry_flag=False,
+        advisor_top_choice=True,
+    )
+    session = store.get_session("U001", "D001")
+    assert session is not None
+    assert session.retry_flag is False
+    assert session.advisor_top_choice is True
+
+    store.update_session_flags("U001", "D001")
+    unchanged = store.get_session("U001", "D001")
+    assert unchanged == session
+
+
+def test_update_session_flags_rejects_other_users_and_unknown_decisions(store):
+    create_session(store)
+    store.create_user("U002", "2026-12-01T11:00:00Z")
+    create_session(
+        store,
+        decision_id="D002",
+        session_id="S002",
+        user_id="U002",
+    )
+
+    with pytest.raises(ValueError, match="does not belong"):
+        store.update_session_flags("U001", "D002", retry_flag=True)
+
+    with pytest.raises(ValueError, match="does not belong"):
+        store.update_session_flags("U001", "UNKNOWN", retry_flag=True)
+
+
 def test_quiz_response_repository_round_trip(store):
     store.save_quiz_response("U001", "QR001", "Q01", "A")
     store.save_quiz_response("U001", "QR002", "Q02", "C")

@@ -77,10 +77,14 @@ get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse
 delete_account(user_id: str, request: DeleteAccountRequest) -> DeleteAccountResponse
 ```
 
-The profile confidence field is nullable. Its draft rule is the average of
-Task 4 extraction confidence for the decisions behind each trait, to be
-confirmed by Habiba. It is null when there are no decisions behind the trait
-(for example, a quiz-only user); the UI then shows “Not enough decisions yet”.
+Task 6 status: B5 approval pipeline and B6 `get_profile` are implemented on
+the `ahmedosamaahmed2005-hash/b5-b6-approval-profile` branch.
+
+T01–T05 profile scores and confidence are computed from stored observations
+using the configured aggregation policy. For traits with no decision
+observations, the score is retained and the API returns null confidence so the
+UI can show “Not enough decisions yet”. T06 remains hidden until its
+per-trait history states have a single mapping in the response schema.
 
 Export or check the OpenAPI contract from the repository root:
 
