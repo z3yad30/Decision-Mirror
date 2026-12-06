@@ -247,7 +247,8 @@ class DecisionRecord(StrictModel):
     prompt_version: Optional[str] = None
     prompt_sha256: Optional[str] = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
     model_version: Optional[str] = None
-    advisor_top_choice_approved: Optional[bool] = None
+    advisor_top_choice: Optional[bool] = None
+    retry_flag: bool = False
     synthetic: bool = False
 
     @field_validator("decision_date", "approval_date", mode="before")

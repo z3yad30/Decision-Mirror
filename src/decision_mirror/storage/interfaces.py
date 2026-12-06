@@ -33,7 +33,8 @@ class SessionRepository(ABC):
         decision_date: str,
         approval_date: str | None,
         status: str,
-        advisor_top_choice_approved: bool | None,
+        advisor_top_choice: bool | None,
+        retry_flag: bool,
         synthetic: bool,
         name: str | None = None,
         context_paragraph: str | None = None,
@@ -59,7 +60,15 @@ class SessionRepository(ABC):
     ) -> None:
         pass
 
-
+    @abstractmethod
+    def update_session_flags(
+        self,
+        user_id: str,
+        decision_id: str,
+        retry_flag: bool | None = None,
+        advisor_top_choice: bool | None = None,
+    ) -> None:
+        pass
 class ChatMessageRepository(ABC):
     @abstractmethod
     def append_chat_message(
