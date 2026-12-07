@@ -990,10 +990,16 @@
         "title": "ValidationError",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
-    "description": "Phase 1 API contract; endpoint implementations are not available yet.",
+    "description": "Decision Mirror API with bearer-token authentication.",
     "title": "Decision Mirror API",
     "version": "1.0.0"
   },
@@ -1032,9 +1038,6 @@
               }
             },
             "description": "Validation Error"
-          },
-          "501": {
-            "description": "Contract skeleton only; implementation is not available."
           }
         },
         "summary": "Login"
@@ -1073,9 +1076,6 @@
               }
             },
             "description": "Validation Error"
-          },
-          "501": {
-            "description": "Contract skeleton only; implementation is not available."
           }
         },
         "summary": "Register"
@@ -1119,6 +1119,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Delete Account"
       }
     },
@@ -1140,6 +1145,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Profile"
       }
     },
@@ -1189,6 +1199,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get History"
       }
     },
@@ -1210,6 +1225,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Quiz"
       }
     },
@@ -1251,6 +1271,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Submit Quiz"
       }
     },
@@ -1272,6 +1297,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Sessions"
       },
       "post": {
@@ -1311,6 +1341,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Open Session"
       }
     },
@@ -1353,6 +1388,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Session"
       }
     },
@@ -1395,6 +1435,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Advice"
       }
     },
@@ -1447,6 +1492,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Approve"
       }
     },
@@ -1499,6 +1549,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Send Message"
       }
     },
@@ -1551,6 +1606,11 @@
             "description": "Contract skeleton only; implementation is not available."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Reject"
       }
     }

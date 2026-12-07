@@ -30,6 +30,7 @@ from decision_mirror.app.schemas import (
 from decision_mirror.profiling.aggregation import (
     compute_profile as _compute_profile,
 )
+from decision_mirror.app.auth import authenticate
 
 
 class _ProfileStore(Protocol):
@@ -67,7 +68,7 @@ def register(
 
 def login(email: str, password: str) -> AuthResponse:
     """Authenticate a user and return an authentication session."""
-    raise NotImplementedError
+    return authenticate(email, password)
 
 
 def submit_quiz(

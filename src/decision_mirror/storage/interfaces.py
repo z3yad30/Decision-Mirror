@@ -190,3 +190,23 @@ class PasswordRepository(ABC):
     @abstractmethod
     def get_password_hash(self, user_id: str) -> str | None:
         pass
+
+
+class AuthRepository(PasswordRepository):
+    @abstractmethod
+    def create_account(
+        self, user_id: str, email: str, password_hash: str, created_at: str
+    ) -> None:
+        pass
+
+    @abstractmethod
+    def get_account_by_email(self, email: str) -> dict | None:
+        pass
+
+    @abstractmethod
+    def save_auth_session(self, token: str, user_id: str, expires_at: str) -> None:
+        pass
+
+    @abstractmethod
+    def get_auth_session_user(self, token: str, now: str) -> str | None:
+        pass

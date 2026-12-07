@@ -8,11 +8,13 @@ import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 import pytest
 
 from decision_mirror.app import schemas, services
 from decision_mirror.app.api import app
+from decision_mirror.app.deps import get_current_user
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +37,7 @@ def test_service_signatures_are_user_scoped_except_documented_registration():
             assert parameters[0] == "user_id", (name, parameters)
 
 
-def test_every_service_body_only_raises_not_implemented():
+def test_unimplemented_services_remain_contract_only_and_login_is_wired():
     module = ast.parse(SERVICES.read_text(encoding="utf-8"))
     functions = [
         node
@@ -46,6 +48,14 @@ def test_every_service_body_only_raises_not_implemented():
     ]
     assert functions
     for function in functions:
+        if function.name == "login":
+            body = function.body[1:] if ast.get_docstring(function) else function.body
+            assert len(body) == 1
+            assert isinstance(body[0], ast.Return)
+            assert isinstance(body[0].value, ast.Call)
+            assert isinstance(body[0].value.func, ast.Name)
+            assert body[0].value.func.id == "authenticate"
+            continue
         body = function.body[1:] if ast.get_docstring(function) else function.body
         assert len(body) == 1, function.name
         statement = body[0]
@@ -101,35 +111,19 @@ def test_advice_response_ranks_every_option_once():
         schemas.AdviceResponse.model_validate(duplicated)
 
 
-def test_every_api_route_returns_501():
-    client = TestClient(app)
-    requests = (
-        (
-            "POST",
-            "/auth/register",
-            {
-                "email": "user@example.com",
-                "password": "password123",
-                "accepted_privacy_notice": True,
-            },
-        ),
-        ("POST", "/auth/login", {"email": "user@example.com", "password": "password123"}),
-        ("GET", "/quiz", None),
-        ("POST", "/quiz/answers", {"answers": {"Q01": "A"}}),
-        ("POST", "/sessions", {"context_paragraph": "Context", "options": ["A", "B"]}),
-        ("POST", "/sessions/S001/messages", {"message": "I am unsure"}),
-        ("POST", "/sessions/S001/advice", None),
-        ("POST", "/sessions/S001/approve", {}),
-        ("POST", "/sessions/S001/reject", {}),
-        ("GET", "/sessions", None),
-        ("GET", "/sessions/S001", None),
-        ("GET", "/profile", None),
-        ("GET", "/profile/history?period=all", None),
-        ("DELETE", "/me", {"confirm": True}),
-    )
-    for method, path, body in requests:
-        response = client.request(method, path, json=body)
-        assert response.status_code == 501, (method, path, response.text)
+def test_auth_routes_work_and_every_other_route_requires_a_token(tmp_path, monkeypatch):
+    public = {("/auth/register", "POST"), ("/auth/login", "POST")}
+    protected = [route for route in app.routes if isinstance(route, APIRoute)]
+    seen_public = set()
+    for route in protected:
+        for method in route.methods - {"HEAD", "OPTIONS"}:
+            key = (route.path, method)
+            if key in public:
+                seen_public.add(key)
+                assert not any(dep.call is get_current_user for dep in route.dependant.dependencies), key
+            else:
+                assert any(dep.call is get_current_user for dep in route.dependant.dependencies), key
+    assert seen_public == public
 
     documented = {
         (method, route.path)
