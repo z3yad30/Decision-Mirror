@@ -32,3 +32,8 @@ reconstructs the exact original bytes and produces
 
 Per Task 4 freeze policy, neither `cross_review.csv` nor `TASK4_MANIFEST.json`
 is modified.
+
+**Correction, Dec 7 2026:** the `cross_review.csv` entry in
+`TASK4_MANIFEST.json` was corrected to `dc489d5f...` so the manifest matches the
+bytes in the repository after Git's CRLF normalisation; `cross_review.csv`
+itself was not modified.
