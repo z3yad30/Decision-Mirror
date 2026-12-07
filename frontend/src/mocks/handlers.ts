@@ -2,6 +2,8 @@ import { http, HttpResponse } from "msw";
 
 import type { components } from "../api/schema";
 
+import quizContent from "../data/quiz_content_v1.json";
+
 const authResponse = {
   user_id: "U001",
   access_token: "mock-access-token",
@@ -79,32 +81,7 @@ const quizSubmissionResponse = {
 } satisfies components["schemas"]["QuizSubmissionResponse"];
 
 const quizResponse = {
-  questions: [
-    {
-      question_id: "Q01",
-      scenario: "You receive two opportunities with different levels of uncertainty.",
-      options: [
-        { option_id: "A", text: "Choose the more predictable opportunity." },
-        { option_id: "B", text: "Choose the opportunity with greater potential." },
-      ],
-    },
-    {
-      question_id: "Q02",
-      scenario: "You have time to learn a new skill or complete a familiar task.",
-      options: [
-        { option_id: "A", text: "Focus on the familiar task." },
-        { option_id: "B", text: "Spend time learning the new skill." },
-      ],
-    },
-    {
-      question_id: "Q03",
-      scenario: "A group decision is approaching a deadline.",
-      options: [
-        { option_id: "A", text: "Make the best choice with the information available." },
-        { option_id: "B", text: "Ask for more time to compare the choices." },
-      ],
-    },
-  ],
+  questions: quizContent.questions,
 } satisfies components["schemas"]["QuizResponse"];
 
 const chatResponse = {
