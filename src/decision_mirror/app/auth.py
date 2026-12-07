@@ -5,6 +5,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from threading import Thread, current_thread
 from uuid import uuid4
 
 from argon2 import PasswordHasher
@@ -18,10 +19,20 @@ _passwords = PasswordHasher()
 _TOKEN_LIFETIME = timedelta(days=365)
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=32)
+def _get_store_for_thread(thread: Thread, database: str) -> SQLiteStore:
+    return SQLiteStore(database)
+
+
 def get_store() -> SQLiteStore:
     load_dotenv()
-    return SQLiteStore(os.environ.get("DM_DATABASE_PATH", "decision_mirror.sqlite3"))
+    database = os.environ.get("DM_DATABASE_PATH", "decision_mirror.sqlite3")
+    return _get_store_for_thread(current_thread(), database)
+
+
+def clear_store_cache() -> None:
+    """Clear cached connections, primarily for tests that change the DB path."""
+    _get_store_for_thread.cache_clear()
 
 
 def _new_session(store: SQLiteStore, user_id: str) -> AuthResponse:

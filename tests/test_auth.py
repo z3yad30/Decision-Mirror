@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,18 +13,23 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from decision_mirror.app import services
 from decision_mirror.app.api import app
-from decision_mirror.app.auth import authenticate, get_store, register_user
+from decision_mirror.app.auth import (
+    authenticate,
+    clear_store_cache,
+    get_store,
+    register_user,
+)
 from decision_mirror.app.deps import get_current_user
 
 
 @pytest.fixture(autouse=True)
 def auth_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("DM_DATABASE_PATH", str(tmp_path / "auth.sqlite3"))
-    get_store.cache_clear()
+    clear_store_cache()
     yield
     store = get_store()
     store.close()
-    get_store.cache_clear()
+    clear_store_cache()
 
 
 def test_registration_login_hash_passwords_and_persist_only_token_hashes(caplog):
@@ -79,6 +85,24 @@ def test_registration_requires_privacy_acceptance_and_rejects_normalized_duplica
     register_user("User@example.com", "correct-password", True)
     with pytest.raises(ValueError, match="could not be created"):
         register_user(" user@EXAMPLE.com ", "another-password", True)
+
+
+def test_authentication_uses_a_connection_owned_by_its_worker_thread():
+    created = register_user("threaded@example.com", "correct-password", True)
+
+    def authenticate_from_worker():
+        try:
+            logged_in = authenticate("threaded@example.com", "correct-password")
+            assert logged_in.user_id == created.user_id
+            credentials = HTTPAuthorizationCredentials(
+                scheme="Bearer", credentials=logged_in.access_token
+            )
+            assert get_current_user(credentials) == created.user_id
+        finally:
+            get_store().close()
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        executor.submit(authenticate_from_worker).result()
 
 
 def test_concurrent_duplicate_registration_returns_conflict(monkeypatch):
