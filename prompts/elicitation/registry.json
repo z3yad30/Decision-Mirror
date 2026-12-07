@@ -1,0 +1,15 @@
+{
+  "role": "elicitation",
+  "prompts": [
+    {
+      "version": "v0.1",
+      "file": "v0.1.md",
+      "sha256": "3e4c91230c693122ebe237a5c101e7c3f83c3fb343a44f56467c7e189667323b",
+      "status": "draft",
+      "parent": null,
+      "created": "2026-12-06",
+      "placeholder": true,
+      "summary": "Registry entry with a placeholder file; the elicitation prompt text is still to be written by Habiba (C4)."
+    }
+  ]
+}
