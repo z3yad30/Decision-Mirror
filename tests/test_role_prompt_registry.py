@@ -389,11 +389,21 @@ def test_real_registry_hashes_match_the_files():
         assert loaded.sha256 == hashlib.sha256(loaded.path.read_bytes()).hexdigest()
 
 
-def test_real_prompts_are_placeholders_until_owners_write_them():
+def test_unwritten_real_prompts_are_placeholders_until_written():
+    # Roles whose prompt text has not been written yet are still placeholders.
+    # Once a role's prompt is written, its registry entry sets
+    # "placeholder": false and it loads normally.
     for role in ROLES:
-        with pytest.raises(PromptPlaceholderError):
-            load_prompt(role)
-        assert load_prompt(role, allow_placeholder=True).placeholder
+        stored = json.loads(
+            (ROOT / "prompts" / role / "registry.json").read_text(encoding="utf-8")
+        )
+        flagged = stored["prompts"][-1].get("placeholder") is True
+        if flagged:
+            with pytest.raises(PromptPlaceholderError):
+                load_prompt(role)
+            assert load_prompt(role, allow_placeholder=True).placeholder
+        else:
+            assert not load_prompt(role).placeholder
 
 
 def test_no_role_prompt_is_frozen_in_c2():
