@@ -15,6 +15,14 @@ scripts/evaluate_supplementary.py text eol=crlf
 scripts/build_task4_report.py text eol=crlf
 docs/tasks/task-4-llm-extraction/human_review/README.md text eol=crlf
 
+# Hash-verified quiz and evaluation artifacts use their committed LF bytes.
+# Keep Windows checkouts byte-identical to the frozen manifest hashes.
+data/gold/quiz_gold_v1.0.json text eol=lf
+data/processed/eval_set_v1.json text eol=lf
+data/processed/quiz_content_v1.json text eol=lf
+data/processed/quiz_key_v1.json text eol=lf
+data/processed/quiz_MANIFEST.json text eol=lf
+
 # Role prompts (C2): keep LF so SHA-256 hashes match on every OS.
 prompts/elicitation/v0.1.md text eol=lf
 prompts/elicitation/registry.json text eol=lf

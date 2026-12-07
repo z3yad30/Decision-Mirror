@@ -1,0 +1,85 @@
+"""Password authentication and persisted bearer-token sessions."""
+from __future__ import annotations
+
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from threading import Thread, current_thread
+from uuid import uuid4
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from dotenv import load_dotenv
+
+from decision_mirror.app.schemas import AuthResponse
+from decision_mirror.storage.sqlite_store import SQLiteStore
+
+_passwords = PasswordHasher()
+_TOKEN_LIFETIME = timedelta(days=365)
+
+
+@lru_cache(maxsize=32)
+def _get_store_for_thread(thread: Thread, database: str) -> SQLiteStore:
+    return SQLiteStore(database)
+
+
+def get_store() -> SQLiteStore:
+    load_dotenv()
+    database = os.environ.get("DM_DATABASE_PATH", "decision_mirror.sqlite3")
+    return _get_store_for_thread(current_thread(), database)
+
+
+def clear_store_cache() -> None:
+    """Clear cached connections, primarily for tests that change the DB path."""
+    _get_store_for_thread.cache_clear()
+
+
+def _new_session(store: SQLiteStore, user_id: str) -> AuthResponse:
+    token = secrets.token_urlsafe(32)
+    expires_at = datetime.now(timezone.utc) + _TOKEN_LIFETIME
+    store.save_auth_session(token, user_id, expires_at.isoformat())
+    return AuthResponse(user_id=user_id, access_token=token)
+
+
+def register_user(
+    email: str, password: str, accepted_privacy_notice: bool
+) -> AuthResponse:
+    if not accepted_privacy_notice:
+        raise ValueError("Privacy notice must be accepted")
+    normalized_email = email.strip().casefold()
+    if not normalized_email:
+        raise ValueError("Email is required")
+
+    store = get_store()
+    user_id = str(uuid4())
+    password_hash = _passwords.hash(password)
+    store.create_account(
+        user_id,
+        normalized_email,
+        password_hash,
+        datetime.now(timezone.utc).isoformat(),
+    )
+    store.set_password_hash(user_id, password_hash)
+    return _new_session(store, user_id)
+
+
+def authenticate(email: str, password: str) -> AuthResponse:
+    store = get_store()
+    account = store.get_account_by_email(email)
+    if account is None:
+        raise PermissionError("Invalid email or password")
+    password_hash = store.get_password_hash(account["user_id"])
+    if not password_hash:
+        raise PermissionError("Invalid email or password")
+
+    try:
+        valid = _passwords.verify(password_hash, password)
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        valid = False
+    if not valid:
+        raise PermissionError("Invalid email or password")
+
+    if _passwords.check_needs_rehash(password_hash):
+        store.set_password_hash(account["user_id"], _passwords.hash(password))
+    return _new_session(store, account["user_id"])

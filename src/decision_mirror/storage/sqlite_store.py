@@ -1,4 +1,5 @@
 import json
+import hashlib
 import sqlite3
 from datetime import date, datetime, timezone
 
@@ -19,10 +20,10 @@ from decision_mirror.common.models import (
 
 from .interfaces import (
     ChatMessageRepository,
+    AuthRepository,
     ExtractionResultRepository,
     EmbeddingRepository,
     ObservationRepository,
-    PasswordRepository,
     QuizResponseRepository,
     SessionRepository,
     UserRepository,
@@ -37,7 +38,7 @@ class SQLiteStore(
     ObservationRepository,
     ExtractionResultRepository,
     EmbeddingRepository,
-    PasswordRepository,
+    AuthRepository,
 ):
     def __init__(self, database: str = ":memory:") -> None:
         self.connection = sqlite3.connect(database)
@@ -55,6 +56,11 @@ class SQLiteStore(
                 "ALTER TABLE users ADD COLUMN password_hash TEXT"
             )
             self.connection.commit()
+        user_columns = {column["name"] for column in self.connection.execute("PRAGMA table_info(users)").fetchall()}
+        if "email" not in user_columns:
+            self.connection.execute("ALTER TABLE users ADD COLUMN email TEXT")
+        self.connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email COLLATE NOCASE) WHERE email IS NOT NULL")
+        self.connection.commit()
 
     def _migrate_schema(self) -> None:
         session_columns = {
@@ -142,7 +148,14 @@ class SQLiteStore(
             CREATE TABLE IF NOT EXISTS users (
                 user_id TEXT PRIMARY KEY,
                 created_at TEXT NOT NULL,
-                password_hash TEXT
+                password_hash TEXT,
+                email TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                expires_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS account_deletion_marker (
@@ -487,6 +500,34 @@ class SQLiteStore(
         ).fetchone()
 
         return row["password_hash"] if row is not None else None
+
+    @staticmethod
+    def _auth_token_hash(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    def create_account(self, user_id: str, email: str, password_hash: str, created_at: str) -> None:
+        try:
+            self.connection.execute(
+                "INSERT INTO users(user_id, created_at, email, password_hash) VALUES (?, ?, ?, ?)",
+                (user_id, self._iso_utc(created_at), email.strip().casefold(), password_hash),
+            )
+            self.connection.commit()
+        except sqlite3.IntegrityError as error:
+            self.connection.rollback()
+            raise ValueError("Account could not be created") from error
+
+    def get_account_by_email(self, email: str) -> dict | None:
+        row = self.connection.execute("SELECT user_id FROM users WHERE email = ? COLLATE NOCASE", (email.strip().casefold(),)).fetchone()
+        return dict(row) if row else None
+
+    def save_auth_session(self, token: str, user_id: str, expires_at: str) -> None:
+        self._require_user(user_id)
+        self.connection.execute("INSERT INTO auth_sessions(token_hash, user_id, expires_at) VALUES (?, ?, ?)", (self._auth_token_hash(token), user_id, self._iso_utc(expires_at)))
+        self.connection.commit()
+
+    def get_auth_session_user(self, token: str, now: str) -> str | None:
+        row = self.connection.execute("SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?", (self._auth_token_hash(token), self._iso_utc(now))).fetchone()
+        return row["user_id"] if row else None
 
     def create_session(
         self,
