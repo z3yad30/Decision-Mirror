@@ -1,0 +1,150 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  background: #f6f7fb;
+
+  --background: 220 33% 98%;
+  --foreground: 224 31% 15%;
+  --primary: 224 76% 48%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 220 20% 94%;
+  --secondary-foreground: 224 31% 15%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --accent: 220 20% 94%;
+  --accent-foreground: 224 31% 15%;
+  --muted: 220 20% 94%;
+  --muted-foreground: 220 10% 42%;
+  --border: 220 16% 88%;
+  --input: 220 16% 88%;
+  --ring: 224 76% 48%;
+  --radius: 0.75rem;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+}
+/* ==============================
+   DECISION MIRROR DESIGN SYSTEM
+================================= */
+
+:root {
+  --dm-bg: #f5f4f1;
+  --dm-surface: #ffffff;
+  --dm-dark: #17191f;
+  --dm-text: #20232b;
+  --dm-muted: #858895;
+  --dm-purple: #8278b9;
+  --dm-lavender: #d9d4f0;
+  --dm-border: #e9e8ed;
+}
+
+/* Main background */
+
+body {
+  background: var(--dm-bg);
+  color: var(--dm-text);
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Main page container */
+
+.dm-page {
+  min-height: 100vh;
+  padding: 40px 6%;
+}
+
+/* Glass card */
+
+.dm-glass {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(18px);
+  border-radius: 24px;
+  box-shadow: 0 15px 50px rgba(30, 30, 50, 0.06);
+}
+
+/* Dark reflection panel */
+
+.dm-dark-panel {
+  background: linear-gradient(145deg, #252631, #17191f);
+  color: white;
+  border-radius: 28px;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Abstract mirror effect */
+
+.dm-mirror {
+  position: absolute;
+  width: 280px;
+  height: 380px;
+  border-radius: 50%;
+  background: linear-gradient(
+    145deg,
+    rgba(217, 212, 240, 0.75),
+    rgba(130, 120, 185, 0.12),
+    rgba(255, 255, 255, 0.05)
+  );
+  filter: blur(2px);
+  transform: rotate(35deg);
+  box-shadow: 0 0 80px rgba(160, 150, 220, 0.2);
+}
+
+/* Main buttons */
+
+.dm-button {
+  background: var(--dm-dark);
+  color: white;
+  border-radius: 12px;
+  padding: 13px 22px;
+  font-weight: 600;
+  transition: all 0.25s ease;
+}
+
+.dm-button:hover {
+  background: var(--dm-purple);
+  transform: translateY(-2px);
+}
+
+/* Inputs */
+
+.dm-input {
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--dm-border);
+  border-radius: 12px;
+  background: #fafafa;
+  outline: none;
+  transition: all 0.2s ease;
+}
+
+.dm-input:focus {
+  border-color: var(--dm-purple);
+  box-shadow: 0 0 0 3px rgba(130, 120, 185, 0.12);
+}
+
+/* Smooth animation */
+
+@keyframes dm-float {
+  0%, 100% {
+    transform: translateY(0) rotate(35deg);
+  }
+
+  50% {
+    transform: translateY(-15px) rotate(39deg);
+  }
+}
+
+.dm-mirror {
+  animation: dm-float 6s ease-in-out infinite;
+}
