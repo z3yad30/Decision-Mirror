@@ -27,10 +27,11 @@ from decision_mirror.retrieval.embedder import Embedder, build_embedding_text
 
 logger = logging.getLogger(__name__)
 
-# PROVISIONAL first guess, not a tuned value. Day 1 showed that the selected
-# model scores high, including on contexts with no match (0.39 and 0.41), so
-# the real value is expected to be higher. It is set in the Day 3 tuning.
-MIN_SIMILARITY = 0.35
+# Tuned on the Day 1 test set with paraphrase-multilingual-MiniLM-L12-v2: the
+# lowest threshold in a 0.20-0.70 sweep that returns at most one wrong match
+# (8 of 9 correct matches, 1 wrong). See docs/tasks/task-6-roles/retrieval_threshold.md.
+# Re-tune it if the embedding model changes.
+MIN_SIMILARITY = 0.45
 
 
 class RetrievalStore(Protocol):

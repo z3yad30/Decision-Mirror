@@ -111,8 +111,9 @@ def ids(results):
 
 # ---------------------------------------------------------------- configuration
 
-def test_min_similarity_is_a_single_provisional_constant():
-    assert MIN_SIMILARITY == 0.35
+def test_min_similarity_is_the_single_tuned_constant():
+    # Tuned in docs/tasks/task-6-roles/retrieval_threshold.md; change both together.
+    assert MIN_SIMILARITY == 0.45
 
 
 def test_default_threshold_is_the_constant_and_can_be_overridden(store, monkeypatch):
