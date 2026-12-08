@@ -1,0 +1,587 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../api/client";
+import type { components } from "../api/schema";
+import { Button } from "./ui/button";
+
+export type HistoryEntry = components["schemas"]["HistoryEntry"];
+export type HistoryPeriod = components["schemas"]["HistoryResponse"]["period"];
+export type TraitId = components["schemas"]["TraitId"];
+
+const ALL_TRAITS: TraitId[] = ["T01", "T02", "T03", "T04", "T05", "T06"];
+
+const PERIOD_OPTIONS: Array<{ value: HistoryPeriod; label: string }> = [
+  { value: "30d", label: "Monthly (30d)" },
+  { value: "90d", label: "Quarterly (90d)" },
+  { value: "1y", label: "Yearly (1y)" },
+  { value: "all", label: "All time" },
+];
+
+const TRAIT_STYLES: Record<
+  TraitId,
+  { stroke: string; dot: string; pillActive: string }
+> = {
+  T01: {
+    stroke: "#0f172a",
+    dot: "bg-slate-900",
+    pillActive: "border-slate-900 bg-slate-900 text-white",
+  },
+  T02: {
+    stroke: "#2563eb",
+    dot: "bg-blue-600",
+    pillActive: "border-blue-600 bg-blue-600 text-white",
+  },
+  T03: {
+    stroke: "#059669",
+    dot: "bg-emerald-600",
+    pillActive: "border-emerald-600 bg-emerald-600 text-white",
+  },
+  T04: {
+    stroke: "#d97706",
+    dot: "bg-amber-600",
+    pillActive: "border-amber-600 bg-amber-600 text-white",
+  },
+  T05: {
+    stroke: "#dc2626",
+    dot: "bg-red-600",
+    pillActive: "border-red-600 bg-red-600 text-white",
+  },
+  T06: {
+    stroke: "#7c3aed",
+    dot: "bg-violet-600",
+    pillActive: "border-violet-600 bg-violet-600 text-white",
+  },
+};
+
+const SYNTHETIC_PREVIEW_ENTRIES: HistoryEntry[] = [
+  { decision_id: "SYN-001", observed_at: "2026-07-10T10:00:00Z", trait_id: "T01", score: 0.55, confidence: 0.45 },
+  { decision_id: "SYN-001", observed_at: "2026-07-10T10:00:00Z", trait_id: "T02", score: 0.48, confidence: 0.4 },
+  { decision_id: "SYN-002", observed_at: "2026-08-18T10:00:00Z", trait_id: "T01", score: 0.61, confidence: 0.55 },
+  { decision_id: "SYN-002", observed_at: "2026-08-18T10:00:00Z", trait_id: "T02", score: 0.52, confidence: 0.5 },
+  { decision_id: "SYN-002", observed_at: "2026-08-18T10:00:00Z", trait_id: "T04", score: 0.66, confidence: 0.52 },
+  { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T01", score: 0.65, confidence: 0.64 },
+  { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T02", score: 0.57, confidence: 0.58 },
+  { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T04", score: 0.71, confidence: 0.63 },
+  { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T06", score: 0.76, confidence: 0.55 },
+  { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T01", score: 0.68, confidence: 0.7 },
+  { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T02", score: 0.54, confidence: 0.6 },
+  { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T04", score: 0.73, confidence: 0.7 },
+  { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T06", score: 0.82, confidence: 0.6 },
+];
+
+const CHART_WIDTH = 760;
+const CHART_HEIGHT = 300;
+const PADDING = { top: 20, right: 24, bottom: 44, left: 48 };
+const PLOT_WIDTH = CHART_WIDTH - PADDING.left - PADDING.right;
+const PLOT_HEIGHT = CHART_HEIGHT - PADDING.top - PADDING.bottom;
+const Y_TICKS = [0, 0.25, 0.5, 0.75, 1];
+
+interface PlottedPoint {
+  key: string;
+  entry: HistoryEntry;
+  timestamp: number;
+  score: number;
+  x: number;
+  y: number;
+}
+
+export interface TraitTimelineProps {
+  entries?: HistoryEntry[];
+  initialPeriod?: HistoryPeriod;
+  isSynthetic?: boolean;
+}
+
+function getAuthHeaders(): Record<string, string> | undefined {
+  const token =
+    localStorage.getItem("access_token") ?? localStorage.getItem("token");
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+
+function formatAxisDate(timestamp: number, period: HistoryPeriod): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  if (period === "30d") {
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  return date.toLocaleDateString(undefined, {
+    year: "2-digit",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function formatFullDate(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function clampUnit(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function filterByPeriod(
+  items: HistoryEntry[],
+  period: HistoryPeriod,
+): HistoryEntry[] {
+  if (period === "all") return items;
+  const days = period === "30d" ? 30 : period === "90d" ? 90 : 365;
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  return items.filter((item) => {
+    const ts = Date.parse(item.observed_at);
+    return !Number.isNaN(ts) && ts >= cutoff;
+  });
+}
+
+export function TraitTimeline({
+  entries: externalEntries,
+  initialPeriod = "all",
+  isSynthetic = false,
+}: TraitTimelineProps) {
+  const [period, setPeriod] = useState<HistoryPeriod>(initialPeriod);
+  const [fetchedEntries, setFetchedEntries] = useState<HistoryEntry[]>([]);
+  const [loading, setLoading] = useState(!externalEntries);
+  const [error, setError] = useState<string | null>(null);
+  const [previewSynthetic, setPreviewSynthetic] = useState(false);
+  const [activePoint, setActivePoint] = useState<PlottedPoint | null>(null);
+  const [visibleTraits, setVisibleTraits] = useState<Record<TraitId, boolean>>({
+    T01: true,
+    T02: true,
+    T03: true,
+    T04: true,
+    T05: true,
+    T06: true,
+  });
+
+  const loadHistory = useCallback(async (selectedPeriod: HistoryPeriod) => {
+    setLoading(true);
+    setError(null);
+
+    const { data, error: apiError } = await api.GET("/profile/history", {
+      params: { query: { period: selectedPeriod } },
+      headers: getAuthHeaders(),
+    });
+
+    if (apiError || !data) {
+      setError("Failed to load trait timeline history.");
+      setLoading(false);
+      return;
+    }
+
+    setFetchedEntries(data.entries);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (externalEntries || previewSynthetic) {
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    let active = true;
+
+    async function init() {
+      setLoading(true);
+      setError(null);
+
+      const { data, error: apiError } = await api.GET("/profile/history", {
+        params: { query: { period } },
+        headers: getAuthHeaders(),
+      });
+
+      if (!active) return;
+
+      if (apiError || !data) {
+        setError("Failed to load trait timeline history.");
+        setLoading(false);
+        return;
+      }
+
+      setFetchedEntries(data.entries);
+      setLoading(false);
+    }
+
+    init();
+    return () => {
+      active = false;
+    };
+  }, [externalEntries, period, previewSynthetic]);
+
+  const rawEntries = useMemo(() => {
+    if (previewSynthetic) {
+      return filterByPeriod(SYNTHETIC_PREVIEW_ENTRIES, period);
+    }
+    if (externalEntries) {
+      return filterByPeriod(externalEntries, period);
+    }
+    return fetchedEntries;
+  }, [externalEntries, fetchedEntries, period, previewSynthetic]);
+
+  const showingSyntheticData = useMemo(() => {
+    if (isSynthetic || previewSynthetic) return true;
+    return rawEntries.some((entry) =>
+      entry.decision_id?.toLowerCase().startsWith("syn"),
+    );
+  }, [isSynthetic, previewSynthetic, rawEntries]);
+
+  const validEntries = useMemo(() => {
+    return rawEntries
+      .filter(
+        (entry): entry is HistoryEntry & { score: number } =>
+          typeof entry.score === "number" &&
+          !Number.isNaN(Date.parse(entry.observed_at)),
+      )
+      .sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at));
+  }, [rawEntries]);
+
+  const presentTraits = useMemo(() => {
+    const set = new Set<TraitId>(validEntries.map((entry) => entry.trait_id));
+    return ALL_TRAITS.filter((traitId) => set.has(traitId));
+  }, [validEntries]);
+
+  const { seriesByTrait, xTicks } = useMemo(() => {
+    const visibleValid = validEntries.filter(
+      (entry) => visibleTraits[entry.trait_id],
+    );
+
+    if (visibleValid.length === 0) {
+      return {
+        seriesByTrait: {} as Partial<Record<TraitId, PlottedPoint[]>>,
+        xTicks: [] as Array<{ x: number; label: string }>,
+      };
+    }
+
+    const timestamps = visibleValid.map((entry) => Date.parse(entry.observed_at));
+    const minTs = Math.min(...timestamps);
+    const maxTs = Math.max(...timestamps);
+    const span = maxTs - minTs;
+
+    const getX = (ts: number): number => {
+      if (span === 0) return PADDING.left + PLOT_WIDTH / 2;
+      return PADDING.left + ((ts - minTs) / span) * PLOT_WIDTH;
+    };
+
+    const getY = (score: number): number => {
+      const normalized = clampUnit(score);
+      return PADDING.top + (1 - normalized) * PLOT_HEIGHT;
+    };
+
+    const grouped: Partial<Record<TraitId, PlottedPoint[]>> = {};
+
+    visibleValid.forEach((entry, idx) => {
+      const ts = Date.parse(entry.observed_at);
+      const point: PlottedPoint = {
+        key: `${entry.trait_id}-${entry.decision_id ?? "none"}-${entry.observed_at}-${idx}`,
+        entry,
+        timestamp: ts,
+        score: entry.score,
+        x: getX(ts),
+        y: getY(entry.score),
+      };
+
+      const existing = grouped[entry.trait_id] ?? [];
+      existing.push(point);
+      grouped[entry.trait_id] = existing;
+    });
+
+    const uniqueTicks: Array<{ x: number; label: string }> = [];
+    if (span === 0) {
+      uniqueTicks.push({
+        x: PADDING.left + PLOT_WIDTH / 2,
+        label: formatAxisDate(minTs, period),
+      });
+    } else {
+      const tickCount = 4;
+      for (let i = 0; i < tickCount; i += 1) {
+        const ts = minTs + (span * i) / (tickCount - 1);
+        uniqueTicks.push({
+          x: getX(ts),
+          label: formatAxisDate(ts, period),
+        });
+      }
+    }
+
+    return { seriesByTrait: grouped, xTicks: uniqueTicks };
+  }, [period, validEntries, visibleTraits]);
+
+  function toggleTrait(traitId: TraitId) {
+    setVisibleTraits((prev) => ({ ...prev, [traitId]: !prev[traitId] }));
+  }
+
+  return (
+    <section
+      aria-label="Trait score timeline"
+      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+    >
+      <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Trait Timeline
+            </h2>
+            {showingSyntheticData && (
+              <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-900">
+                Synthetic Data
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            Trait score evolution plotted by decision date (not approval date).
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Timeline period"
+            className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+          >
+            {PERIOD_OPTIONS.map((opt) => {
+              const isSelected = period === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    setPeriod(opt.value);
+                    setActivePoint(null);
+                  }}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    isSelected
+                      ? "bg-slate-900 text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {!externalEntries && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setPreviewSynthetic((prev) => !prev);
+                setActivePoint(null);
+              }}
+            >
+              {previewSynthetic ? "Use live data" : "Preview synthetic"}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {showingSyntheticData && (
+        <div
+          role="status"
+          className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+        >
+          <strong className="font-semibold">Synthetic data notice:</strong>{" "}
+          This timeline displays simulated demonstration entries rather than
+          recorded user decisions.
+        </div>
+      )}
+
+      {loading ? (
+        <p className="mt-6 text-sm text-slate-500">Loading trait timeline...</p>
+      ) : error ? (
+        <div className="mt-6 flex flex-col items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between">
+          <span>{error}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => loadHistory(period)}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : validEntries.length === 0 ? (
+        <div className="mt-6 rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+          No trait history recorded for this period yet.
+        </div>
+      ) : (
+        <div className="mt-5 space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {ALL_TRAITS.map((traitId) => {
+              const hasData = presentTraits.includes(traitId);
+              const isVisible = visibleTraits[traitId];
+              const style = TRAIT_STYLES[traitId];
+
+              return (
+                <button
+                  key={traitId}
+                  type="button"
+                  disabled={!hasData}
+                  onClick={() => toggleTrait(traitId)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                    !hasData
+                      ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
+                      : isVisible
+                        ? style.pillActive
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      !hasData
+                        ? "bg-slate-200"
+                        : isVisible
+                          ? "bg-white"
+                          : style.dot
+                    }`}
+                  />
+                  {traitId}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="overflow-x-auto">
+            <svg
+              viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+              className="h-auto w-full min-w-[520px]"
+              role="img"
+              aria-label="Line chart of trait scores over decision dates"
+            >
+              {Y_TICKS.map((tick) => {
+                const y = PADDING.top + (1 - tick) * PLOT_HEIGHT;
+                return (
+                  <g key={tick}>
+                    <line
+                      x1={PADDING.left}
+                      y1={y}
+                      x2={CHART_WIDTH - PADDING.right}
+                      y2={y}
+                      stroke="#e2e8f0"
+                      strokeDasharray={tick === 0 ? undefined : "4 4"}
+                    />
+                    <text
+                      x={PADDING.left - 10}
+                      y={y + 4}
+                      textAnchor="end"
+                      className="fill-slate-400 text-[11px]"
+                    >
+                      {Math.round(tick * 100)}%
+                    </text>
+                  </g>
+                );
+              })}
+
+              {xTicks.map((tick, idx) => (
+                <text
+                  key={`${tick.label}-${idx}`}
+                  x={tick.x}
+                  y={CHART_HEIGHT - 14}
+                  textAnchor="middle"
+                  className="fill-slate-400 text-[11px]"
+                >
+                  {tick.label}
+                </text>
+              ))}
+
+              {ALL_TRAITS.map((traitId) => {
+                const points = seriesByTrait[traitId];
+                if (!points || points.length === 0) return null;
+                const stroke = TRAIT_STYLES[traitId].stroke;
+                const polylinePoints = points
+                  .map((pt) => `${pt.x},${pt.y}`)
+                  .join(" ");
+
+                return (
+                  <g key={traitId}>
+                    {points.length > 1 && (
+                      <polyline
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth={2.25}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        points={polylinePoints}
+                      />
+                    )}
+                    {points.map((pt) => {
+                      const isActive = activePoint?.key === pt.key;
+                      return (
+                        <circle
+                          key={pt.key}
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={isActive ? 6 : 4.5}
+                          fill={stroke}
+                          stroke="#ffffff"
+                          strokeWidth={2}
+                          tabIndex={0}
+                          className="cursor-pointer outline-none"
+                          onMouseEnter={() => setActivePoint(pt)}
+                          onFocus={() => setActivePoint(pt)}
+                          onClick={() => setActivePoint(pt)}
+                        >
+                          <title>
+                            {`${pt.entry.trait_id}: ${Math.round(clampUnit(pt.score) * 100)}% (Confidence ${Math.round(clampUnit(pt.entry.confidence) * 100)}%) on ${formatFullDate(pt.entry.observed_at)}`}
+                          </title>
+                        </circle>
+                      );
+                    })}
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+            {activePoint ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className="font-semibold text-slate-900">
+                  {activePoint.entry.trait_id}
+                </span>
+                <span>
+                  Score:{" "}
+                  <strong className="text-slate-900">
+                    {Math.round(clampUnit(activePoint.score) * 100)}%
+                  </strong>{" "}
+                  ({activePoint.score.toFixed(2)})
+                </span>
+                <span>
+                  Confidence:{" "}
+                  <strong className="text-slate-900">
+                    {Math.round(clampUnit(activePoint.entry.confidence) * 100)}%
+                  </strong>
+                </span>
+                <span>
+                  Decision date:{" "}
+                  <strong className="text-slate-900">
+                    {formatFullDate(activePoint.entry.observed_at)}
+                  </strong>
+                </span>
+                {activePoint.entry.decision_id && (
+                  <span className="text-slate-400">
+                    ID: {activePoint.entry.decision_id}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span>
+                Hover or click any point on the chart to inspect score,
+                confidence, and decision date.
+              </span>
+            )}
+            <span className="text-slate-400">
+              {validEntries.length}{" "}
+              {validEntries.length === 1 ? "data point" : "data points"}
+            </span>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default TraitTimeline;
