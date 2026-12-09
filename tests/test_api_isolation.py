@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials
+from fastapi.testclient import TestClient
 
 from decision_mirror.app import api, schemas
 from decision_mirror.app.api import app
@@ -164,3 +165,101 @@ def test_delete_account_route_revokes_token_and_removes_user(auth_store):
         )
     assert after_delete.value.status_code == 401
     assert auth_store.get_account_by_email("delete@example.com") is None
+
+
+def test_authenticated_http_routes_isolate_two_real_accounts(auth_store):
+    with TestClient(app) as client:
+        assert client.get("/sessions").status_code == 401
+
+        def register(email: str) -> tuple[str, str]:
+            response = client.post(
+                "/auth/register",
+                json={
+                    "email": email,
+                    "password": "correct-horse-battery",
+                    "accepted_privacy_notice": True,
+                },
+            )
+            assert response.status_code == 200
+            body = response.json()
+            return body["user_id"], body["access_token"]
+
+        owner_id, owner_token = register("http-owner@example.com")
+        other_id, other_token = register("http-other@example.com")
+        owner_headers = {"Authorization": f"Bearer {owner_token}"}
+        other_headers = {"Authorization": f"Bearer {other_token}"}
+
+        questions = client.get("/quiz", headers=owner_headers)
+        assert questions.status_code == 200
+        first_question = questions.json()["questions"][0]
+        submitted = client.post(
+            "/quiz/answers",
+            headers=owner_headers,
+            json={"answers": {first_question["question_id"]: first_question["options"][0]["option_id"]}},
+        )
+        assert submitted.status_code == 200
+        owner_profile = client.get("/profile", headers=owner_headers).json()
+        other_profile = client.get("/profile", headers=other_headers).json()
+        assert any(
+            trait.get("n_observations_used", trait.get("usable_count", 0))
+            for trait in owner_profile["traits"]
+        )
+        assert all(
+            trait.get("n_observations_used", trait.get("usable_count", 0)) == 0
+            for trait in other_profile["traits"]
+        )
+        assert client.get("/profile/history", headers=other_headers).json()["entries"] == []
+
+        identical_text = "'; DROP TABLE users; --"
+        owner_session = client.post(
+            "/sessions",
+            headers=owner_headers,
+            json={"context_paragraph": identical_text, "options": ["A", "B"]},
+        )
+        other_session = client.post(
+            "/sessions",
+            headers=other_headers,
+            json={"context_paragraph": identical_text, "options": ["A", "B"]},
+        )
+        assert owner_session.status_code == other_session.status_code == 200
+        owner_session_id = owner_session.json()["session_id"]
+        other_session_id = other_session.json()["session_id"]
+        assert owner_session_id != other_session_id
+        assert [
+            row["session_id"]
+            for row in client.get("/sessions", headers=owner_headers).json()["sessions"]
+        ] == [owner_session_id]
+        assert [
+            row["session_id"]
+            for row in client.get("/sessions", headers=other_headers).json()["sessions"]
+        ] == [other_session_id]
+
+        owner_path = f"/sessions/{owner_session_id}"
+        assert client.get(owner_path, headers=other_headers).status_code == 404
+        assert client.post(
+            f"{owner_path}/messages",
+            headers=other_headers,
+            json={"message": "Cross-account access attempt"},
+        ).status_code == 404
+        assert client.post(f"{owner_path}/advice", headers=other_headers).status_code == 404
+        assert client.post(
+            f"{owner_path}/approve", headers=other_headers, json={}
+        ).status_code == 404
+        assert client.post(
+            f"{owner_path}/reject", headers=other_headers, json={}
+        ).status_code == 404
+        owner_detail = client.get(owner_path, headers=owner_headers).json()
+        assert owner_detail["saved_chat"] == []
+        assert owner_detail["decision_text"] == identical_text
+        assert auth_store.connection.execute(
+            "SELECT COUNT(*) FROM users"
+        ).fetchone()[0] == 2
+
+        deleted = client.request(
+            "DELETE", "/me", headers=other_headers, json={"confirm": True}
+        )
+        assert deleted.status_code == 200
+        assert client.get("/sessions", headers=other_headers).status_code == 401
+        assert client.get(owner_path, headers=owner_headers).status_code == 200
+        assert not auth_store.user_exists(other_id)
+        assert auth_store.user_exists(owner_id)
