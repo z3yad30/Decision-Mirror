@@ -8,6 +8,7 @@ export type HistoryPeriod = components["schemas"]["HistoryResponse"]["period"];
 export type TraitId = components["schemas"]["TraitId"];
 
 const ALL_TRAITS: TraitId[] = ["T01", "T02", "T03", "T04", "T05", "T06"];
+const MIN_DATES_FOR_TREND = 3;
 
 const PERIOD_OPTIONS: Array<{ value: HistoryPeriod; label: string }> = [
   { value: "30d", label: "Monthly (30d)" },
@@ -70,7 +71,7 @@ const SYNTHETIC_PREVIEW_ENTRIES: HistoryEntry[] = [
 
 const CHART_WIDTH = 760;
 const CHART_HEIGHT = 300;
-const PADDING = { top: 20, right: 24, bottom: 44, left: 48 };
+const PADDING = { top: 20, right: 32, bottom: 44, left: 48 };
 const PLOT_WIDTH = CHART_WIDTH - PADDING.left - PADDING.right;
 const PLOT_HEIGHT = CHART_HEIGHT - PADDING.top - PADDING.bottom;
 const Y_TICKS = [0, 0.25, 0.5, 0.75, 1];
@@ -88,12 +89,19 @@ export interface TraitTimelineProps {
   entries?: HistoryEntry[];
   initialPeriod?: HistoryPeriod;
   isSynthetic?: boolean;
+  allowSyntheticPreview?: boolean;
 }
 
 function getAuthHeaders(): Record<string, string> | undefined {
   const token =
     localStorage.getItem("access_token") ?? localStorage.getItem("token");
   return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+
+function getDecisionDateKey(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  return date.toISOString().slice(0, 10);
 }
 
 function formatAxisDate(timestamp: number, period: HistoryPeriod): string {
@@ -140,6 +148,7 @@ export function TraitTimeline({
   entries: externalEntries,
   initialPeriod = "all",
   isSynthetic = false,
+  allowSyntheticPreview = Boolean(import.meta.env.DEV),
 }: TraitTimelineProps) {
   const [period, setPeriod] = useState<HistoryPeriod>(initialPeriod);
   const [fetchedEntries, setFetchedEntries] = useState<HistoryEntry[]>([]);
@@ -238,20 +247,32 @@ export function TraitTimeline({
       .sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at));
   }, [rawEntries]);
 
+  const distinctDateCount = useMemo(() => {
+    const dates = new Set(
+      validEntries.map((entry) => getDecisionDateKey(entry.observed_at)),
+    );
+    return dates.size;
+  }, [validEntries]);
+
   const presentTraits = useMemo(() => {
     const set = new Set<TraitId>(validEntries.map((entry) => entry.trait_id));
     return ALL_TRAITS.filter((traitId) => set.has(traitId));
   }, [validEntries]);
 
-  const { seriesByTrait, xTicks } = useMemo(() => {
+  const { seriesByTrait, xTicks, visibleDateCount } = useMemo(() => {
     const visibleValid = validEntries.filter(
       (entry) => visibleTraits[entry.trait_id],
+    );
+
+    const visibleDates = new Set(
+      visibleValid.map((entry) => getDecisionDateKey(entry.observed_at)),
     );
 
     if (visibleValid.length === 0) {
       return {
         seriesByTrait: {} as Partial<Record<TraitId, PlottedPoint[]>>,
         xTicks: [] as Array<{ x: number; label: string }>,
+        visibleDateCount: 0,
       };
     }
 
@@ -305,7 +326,11 @@ export function TraitTimeline({
       }
     }
 
-    return { seriesByTrait: grouped, xTicks: uniqueTicks };
+    return {
+      seriesByTrait: grouped,
+      xTicks: uniqueTicks,
+      visibleDateCount: visibleDates.size,
+    };
   }, [period, validEntries, visibleTraits]);
 
   function toggleTrait(traitId: TraitId) {
@@ -315,7 +340,7 @@ export function TraitTimeline({
   return (
     <section
       aria-label="Trait score timeline"
-      className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm"
+      className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
     >
       <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
@@ -338,7 +363,7 @@ export function TraitTimeline({
           <div
             role="group"
             aria-label="Timeline period"
-            className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+            className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5"
           >
             {PERIOD_OPTIONS.map((opt) => {
               const isSelected = period === opt.value;
@@ -362,7 +387,7 @@ export function TraitTimeline({
             })}
           </div>
 
-          {!externalEntries && (
+          {!externalEntries && allowSyntheticPreview && (
             <Button
               type="button"
               size="sm"
@@ -407,6 +432,69 @@ export function TraitTimeline({
         <div className="mt-6 rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
           No trait history recorded for this period yet.
         </div>
+      ) : distinctDateCount < MIN_DATES_FOR_TREND ? (
+        <div className="mt-6 space-y-4">
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+            <p className="text-sm font-medium text-slate-800">
+              Not enough decisions yet to draw a trend
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Record decisions on at least {MIN_DATES_FOR_TREND} different dates
+              to visualize your trait evolution ({distinctDateCount} of{" "}
+              {MIN_DATES_FOR_TREND} dates recorded).
+            </p>
+          </div>
+
+          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+            {validEntries.map((entry, idx) => (
+              <li
+                key={`${entry.trait_id}-${entry.decision_id ?? "none"}-${entry.observed_at}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-slate-600"
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                    <span
+                      className={`h-2 w-2 rounded-full ${TRAIT_STYLES[entry.trait_id].dot}`}
+                    />
+                    {entry.trait_id}
+                  </span>
+                  <span>
+                    Score:{" "}
+                    <strong className="text-slate-900">
+                      {Math.round(clampUnit(entry.score) * 100)}%
+                    </strong>{" "}
+                    ({entry.score.toFixed(2)})
+                  </span>
+                  <span>
+                    Confidence:{" "}
+                    <strong className="text-slate-900">
+                      {Math.round(clampUnit(entry.confidence) * 100)}%
+                    </strong>
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 text-slate-500">
+                  <span>{formatFullDate(entry.observed_at)}</span>
+                  {entry.decision_id && (
+                    <span className="text-slate-400">
+                      ID: {entry.decision_id}
+                    </span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs text-slate-500">
+            <span>
+              {distinctDateCount} decision{" "}
+              {distinctDateCount === 1 ? "date" : "dates"} recorded
+            </span>
+            <span>
+              {validEntries.length}{" "}
+              {validEntries.length === 1 ? "data point" : "data points"}
+            </span>
+          </div>
+        </div>
       ) : (
         <div className="mt-5 space-y-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -444,97 +532,115 @@ export function TraitTimeline({
             })}
           </div>
 
-          <div className="overflow-x-auto">
-            <svg
-              viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-              className="h-auto w-full min-w-[520px]"
-              role="img"
-              aria-label="Line chart of trait scores over decision dates"
-            >
-              {Y_TICKS.map((tick) => {
-                const y = PADDING.top + (1 - tick) * PLOT_HEIGHT;
-                return (
-                  <g key={tick}>
-                    <line
-                      x1={PADDING.left}
-                      y1={y}
-                      x2={CHART_WIDTH - PADDING.right}
-                      y2={y}
-                      stroke="#e2e8f0"
-                      strokeDasharray={tick === 0 ? undefined : "4 4"}
-                    />
-                    <text
-                      x={PADDING.left - 10}
-                      y={y + 4}
-                      textAnchor="end"
-                      className="fill-slate-400 text-[11px]"
-                    >
-                      {Math.round(tick * 100)}%
-                    </text>
-                  </g>
-                );
-              })}
-
-              {xTicks.map((tick, idx) => (
-                <text
-                  key={`${tick.label}-${idx}`}
-                  x={tick.x}
-                  y={CHART_HEIGHT - 14}
-                  textAnchor="middle"
-                  className="fill-slate-400 text-[11px]"
-                >
-                  {tick.label}
-                </text>
-              ))}
-
-              {ALL_TRAITS.map((traitId) => {
-                const points = seriesByTrait[traitId];
-                if (!points || points.length === 0) return null;
-                const stroke = TRAIT_STYLES[traitId].stroke;
-                const polylinePoints = points
-                  .map((pt) => `${pt.x},${pt.y}`)
-                  .join(" ");
-
-                return (
-                  <g key={traitId}>
-                    {points.length > 1 && (
-                      <polyline
-                        fill="none"
-                        stroke={stroke}
-                        strokeWidth={2.25}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        points={polylinePoints}
+          {visibleDateCount < MIN_DATES_FOR_TREND ? (
+            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-600">
+              Not enough decisions yet to draw a trend for the currently
+              selected traits. Enable additional traits above to view the chart.
+            </div>
+          ) : (
+            <div className="w-full">
+              <svg
+                viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+                className="h-auto w-full"
+                role="img"
+                aria-label="Line chart of trait scores over decision dates"
+              >
+                {Y_TICKS.map((tick) => {
+                  const y = PADDING.top + (1 - tick) * PLOT_HEIGHT;
+                  return (
+                    <g key={tick}>
+                      <line
+                        x1={PADDING.left}
+                        y1={y}
+                        x2={CHART_WIDTH - PADDING.right}
+                        y2={y}
+                        stroke="#e2e8f0"
+                        strokeDasharray={tick === 0 ? undefined : "4 4"}
                       />
-                    )}
-                    {points.map((pt) => {
-                      const isActive = activePoint?.key === pt.key;
-                      return (
-                        <circle
-                          key={pt.key}
-                          cx={pt.x}
-                          cy={pt.y}
-                          r={isActive ? 6 : 4.5}
-                          fill={stroke}
-                          stroke="#ffffff"
-                          strokeWidth={2}
-                          tabIndex={0}
-                          className="cursor-pointer outline-none"
-                          onMouseEnter={() => setActivePoint(pt)}
-                          onFocus={() => setActivePoint(pt)}
-                          onClick={() => setActivePoint(pt)}
-                        >
-                          <title>
-                            {`${pt.entry.trait_id}: ${Math.round(clampUnit(pt.score) * 100)}% (Confidence ${Math.round(clampUnit(pt.entry.confidence) * 100)}%) on ${formatFullDate(pt.entry.observed_at)}`}
-                          </title>
-                        </circle>
-                      );
-                    })}
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
+                      <text
+                        x={PADDING.left - 10}
+                        y={y + 4}
+                        textAnchor="end"
+                        className="fill-slate-400 text-[12px]"
+                      >
+                        {Math.round(tick * 100)}%
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {xTicks.map((tick, idx) => {
+                  const anchor =
+                    xTicks.length === 1
+                      ? "middle"
+                      : idx === 0
+                        ? "start"
+                        : idx === xTicks.length - 1
+                          ? "end"
+                          : "middle";
+
+                  return (
+                    <text
+                      key={`${tick.label}-${idx}`}
+                      x={tick.x}
+                      y={CHART_HEIGHT - 12}
+                      textAnchor={anchor}
+                      className="fill-slate-400 text-[12px]"
+                    >
+                      {tick.label}
+                    </text>
+                  );
+                })}
+
+                {ALL_TRAITS.map((traitId) => {
+                  const points = seriesByTrait[traitId];
+                  if (!points || points.length === 0) return null;
+                  const stroke = TRAIT_STYLES[traitId].stroke;
+                  const polylinePoints = points
+                    .map((pt) => `${pt.x},${pt.y}`)
+                    .join(" ");
+
+                  return (
+                    <g key={traitId}>
+                      {points.length > 1 && (
+                        <polyline
+                          fill="none"
+                          stroke={stroke}
+                          strokeWidth={2.25}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={polylinePoints}
+                        />
+                      )}
+                      {points.map((pt) => {
+                        const isActive = activePoint?.key === pt.key;
+                        return (
+                          <circle
+                            key={pt.key}
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={isActive ? 6 : 4.5}
+                            fill={stroke}
+                            stroke="#ffffff"
+                            strokeWidth={2}
+                            tabIndex={0}
+                            className="cursor-pointer outline-none"
+                            onMouseEnter={() => setActivePoint(pt)}
+                            onFocus={() => setActivePoint(pt)}
+                            onClick={() => setActivePoint(pt)}
+                          >
+                            <title>
+                              {`${pt.entry.trait_id}: ${Math.round(clampUnit(pt.score) * 100)}% (Confidence ${Math.round(clampUnit(pt.entry.confidence) * 100)}%) on ${formatFullDate(pt.entry.observed_at)}`}
+                            </title>
+                          </circle>
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
             {activePoint ? (
