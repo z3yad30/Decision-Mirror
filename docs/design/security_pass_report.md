@@ -15,8 +15,8 @@
 
 ## Verification
 
-- D4-focused suite: **25 passed** (including the API handler ownership/deletion checks).
-- Full suite: **586 passed, 2 skipped**.
+- D4-focused suite: **30 passed** (including cross-owner checks for every session-specific handler).
+- Full suite: **591 passed, 2 skipped**.
 - `scripts/check_secrets.py`: passed; `scripts/export_openapi.py --check`: passed.
 - Static SQL-construction test: passed as part of the focused suite.
 - No live model/API call is made by these security tests.
@@ -24,6 +24,6 @@
 
 ## Limits
 
-- HTTP-level tests could not be run in this Windows environment: creating the asyncio event loop blocks inside the OS `socketpair` setup before the app is called. The route handler tests exercise the actual FastAPI handler functions and auth dependency directly instead.
+- An HTTP-level request through FastAPI `TestClient` could not reach the application in this Windows environment: AnyIO's portal blocks while creating the Proactor event loop's `socketpair`. The tests therefore exercise the route handlers and auth dependency directly, and separately verify that every non-auth route declares the shared dependency. Run the HTTP-level suite in CI or a supported runtime before merge.
 - The advisor prompt is still marked as a placeholder and remains owned by its assigned role; it was not altered as part of D4.
 - The D4 branch is pushed and the changes are submitted for review; they have not been merged.

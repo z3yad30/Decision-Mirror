@@ -86,7 +86,7 @@ def test_identical_decision_text_remains_scoped_to_authenticated_user(auth_store
     assert [row.decision_id for row in store.list_sessions(scoped_b)] == ["D-B"]
 
 
-def test_session_routes_enforce_owner_scope_over_http(auth_store):
+def test_session_handlers_enforce_owner_scope(auth_store):
     first = register_user("http-a@example.com", "password-for-user-a", True)
     second = register_user("http-b@example.com", "password-for-user-b", True)
     created = api.open_session(
@@ -104,6 +104,43 @@ def test_session_routes_enforce_owner_scope_over_http(auth_store):
     assert own.decision_text == "I compared the same decision options."
     assert cross_user.value.status_code == 404
     assert listed.sessions == []
+
+
+@pytest.mark.parametrize(
+    ("handler", "arguments"),
+    [
+        (api.get_session, ()),
+        (
+            api.send_message,
+            (schemas.SendMessageRequest(message="Cross-user message"),),
+        ),
+        (api.get_advice, ()),
+        (api.approve, (schemas.ApproveRequest(),)),
+        (api.reject, (schemas.RejectRequest(),)),
+    ],
+    ids=["read-session", "send-message", "get-advice", "approve", "reject"],
+)
+def test_session_resource_handlers_reject_other_users(
+    auth_store, handler, arguments
+):
+    owner = register_user("owner@example.com", "password-for-owner", True)
+    other = register_user("other@example.com", "password-for-other", True)
+    created = api.open_session(
+        schemas.OpenSessionRequest(
+            context_paragraph="Private decision text",
+            options=["Option A", "Option B"],
+        ),
+        user_id=owner.user_id,
+    )
+
+    with pytest.raises(HTTPException) as cross_user:
+        handler(created.session_id, *arguments, user_id=other.user_id)
+
+    assert cross_user.value.status_code == 404
+    assert [row.session_id for row in auth_store.list_sessions(owner.user_id)] == [
+        created.session_id
+    ]
+    assert auth_store.list_chat_messages(owner.user_id, created.session_id) == []
 
 
 def test_delete_account_route_revokes_token_and_removes_user(auth_store):
