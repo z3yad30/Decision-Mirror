@@ -1,22 +1,38 @@
 """Role interfaces used by the services layer (D1).
 
-The real Elicitation, Advisor and Describer roles and the C3 ``find_relevant``
-retrieval are built elsewhere. The services depend only on the small interfaces
-below, so the real implementations plug in later through
-``services.configure_services`` without touching the services themselves.
+Elicitation (C4, Habiba) is real: ``ChatElicitation`` adapts
+``advisory.elicitation.next_turn`` and ``consolidate`` to the interface below.
 
-The default implementations are deterministic development stubs. They make no
-model call and say so in their output.
+Retrieval (C3, Mohamed Ali) is real: ``RetrievalFinder`` binds
+``retrieval.find_relevant`` to a store and an embedder, and its
+``RelevantDecision`` type is used as is.
+
+The Advisor (C5) is not merged yet. Its interface follows the build plan: it
+takes the trait scores with confidences, the retrieved decisions, the context
+and the options, and returns the pattern, the tension and a ranking of every
+option. The default is a deterministic development stub that makes no model
+call and says so in its output. The real code plugs in through
+``services.configure_services``.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
+from decision_mirror.advisory import elicitation as chat_elicitation
 from decision_mirror.app.schemas import AdviceResponse, RankedOption
+from decision_mirror.common.llm import ChatClient
 from decision_mirror.common.models import DecisionRecord, TraitId
 from decision_mirror.profiling.aggregation import TraitState
+from decision_mirror.retrieval.embedder import Embedder
+from decision_mirror.retrieval.retrieval import (
+    RelevantDecision,
+    RetrievalStore,
+    find_relevant,
+)
+
+READY_MESSAGE = "Thank you. I have what I need. You can now review and approve."
 
 
 @dataclass(frozen=True)
@@ -27,11 +43,13 @@ class ElicitationTurn:
 
 class Elicitation(Protocol):
     def next_turn(
-        self,
-        session: DecisionRecord,
-        messages: list[dict],
+        self, session: DecisionRecord, messages: list[dict]
     ) -> ElicitationTurn:
         """Return the next question; ``messages`` ends with the user's message."""
+        ...
+
+    def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:
+        """Return one decision text built from the person's own words."""
         ...
 
 
@@ -40,19 +58,85 @@ class Advisor(Protocol):
         self,
         session: DecisionRecord,
         profile: dict[TraitId, TraitState],
-        relevant: list[DecisionRecord],
+        relevant: list[RelevantDecision],
     ) -> AdviceResponse: ...
 
 
 class FindRelevant(Protocol):
     def __call__(
-        self,
-        user_id: str,
-        query_text: str,
-        k: int,
-    ) -> list[DecisionRecord]:
-        """Return up to ``k`` of this user's own past decisions."""
+        self, user_id: str, context: str, k: int
+    ) -> list[RelevantDecision]:
+        """Return up to ``k`` of this user's own approved past decisions."""
         ...
+
+
+class RetrievalFinder:
+    """Real C3 ``find_relevant`` bound to a store and an embedder."""
+
+    def __init__(
+        self,
+        store: RetrievalStore,
+        embedder: Embedder,
+        *,
+        min_similarity: float | None = None,
+    ) -> None:
+        self._store = store
+        self._embedder = embedder
+        self._min_similarity = min_similarity
+
+    def __call__(
+        self, user_id: str, context: str, k: int
+    ) -> list[RelevantDecision]:
+        return find_relevant(
+            user_id,
+            context,
+            k,
+            store=self._store,
+            embedder=self._embedder,
+            min_similarity=self._min_similarity,
+        )
+
+
+class ChatElicitation:
+    """Real Elicitation role (C4) behind the services interface."""
+
+    def __init__(
+        self,
+        client: ChatClient,
+        *,
+        retries: int | None = None,
+        prompt: Any = None,
+    ) -> None:
+        self._client = client
+        self._extra: dict[str, Any] = {}
+        if retries is not None:
+            self._extra["retries"] = retries
+        if prompt is not None:
+            self._extra["prompt"] = prompt
+
+    def next_turn(
+        self, session: DecisionRecord, messages: list[dict]
+    ) -> ElicitationTurn:
+        turn = chat_elicitation.next_turn(
+            self._client,
+            context_paragraph=session.context_paragraph or "",
+            options=session.options or [],
+            chat=messages,
+            **self._extra,
+        )
+        if turn.ready:
+            return ElicitationTurn(READY_MESSAGE, True)
+        return ElicitationTurn(turn.question or "", False)
+
+    def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:
+        result = chat_elicitation.consolidate(
+            self._client,
+            context_paragraph=session.context_paragraph or "",
+            options=session.options or [],
+            chat=messages,
+            **self._extra,
+        )
+        return result.decision_text
 
 
 _STUB_QUESTIONS = (
@@ -60,24 +144,23 @@ _STUB_QUESTIONS = (
     "What worries you most about each option?",
     "How would you feel a year from now about each choice?",
 )
-_STUB_MESSAGES_BEFORE_READY = len(_STUB_QUESTIONS)
 
 
 class StubElicitation:
     """Asks fixed questions and is ready after three user messages."""
 
     def next_turn(
-        self,
-        session: DecisionRecord,
-        messages: list[dict],
+        self, session: DecisionRecord, messages: list[dict]
     ) -> ElicitationTurn:
         answered = sum(1 for message in messages if message["role"] == "user")
-        ready = answered >= _STUB_MESSAGES_BEFORE_READY
-        index = min(answered, len(_STUB_QUESTIONS)) - 1
-        text = _STUB_QUESTIONS[max(index, 0)]
-        if ready:
-            text = "Thanks. I have enough to summarise this decision."
-        return ElicitationTurn(text=text, ready_to_consolidate=ready)
+        if answered >= len(_STUB_QUESTIONS):
+            return ElicitationTurn(READY_MESSAGE, True)
+        return ElicitationTurn(_STUB_QUESTIONS[max(answered, 1) - 1], False)
+
+    def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:
+        own_words = [session.context_paragraph or ""]
+        own_words += [m["text"] for m in messages if m["role"] == "user"]
+        return " ".join(text.strip() for text in own_words if text.strip())
 
 
 class StubAdvisor:
@@ -87,7 +170,7 @@ class StubAdvisor:
         self,
         session: DecisionRecord,
         profile: dict[TraitId, TraitState],
-        relevant: list[DecisionRecord],
+        relevant: list[RelevantDecision],
     ) -> AdviceResponse:
         options = list(session.options or [])
         return AdviceResponse(

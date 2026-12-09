@@ -49,6 +49,7 @@ from decision_mirror.app.roles import (
     StubElicitation,
 )
 from decision_mirror.quiz.content import load_quiz
+from decision_mirror.retrieval.retrieval import RelevantDecision, RetrievedTrait
 from decision_mirror.quiz.scoring import score_answers
 from decision_mirror.sessions.approval import ApprovalPipeline
 from decision_mirror.sessions.state import apply_event, is_reminder_due
@@ -102,15 +103,32 @@ _find_relevant: FindRelevant | None = None
 
 
 def _default_find_relevant(
-    user_id: str, query_text: str, k: int
-) -> list[DecisionRecord]:
+    user_id: str, context: str, k: int
+) -> list[RelevantDecision]:
     """Stub until C3's find_relevant lands: the user's latest approved decisions."""
     approved = [
         session
         for session in _service_store().list_sessions(user_id)
         if session.status == SessionStatus.APPROVED
     ]
-    return approved[-k:]
+    return [
+        RelevantDecision(
+            decision_id=session.decision_id,
+            date=session.decision_date,
+            text=session.decision_text,
+            traits=tuple(
+                RetrievedTrait(
+                    trait_id=observation.trait_id.value,
+                    score=observation.score,
+                    confidence=observation.confidence,
+                )
+                for observation in session.observations
+                if observation.score is not None
+            ),
+            similarity=0.0,
+        )
+        for session in approved[-k:]
+    ]
 
 
 def configure_services(
@@ -186,6 +204,27 @@ def _detail(session: DecisionRecord, now: datetime) -> SessionDetailResponse:
     )
 
 
+def _consolidate_decision_text(session: DecisionRecord) -> None:
+    """Replace the decision text with the person's own consolidated words.
+
+    Nothing changes if there is no chat yet or the role fails; the caller can
+    retry approval.
+    """
+    store = _service_store()
+    messages = store.list_chat_messages(session.user_id, session.session_id)
+    if not any(message["role"] == "user" for message in messages):
+        return
+    try:
+        decision_text = _elicitation.consolidate(session, messages)
+    except Exception as error:
+        raise RoleUnavailableError(
+            "The assistant could not prepare the decision; retry"
+        ) from error
+    store.update_session_decision_text(
+        session.user_id, session.decision_id, decision_text
+    )
+
+
 def _action_response(user_id: str, session_id: str) -> SessionActionResponse:
     session = _find_session(user_id, session_id)
     return SessionActionResponse(
@@ -223,14 +262,15 @@ def submit_quiz(
     observations = score_answers(request.answers)  # validates before saving
     submission_id = f"quiz-{uuid4().hex}"
     created_at = _clock().isoformat()
-    for (question_id, option_id), observation in zip(
-        request.answers.items(), observations
-    ):
-        response_id = f"{submission_id}-{question_id}"
-        store.save_quiz_response(user_id, response_id, question_id, option_id)
-        store.append_observation(
-            user_id, None, response_id, observation, created_at
-        )
+    with store.transaction():  # all answers and observations, or none
+        for (question_id, option_id), observation in zip(
+            request.answers.items(), observations
+        ):
+            response_id = f"{submission_id}-{question_id}"
+            store.save_quiz_response(user_id, response_id, question_id, option_id)
+            store.append_observation(
+                user_id, None, response_id, observation, created_at
+            )
     return QuizSubmissionResponse(
         quiz_response_id=submission_id,
         observations=observations,
@@ -308,14 +348,15 @@ def send_message(
         raise RoleUnavailableError("The assistant is unavailable; retry") from error
 
     assistant_at = user_at
-    store.append_chat_message(
-        user_id, session_id, f"msg-{sequence:06d}-{uuid4().hex[:12]}", "user", text,
-        user_at.isoformat(),
-    )
-    store.append_chat_message(
-        user_id, session_id, f"msg-{sequence + 1:06d}-{uuid4().hex[:12]}", "system", turn.text,
-        assistant_at.isoformat(),
-    )
+    with store.transaction():  # both messages, or neither
+        store.append_chat_message(
+            user_id, session_id, f"msg-{sequence:06d}-{uuid4().hex[:12]}",
+            "user", text, user_at.isoformat(),
+        )
+        store.append_chat_message(
+            user_id, session_id, f"msg-{sequence + 1:06d}-{uuid4().hex[:12]}",
+            "system", turn.text, assistant_at.isoformat(),
+        )
     return ChatResponse(
         user_message=ChatMessage(role="user", text=text, created_at=user_at),
         assistant_message=ChatMessage(
@@ -334,9 +375,14 @@ def get_advice(user_id: str, session_id: str) -> AdviceResponse:
     profile = _compute_profile(store.list_user_observations(user_id), _settings)
     finder = _find_relevant or _default_find_relevant
     try:
-        relevant = finder(user_id, session.decision_text, _RELEVANT_DECISIONS)
-        # Never let a retrieval result cross to another user.
-        relevant = [item for item in relevant if item.user_id == user_id]
+        found = finder(user_id, session.context_paragraph or "", _RELEVANT_DECISIONS)
+        # Approved decisions of this user only, whatever the finder returns.
+        owned = {
+            item.decision_id
+            for item in store.list_sessions(user_id)
+            if item.status == SessionStatus.APPROVED
+        }
+        relevant = [item for item in found if item.decision_id in owned]
         return _advisor.advise(session, profile, relevant)
     except Exception as error:
         raise RoleUnavailableError("The advisor is unavailable; retry") from error
@@ -352,6 +398,8 @@ def approve(
             "Approval pipeline is not configured; "
             "call configure_services(approval_pipeline=...) first"
         )
+    if session.status == SessionStatus.PENDING:
+        _consolidate_decision_text(session)
     _approval_pipeline.approve(user_id, session.decision_id)
     return _action_response(user_id, session_id)
 
@@ -432,15 +480,14 @@ def get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse:
     entries = [
         HistoryEntry(
             decision_id=session.decision_id,
-            observed_at=session.approval_date,
+            observed_at=session.decision_date,
             trait_id=observation.trait_id,
             score=observation.score,
             confidence=observation.confidence,
         )
         for session in _service_store().list_sessions(user_id)
         if session.status == SessionStatus.APPROVED
-        and session.approval_date is not None
-        and (cutoff is None or session.approval_date >= cutoff)
+        and (cutoff is None or session.decision_date >= cutoff)
         for observation in session.observations
     ]
     entries.sort(key=lambda entry: entry.observed_at)

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from decision_mirror.app import auth, services
-from decision_mirror.app.roles import ElicitationTurn
+from decision_mirror.app.roles import (
+    READY_MESSAGE,
+    ChatElicitation,
+    ElicitationTurn,
+    RetrievalFinder,
+)
 from decision_mirror.app.schemas import (
     ApproveRequest,
     DeleteAccountRequest,
@@ -17,10 +23,12 @@ from decision_mirror.app.schemas import (
     SendMessageRequest,
 )
 from decision_mirror.common.config import Settings
+from decision_mirror.common.llm import FakeChatClient
 from decision_mirror.common.models import SessionStatus
 from decision_mirror.extraction.llm_client import MockClient
 from decision_mirror.quiz.content import load_quiz
 from decision_mirror.retrieval.embedder import FakeEmbedder
+from decision_mirror.retrieval.retrieval import RelevantDecision
 from decision_mirror.sessions.approval import ApprovalPipeline
 from decision_mirror.sessions.state import InvalidTransition
 
@@ -279,14 +287,21 @@ def test_get_advice_only_passes_the_users_own_decisions_to_the_advisor(env):
             seen["profile"] = profile
             return services.StubAdvisor().advise(session, profile, relevant)
 
-    def leaky_find_relevant(user_id, query_text, k):
-        # Returns another user's decision; the service must drop it.
-        return env.store.list_sessions(other)
+    def leaky_find_relevant(user_id, context, k):
+        # Returns another user's decision and a pending one; both must be dropped.
+        leaked = env.store.list_sessions(other)[0]
+        return [
+            RelevantDecision(
+                leaked.decision_id, NOW, leaked.decision_text, (), 0.9
+            ),
+            RelevantDecision(pending.decision_id, NOW, "pending", (), 0.8),
+        ]
 
     owner, other = make_user(), make_user("b@example.com")
     other_session = make_session(other)
     services.approve(other, other_session.session_id, ApproveRequest())
-    session = make_session(owner)
+    pending = make_session(owner)
+    session = pending
     services.configure_services(
         approval_pipeline=services._approval_pipeline,
         advisor=Spy(),
@@ -309,7 +324,10 @@ def test_default_find_relevant_stub_is_user_scoped(env):
 
     found = services._default_find_relevant(owner, "anything", 5)
 
-    assert [item.session_id for item in found] == [mine.session_id]
+    assert [item.decision_id for item in found] == [mine.decision_id]
+    assert found[0].text == mine.decision_text
+    assert found[0].date == mine.decision_date
+    assert all(trait.trait_id.startswith("T0") for trait in found[0].traits)
 
 
 def test_approve_runs_pipeline_and_sets_approval_date(env):
@@ -444,6 +462,25 @@ def test_get_history_returns_own_approved_observations_in_period(env):
     )
 
 
+def test_history_uses_decision_date_not_approval_date(env):
+    user_id = make_user()
+    session = make_session(user_id)  # decided on day 0
+    env.clock.now = NOW + timedelta(days=40)  # approved on day 40
+    services.approve(user_id, session.session_id, ApproveRequest())
+
+    stored = env.store.get_session(user_id, session.decision_id)
+    assert stored.approval_date == NOW + timedelta(days=40)
+
+    everything = services.get_history(user_id, "all")
+    assert len(everything.entries) == 6
+    assert {e.observed_at for e in everything.entries} == {stored.decision_date}
+    assert stored.decision_date == NOW
+
+    # Day 0 is 40 days old, so it is outside 30d even though it was approved today.
+    assert services.get_history(user_id, "30d").entries == []
+    assert len(services.get_history(user_id, "90d").entries) == 6
+
+
 # --------------------------------------------------------------- profile
 
 
@@ -515,3 +552,229 @@ def test_every_service_rejects_an_unknown_user(env):
     for call in calls:
         with pytest.raises(services.NotFoundError):
             call()
+
+
+# ----------------------------------------- real Elicitation (C4) adapter
+
+
+def configure_chat(env, replies):
+    client = FakeChatClient(replies)
+    services.configure_services(
+        approval_pipeline=services._approval_pipeline,
+        elicitation=ChatElicitation(client),
+        clock=env.clock,
+    )
+    return client
+
+
+def reply(**data):
+    return json.dumps(data)
+
+
+def test_send_message_uses_the_real_elicitation_role(env):
+    user_id = make_user()
+    session = make_session(user_id)
+    client = configure_chat(
+        env,
+        [
+            reply(action="ask", question="What is making this hard right now?"),
+            reply(action="ready"),
+        ],
+    )
+    request = SendMessageRequest(message="I want more time with my family.")
+
+    first = services.send_message(user_id, session.session_id, request)
+    second = services.send_message(user_id, session.session_id, request)
+
+    assert first.assistant_message.text == "What is making this hard right now?"
+    assert first.ready_to_consolidate is False
+    assert second.assistant_message.text == READY_MESSAGE
+    assert second.ready_to_consolidate is True
+    sent = json.loads(client.calls[1]["messages"][1]["content"])
+    assert [turn["role"] for turn in sent["chat"]] == ["user", "assistant", "user"]
+    assert sent["context_paragraph"] == OPEN.context_paragraph
+
+
+def test_invalid_model_reply_is_a_retryable_error_and_saves_nothing(env):
+    user_id = make_user()
+    session = make_session(user_id)
+    configure_chat(env, ["not json", "still not json"])
+    with pytest.raises(services.RoleUnavailableError):
+        services.send_message(
+            user_id, session.session_id, SendMessageRequest(message="Hello")
+        )
+    assert services.get_session(user_id, session.session_id).saved_chat == []
+
+
+def test_approve_consolidates_the_chat_into_the_decision_text(env):
+    user_id = make_user()
+    session = make_session(user_id)
+    answer = "I want more time with my family."
+    configure_chat(
+        env,
+        [
+            reply(action="ask", question="What is making this hard right now?"),
+            reply(quotes=[OPEN.context_paragraph, answer], options=["Accept"]),
+        ],
+    )
+    services.send_message(user_id, session.session_id, SendMessageRequest(message=answer))
+
+    services.approve(user_id, session.session_id, ApproveRequest())
+
+    stored = env.store.get_session(user_id, session.decision_id)
+    assert stored.decision_text == f"{OPEN.context_paragraph} {answer}"
+    assert stored.status == SessionStatus.APPROVED
+    assert answer in json.dumps(env.client.captured_requests[0])
+
+
+def test_approve_without_chat_keeps_the_context_as_decision_text(env):
+    user_id = make_user()
+    session = make_session(user_id)
+    client = configure_chat(env, ["unused"])
+    services.approve(user_id, session.session_id, ApproveRequest())
+    assert client.call_count == 0
+    stored = env.store.get_session(user_id, session.decision_id)
+    assert stored.decision_text == OPEN.context_paragraph
+
+
+def test_approve_consolidation_failure_is_retryable_and_changes_nothing(env):
+    user_id = make_user()
+    session = make_session(user_id)
+    answer = "I want more time with my family."
+    configure_chat(
+        env,
+        [
+            reply(action="ask", question="What is making this hard right now?"),
+            reply(quotes=["words the person never wrote"], options=["Accept"]),
+            reply(quotes=["words the person never wrote"], options=["Accept"]),
+            reply(quotes=[answer], options=["Accept"]),
+        ],
+    )
+    services.send_message(user_id, session.session_id, SendMessageRequest(message=answer))
+
+    with pytest.raises(services.RoleUnavailableError):
+        services.approve(user_id, session.session_id, ApproveRequest())
+
+    stored = env.store.get_session(user_id, session.decision_id)
+    assert stored.status == SessionStatus.PENDING
+    assert stored.decision_text == OPEN.context_paragraph
+    assert env.client.captured_requests == []
+
+    services.approve(user_id, session.session_id, ApproveRequest())  # retry works
+    assert env.store.get_session(user_id, session.decision_id).decision_text == answer
+
+
+# ------------------------------------------------------ atomic writes
+
+
+def test_submit_quiz_is_all_or_nothing(env, monkeypatch):
+    user_id = make_user()
+    questions = load_quiz()[:3]
+    answers = {q["question_id"]: q["options"][0]["option_id"] for q in questions}
+    real = env.store.append_observation
+    calls = {"n": 0}
+
+    def flaky(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("disk error")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(env.store, "append_observation", flaky)
+    with pytest.raises(RuntimeError):
+        services.submit_quiz(user_id, QuizSubmissionRequest(answers=answers))
+
+    assert env.store.list_quiz_responses(user_id) == []
+    assert env.store.list_user_observations(user_id) == []
+    monkeypatch.setattr(env.store, "append_observation", real)
+    assert len(
+        services.submit_quiz(user_id, QuizSubmissionRequest(answers=answers)).observations
+    ) == 3
+
+
+def test_send_message_is_all_or_nothing(env, monkeypatch):
+    user_id = make_user()
+    session = make_session(user_id)
+    real = env.store.append_chat_message
+    calls = {"n": 0}
+
+    def flaky(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("disk error")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(env.store, "append_chat_message", flaky)
+    with pytest.raises(RuntimeError):
+        services.send_message(
+            user_id, session.session_id, SendMessageRequest(message="Hello")
+        )
+    assert services.get_session(user_id, session.session_id).saved_chat == []
+
+
+def test_store_transaction_rolls_back_and_nests(env):
+    user_id = make_user()
+    session = make_session(user_id)
+    with pytest.raises(RuntimeError):
+        with env.store.transaction():
+            env.store.update_session_decision_text(
+                user_id, session.decision_id, "first"
+            )
+            with env.store.transaction():
+                env.store.update_session_decision_text(
+                    user_id, session.decision_id, "second"
+                )
+            raise RuntimeError("abort")
+    assert (
+        env.store.get_session(user_id, session.decision_id).decision_text
+        == OPEN.context_paragraph
+    )
+    with env.store.transaction():
+        env.store.update_session_decision_text(user_id, session.decision_id, "kept")
+    assert env.store.get_session(user_id, session.decision_id).decision_text == "kept"
+
+
+def test_update_session_decision_text_is_scoped_and_pending_only(env):
+    owner, other = make_user(), make_user("b@example.com")
+    session = make_session(owner)
+    with pytest.raises(ValueError):
+        env.store.update_session_decision_text(other, session.decision_id, "x")
+    with pytest.raises(ValueError):
+        env.store.update_session_decision_text(owner, session.decision_id, "  ")
+    services.approve(owner, session.session_id, ApproveRequest())
+    with pytest.raises(ValueError):
+        env.store.update_session_decision_text(owner, session.decision_id, "late")
+
+
+# ---------------------------------------------- real retrieval (C3) adapter
+
+
+def test_get_advice_uses_the_real_find_relevant_for_this_user_only(env):
+    seen = {}
+
+    class Spy:
+        def advise(self, session, profile, relevant):
+            seen["relevant"] = relevant
+            return services.StubAdvisor().advise(session, profile, relevant)
+
+    owner, other = make_user(), make_user("b@example.com")
+    mine = make_session(owner)
+    services.approve(owner, mine.session_id, ApproveRequest())
+    theirs = make_session(other)
+    services.approve(other, theirs.session_id, ApproveRequest())
+    pending = make_session(owner)
+    services.configure_services(
+        approval_pipeline=services._approval_pipeline,
+        advisor=Spy(),
+        find_relevant=RetrievalFinder(
+            env.store, FakeEmbedder(dim=8), min_similarity=-1.0
+        ),
+        clock=env.clock,
+    )
+
+    services.get_advice(owner, pending.session_id)
+
+    found = {item.decision_id for item in seen["relevant"]}
+    assert found == {mine.decision_id}
+    assert theirs.decision_id not in found
+    assert seen["relevant"][0].similarity <= 1.0
