@@ -26,4 +26,4 @@
 
 - HTTP-level tests could not be run in this Windows environment: creating the asyncio event loop blocks inside the OS `socketpair` setup before the app is called. The route handler tests exercise the actual FastAPI handler functions and auth dependency directly instead.
 - The advisor prompt is still marked as a placeholder and remains owned by its assigned role; it was not altered as part of D4.
-- Changes are local on the D4 branch only; nothing has been pushed or opened on GitHub.
+- The D4 branch is pushed and the changes are submitted for review; they have not been merged.
