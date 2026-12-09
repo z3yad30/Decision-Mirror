@@ -41,6 +41,31 @@
     "scripts/evaluate_supplementary.py": "6fb38c689201c8222875d639ba0dab3e2df903fc26a38c50b87042f242015ee2",
     "scripts/build_task4_report.py": "407c80762f88fa46a13f94b6536ce802afb125bf7827f9d8d358d81a25e47347",
     "docs/tasks/task-4-llm-extraction/human_review/README.md": "5f5100c53aceaa3861e1c9a3c92ea386d78a796e60eaed637cba437cfd4e0bbf",
-    "docs/tasks/task-4-llm-extraction/human_review/cross_review.csv": "dc489d5f6ef9b97e5bc24e8720ca6128771a5f7e5773db47009feb21ded61248"
+    "docs/tasks/task-4-llm-extraction/human_review/cross_review.csv": "dc489d5f6ef9b97e5bc24e8720ca6128771a5f7e5773db47009feb21ded61248",
+    "docs/tasks/task-4-llm-extraction/06_evaluation_report.md": "e4ecf52a9b0d0081e3f675e5d20f5a4f097395b8ca28572ddb27f7d98ccfddad",
+    "docs/tasks/task-4-llm-extraction/human_review/wp5_review_mohamed_ali_completed.csv": "0dbca01dfe66fc25636385fa937a799f25fc865b861373d7014adf3d707f66fd",
+    "docs/tasks/task-4-llm-extraction/human_review/shams_review_completed.csv": "967d415c2ad375776c9fdc1aeef2a76049e3d48fc659a5a5b66038bde16c8378"
+  },
+  "human_review_evidence": {
+    "note": "Added post-freeze by the team lead on 2026-12-09 so the manifest matches the review as it actually stands. cross_review.csv is the frozen review pack: every row is PENDING and no row carries a reviewer decision or comment. It is not a record of completed review. The completed reviews are the two reviewer files listed below, and 06_evaluation_report.md records the readiness decision and approval line.",
+    "frozen_pack": "docs/tasks/task-4-llm-extraction/human_review/cross_review.csv",
+    "frozen_pack_review_status": "PENDING",
+    "frozen_pack_rows": 20,
+    "frozen_pack_decided_rows": 0,
+    "completed_reviews": [
+      {
+        "path": "docs/tasks/task-4-llm-extraction/human_review/wp5_review_mohamed_ali_completed.csv",
+        "reviewer": "Mohamed Ali Alaily",
+        "rows": 20
+      },
+      {
+        "path": "docs/tasks/task-4-llm-extraction/human_review/shams_review_completed.csv",
+        "reviewer": "Shams",
+        "rows": 20
+      }
+    ],
+    "review_summary": "docs/tasks/task-5-profile-engine/notes/wp5_human_review_summary.md",
+    "evaluation_report": "docs/tasks/task-4-llm-extraction/06_evaluation_report.md",
+    "evaluation_report_records_approval_date": "2026-12-04"
   }
 }
