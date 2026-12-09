@@ -1,6 +1,7 @@
 import json
 import hashlib
 import sqlite3
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 
 import numpy
@@ -42,6 +43,7 @@ class SQLiteStore(
 ):
     def __init__(self, database: str = ":memory:") -> None:
         self.connection = sqlite3.connect(database)
+        self._transaction_depth = 0
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
         self._create_schema()
@@ -55,12 +57,12 @@ class SQLiteStore(
             self.connection.execute(
                 "ALTER TABLE users ADD COLUMN password_hash TEXT"
             )
-            self.connection.commit()
+            self._commit()
         user_columns = {column["name"] for column in self.connection.execute("PRAGMA table_info(users)").fetchall()}
         if "email" not in user_columns:
             self.connection.execute("ALTER TABLE users ADD COLUMN email TEXT")
         self.connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email COLLATE NOCASE) WHERE email IS NOT NULL")
-        self.connection.commit()
+        self._commit()
 
     def _migrate_schema(self) -> None:
         session_columns = {
@@ -93,7 +95,7 @@ class SQLiteStore(
                 "retry_flag INTEGER NOT NULL DEFAULT 0"
             )
 
-        self.connection.commit()
+        self._commit()
 
     @staticmethod
     def _iso_utc(value: str | date | datetime) -> str:
@@ -332,7 +334,7 @@ class SQLiteStore(
             """
         )
 
-        self.connection.commit()
+        self._commit()
 
     def _require_user(self, user_id: str) -> None:
         if not self.user_exists(user_id):
@@ -372,7 +374,7 @@ class SQLiteStore(
             """,
             (user_id, self._iso_utc(created_at)),
         )
-        self.connection.commit()
+        self._commit()
 
     def user_exists(self, user_id: str) -> bool:
         return self.connection.execute(
@@ -395,6 +397,50 @@ class SQLiteStore(
         ).fetchone()
 
         return dict(row) if row else None
+
+    def _commit(self) -> None:
+        """Commit now, unless an enclosing transaction() will commit later."""
+        if self._transaction_depth == 0:
+            self.connection.commit()
+
+    @contextmanager
+    def transaction(self):
+        """Make several writes atomic: all are saved together or none are.
+
+        Nested use joins the outer transaction. Any exception rolls back
+        every write made inside the block and is re-raised.
+        """
+        self._transaction_depth += 1
+        try:
+            yield self
+        except BaseException:
+            self._transaction_depth -= 1
+            if self._transaction_depth == 0:
+                self.connection.rollback()
+            raise
+        else:
+            self._transaction_depth -= 1
+            if self._transaction_depth == 0:
+                self.connection.commit()
+
+    def update_session_decision_text(
+        self,
+        user_id: str,
+        decision_id: str,
+        decision_text: str,
+    ) -> None:
+        """Replace the decision text of this user's pending session."""
+        session = self._require_session(user_id, decision_id)
+        if session["status"] != "pending":
+            raise ValueError("Only pending sessions can change their decision text")
+        if not decision_text.strip():
+            raise ValueError("decision_text must not be blank")
+        self.connection.execute(
+            "UPDATE sessions SET decision_text = ? "
+            "WHERE user_id = ? AND decision_id = ?",
+            (decision_text, user_id, decision_id),
+        )
+        self._commit()
 
     def delete_user(self, user_id: str) -> None:
         self._require_user(user_id)
@@ -453,7 +499,7 @@ class SQLiteStore(
                 (user_id,),
             )
 
-            self.connection.commit()
+            self._commit()
 
         except Exception:
             self.connection.rollback()
@@ -484,7 +530,7 @@ class SQLiteStore(
             (password_hash, user_id),
         )
 
-        self.connection.commit()
+        self._commit()
 
     def get_password_hash(
         self,
@@ -511,7 +557,7 @@ class SQLiteStore(
                 "INSERT INTO users(user_id, created_at, email, password_hash) VALUES (?, ?, ?, ?)",
                 (user_id, self._iso_utc(created_at), email.strip().casefold(), password_hash),
             )
-            self.connection.commit()
+            self._commit()
         except sqlite3.IntegrityError as error:
             self.connection.rollback()
             raise ValueError("Account could not be created") from error
@@ -523,7 +569,7 @@ class SQLiteStore(
     def save_auth_session(self, token: str, user_id: str, expires_at: str) -> None:
         self._require_user(user_id)
         self.connection.execute("INSERT INTO auth_sessions(token_hash, user_id, expires_at) VALUES (?, ?, ?)", (self._auth_token_hash(token), user_id, self._iso_utc(expires_at)))
-        self.connection.commit()
+        self._commit()
 
     def get_auth_session_user(self, token: str, now: str) -> str | None:
         row = self.connection.execute("SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?", (self._auth_token_hash(token), self._iso_utc(now))).fetchone()
@@ -623,7 +669,7 @@ class SQLiteStore(
             ),
         )
 
-        self.connection.commit()
+        self._commit()
 
     def _session_to_model(
         self,
@@ -775,7 +821,7 @@ class SQLiteStore(
             ),
         )
 
-        self.connection.commit()
+        self._commit()
 
     def update_session_flags(
         self,
@@ -837,7 +883,7 @@ class SQLiteStore(
         else:
             return
 
-        self.connection.commit()
+        self._commit()
 
     def save_embedding(
         self,
@@ -877,7 +923,7 @@ class SQLiteStore(
             ),
         )
 
-        self.connection.commit()
+        self._commit()
 
     def get_embeddings(
         self,
@@ -1019,7 +1065,7 @@ class SQLiteStore(
             ),
         )
 
-        self.connection.commit()
+        self._commit()
 
     def append_message(
         self,
@@ -1128,7 +1174,7 @@ class SQLiteStore(
             ),
         )
 
-        self.connection.commit()
+        self._commit()
 
     def list_quiz_responses(
         self,
@@ -1265,7 +1311,7 @@ class SQLiteStore(
             ),
         )
 
-        self.connection.commit()
+        self._commit()
 
     def _observation_row(
         self,
@@ -1468,7 +1514,7 @@ class SQLiteStore(
                     ),
                 )
 
-        self.connection.commit()
+        self._commit()
 
     def get_extraction_result(
         self,

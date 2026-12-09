@@ -1,16 +1,25 @@
 from __future__ import annotations
 
-from typing import Protocol
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Protocol
+from uuid import uuid4
 
 from decision_mirror.common.config import Settings
-from decision_mirror.common.models import TraitId, TraitObservation
+from decision_mirror.common.models import (
+    DecisionRecord,
+    SessionStatus,
+    TraitId,
+    TraitObservation,
+)
 from decision_mirror.app.schemas import (
     AdviceResponse,
     ApproveRequest,
     AuthResponse,
+    ChatMessage,
     ChatResponse,
     DeleteAccountRequest,
     DeleteAccountResponse,
+    HistoryEntry,
     HistoryPeriod,
     HistoryResponse,
     LoginRequest,
@@ -24,13 +33,26 @@ from decision_mirror.app.schemas import (
     SessionActionResponse,
     SessionDetailResponse,
     SessionListResponse,
+    SessionSummary,
     T06Profile,
     TraitProfile,
 )
 from decision_mirror.profiling.aggregation import (
     compute_profile as _compute_profile,
 )
-from decision_mirror.app.auth import authenticate
+from decision_mirror.app.auth import authenticate, register_user
+from decision_mirror.app.roles import (
+    Advisor,
+    Elicitation,
+    FindRelevant,
+    StubAdvisor,
+    StubElicitation,
+)
+from decision_mirror.quiz.content import load_quiz
+from decision_mirror.retrieval.retrieval import RelevantDecision, RetrievedTrait
+from decision_mirror.quiz.scoring import score_answers
+from decision_mirror.sessions.approval import ApprovalPipeline
+from decision_mirror.sessions.state import apply_event, is_reminder_due
 
 
 class _ProfileStore(Protocol):
@@ -57,13 +79,168 @@ def _configured_store() -> _ProfileStore:
     return _profile_store
 
 
+class NotFoundError(LookupError):
+    """The user, session or resource does not exist for this user."""
+
+
+class ConflictError(Exception):
+    """The request conflicts with the current state (for example, a repeat)."""
+
+
+class RoleUnavailableError(RuntimeError):
+    """A model-backed role failed; the caller may retry the same request."""
+
+
+_RELEVANT_DECISIONS = 3
+_HISTORY_DAYS = {"30d": 30, "90d": 90, "1y": 365}
+
+_approval_pipeline: ApprovalPipeline | None = None
+_elicitation: Elicitation = StubElicitation()
+_advisor: Advisor = StubAdvisor()
+_clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+_settings: Settings = Settings()
+_find_relevant: FindRelevant | None = None
+
+
+def _default_find_relevant(
+    user_id: str, context: str, k: int
+) -> list[RelevantDecision]:
+    """Stub until C3's find_relevant lands: the user's latest approved decisions."""
+    approved = [
+        session
+        for session in _service_store().list_sessions(user_id)
+        if session.status == SessionStatus.APPROVED
+    ]
+    return [
+        RelevantDecision(
+            decision_id=session.decision_id,
+            date=session.decision_date,
+            text=session.decision_text,
+            traits=tuple(
+                RetrievedTrait(
+                    trait_id=observation.trait_id.value,
+                    score=observation.score,
+                    confidence=observation.confidence,
+                )
+                for observation in session.observations
+                if observation.score is not None
+            ),
+            similarity=0.0,
+        )
+        for session in approved[-k:]
+    ]
+
+
+def configure_services(
+    *,
+    approval_pipeline: ApprovalPipeline | None = None,
+    elicitation: Elicitation | None = None,
+    advisor: Advisor | None = None,
+    find_relevant: FindRelevant | None = None,
+    clock: Callable[[], datetime] | None = None,
+    settings: Settings | None = None,
+) -> None:
+    """Wire the collaborators the services need; omitted ones reset to defaults.
+
+    Call ``configure_store`` as well. ``approval_pipeline`` must be built on the
+    same store. The real roles and C3 ``find_relevant`` plug in here.
+    """
+    global _approval_pipeline, _elicitation, _advisor, _find_relevant
+    global _clock, _settings
+    _approval_pipeline = approval_pipeline
+    _elicitation = elicitation or StubElicitation()
+    _advisor = advisor or StubAdvisor()
+    _find_relevant = find_relevant
+    _clock = clock or (lambda: datetime.now(timezone.utc))
+    _settings = settings or Settings()
+
+
+def _service_store() -> Any:
+    return _configured_store()
+
+
+def _require_user(user_id: str) -> None:
+    if not _service_store().user_exists(user_id):
+        raise NotFoundError("User not found")
+
+
+def _find_session(user_id: str, session_id: str) -> DecisionRecord:
+    _require_user(user_id)
+    for session in _service_store().list_sessions(user_id):
+        if session.session_id == session_id:
+            return session
+    raise NotFoundError("Session not found")
+
+
+def _summary_fields(session: DecisionRecord, now: datetime) -> dict[str, Any]:
+    return {
+        "session_id": session.session_id,
+        "decision_id": session.decision_id,
+        "name": session.name,
+        "context_paragraph": session.context_paragraph,
+        "decision_text": session.decision_text,
+        "options": session.options,
+        "decision_date": session.decision_date,
+        "status": session.status,
+        "reminder_due": is_reminder_due(session, now, _settings),
+    }
+
+
+def _chat_messages(user_id: str, session_id: str) -> list[ChatMessage]:
+    return [
+        ChatMessage(
+            role=row["role"],
+            text=row["text"],
+            created_at=row["created_at"],
+        )
+        for row in _service_store().list_chat_messages(user_id, session_id)
+    ]
+
+
+def _detail(session: DecisionRecord, now: datetime) -> SessionDetailResponse:
+    return SessionDetailResponse(
+        **_summary_fields(session, now),
+        saved_chat=_chat_messages(session.user_id, session.session_id),
+    )
+
+
+def _consolidate_decision_text(session: DecisionRecord) -> None:
+    """Replace the decision text with the person's own consolidated words.
+
+    Nothing changes if there is no chat yet or the role fails; the caller can
+    retry approval.
+    """
+    store = _service_store()
+    messages = store.list_chat_messages(session.user_id, session.session_id)
+    if not any(message["role"] == "user" for message in messages):
+        return
+    try:
+        decision_text = _elicitation.consolidate(session, messages)
+    except Exception as error:
+        raise RoleUnavailableError(
+            "The assistant could not prepare the decision; retry"
+        ) from error
+    store.update_session_decision_text(
+        session.user_id, session.decision_id, decision_text
+    )
+
+
+def _action_response(user_id: str, session_id: str) -> SessionActionResponse:
+    session = _find_session(user_id, session_id)
+    return SessionActionResponse(
+        session_id=session.session_id,
+        status=session.status,
+        approval_date=session.approval_date,
+    )
+
+
 def register(
     email: str,
     password: str,
     accepted_privacy_notice: bool,
 ) -> AuthResponse:
     """Create an account; its user identifier is generated during registration."""
-    raise NotImplementedError
+    return register_user(email, password, accepted_privacy_notice)
 
 
 def login(email: str, password: str) -> AuthResponse:
@@ -75,55 +252,186 @@ def submit_quiz(
     user_id: str, request: QuizSubmissionRequest
 ) -> QuizSubmissionResponse:
     """Save a user's quiz answers and return their initial observations."""
-    raise NotImplementedError
+    _require_user(user_id)
+    if not request.answers:
+        raise ValueError("At least one quiz answer is required")
+    store = _service_store()
+    if store.list_quiz_responses(user_id):
+        raise ConflictError("The quiz has already been submitted")
+
+    observations = score_answers(request.answers)  # validates before saving
+    submission_id = f"quiz-{uuid4().hex}"
+    created_at = _clock().isoformat()
+    with store.transaction():  # all answers and observations, or none
+        for (question_id, option_id), observation in zip(
+            request.answers.items(), observations
+        ):
+            response_id = f"{submission_id}-{question_id}"
+            store.save_quiz_response(user_id, response_id, question_id, option_id)
+            store.append_observation(
+                user_id, None, response_id, observation, created_at
+            )
+    return QuizSubmissionResponse(
+        quiz_response_id=submission_id,
+        observations=observations,
+    )
 
 
 def get_quiz(user_id: str) -> QuizResponse:
     """Return the safe quiz questions for the specified user."""
-    raise NotImplementedError
+    _require_user(user_id)
+    return QuizResponse.model_validate({"questions": load_quiz()})
 
 
 def open_session(
     user_id: str, request: OpenSessionRequest
 ) -> SessionDetailResponse:
     """Open a pending decision session for the specified user."""
-    raise NotImplementedError
+    _require_user(user_id)
+    context = request.context_paragraph.strip()
+    if not context:
+        raise ValueError("context_paragraph is required")
+    options = [option.strip() for option in request.options]
+    if not options or any(not option for option in options):
+        raise ValueError("options must be a non-empty list of non-blank text")
+    if len(set(options)) != len(options):
+        raise ValueError("options must be unique")
+
+    now = _clock()
+    session_id = f"ses-{uuid4().hex}"
+    decision_id = f"dec-{uuid4().hex}"
+    _service_store().create_session(
+        user_id=user_id,
+        decision_id=decision_id,
+        session_id=session_id,
+        decision_text=context,
+        decision_date=now.isoformat(),
+        approval_date=None,
+        status="pending",
+        advisor_top_choice=None,
+        retry_flag=False,
+        synthetic=False,
+        name=request.name,
+        context_paragraph=context,
+        options=options,
+    )
+    return _detail(_find_session(user_id, session_id), now)
 
 
 def send_message(
     user_id: str, session_id: str, request: SendMessageRequest
 ) -> ChatResponse:
     """Append a user message and return the updated session conversation."""
-    raise NotImplementedError
+    session = _find_session(user_id, session_id)
+    if session.status != SessionStatus.PENDING:
+        raise ConflictError("Only pending sessions accept messages")
+    text = request.message.strip()
+    if not text:
+        raise ValueError("message must not be blank")
+
+    store = _service_store()
+    history = store.list_chat_messages(user_id, session_id)
+    # Whole-second timestamps sort correctly as stored text; the sequence in
+    # each message id keeps order within one second.
+    user_at = _clock().replace(microsecond=0)
+    if history:
+        user_at = max(user_at, datetime.fromisoformat(
+                history[-1]["created_at"].replace("Z", "+00:00")
+            ))
+    sequence = len(history)
+    history.append(
+        {"role": "user", "text": text, "created_at": user_at.isoformat()}
+    )
+    try:
+        turn = _elicitation.next_turn(session, history)
+    except Exception as error:
+        raise RoleUnavailableError("The assistant is unavailable; retry") from error
+
+    assistant_at = user_at
+    with store.transaction():  # both messages, or neither
+        store.append_chat_message(
+            user_id, session_id, f"msg-{sequence:06d}-{uuid4().hex[:12]}",
+            "user", text, user_at.isoformat(),
+        )
+        store.append_chat_message(
+            user_id, session_id, f"msg-{sequence + 1:06d}-{uuid4().hex[:12]}",
+            "system", turn.text, assistant_at.isoformat(),
+        )
+    return ChatResponse(
+        user_message=ChatMessage(role="user", text=text, created_at=user_at),
+        assistant_message=ChatMessage(
+            role="system", text=turn.text, created_at=assistant_at
+        ),
+        ready_to_consolidate=turn.ready_to_consolidate,
+    )
 
 
 def get_advice(user_id: str, session_id: str) -> AdviceResponse:
     """Return the pattern, tension, and ranked options for a user's session."""
-    raise NotImplementedError
+    session = _find_session(user_id, session_id)
+    if not session.options:
+        raise ValueError("The session has no options to advise on")
+    store = _service_store()
+    profile = _compute_profile(store.list_user_observations(user_id), _settings)
+    finder = _find_relevant or _default_find_relevant
+    try:
+        found = finder(user_id, session.context_paragraph or "", _RELEVANT_DECISIONS)
+        # Approved decisions of this user only, whatever the finder returns.
+        owned = {
+            item.decision_id
+            for item in store.list_sessions(user_id)
+            if item.status == SessionStatus.APPROVED
+        }
+        relevant = [item for item in found if item.decision_id in owned]
+        return _advisor.advise(session, profile, relevant)
+    except Exception as error:
+        raise RoleUnavailableError("The advisor is unavailable; retry") from error
 
 
 def approve(
     user_id: str, session_id: str, request: ApproveRequest
 ) -> SessionActionResponse:
     """Approve a pending session belonging to the specified user."""
-    raise NotImplementedError
+    session = _find_session(user_id, session_id)
+    if _approval_pipeline is None:
+        raise RuntimeError(
+            "Approval pipeline is not configured; "
+            "call configure_services(approval_pipeline=...) first"
+        )
+    if session.status == SessionStatus.PENDING:
+        _consolidate_decision_text(session)
+    _approval_pipeline.approve(user_id, session.decision_id)
+    return _action_response(user_id, session_id)
 
 
 def reject(
     user_id: str, session_id: str, request: RejectRequest
 ) -> SessionActionResponse:
     """Reject a pending session belonging to the specified user."""
-    raise NotImplementedError
+    session = _find_session(user_id, session_id)
+    rejected = apply_event(session, "reject", _clock())
+    _service_store().update_session_status(
+        user_id, session.decision_id, rejected.status.value, None
+    )
+    return _action_response(user_id, session_id)
 
 
 def list_sessions(user_id: str) -> SessionListResponse:
     """List sessions belonging to the specified user."""
-    raise NotImplementedError
+    _require_user(user_id)
+    now = _clock()
+    sessions = _service_store().list_sessions(user_id)
+    return SessionListResponse(
+        sessions=[
+            SessionSummary(**_summary_fields(session, now))
+            for session in reversed(sessions)
+        ]
+    )
 
 
 def get_session(user_id: str, session_id: str) -> SessionDetailResponse:
     """Return one session and its saved chat for the specified user."""
-    raise NotImplementedError
+    return _detail(_find_session(user_id, session_id), _clock())
 
 
 def get_profile(user_id: str) -> ProfileResponse:
@@ -165,11 +473,33 @@ def get_profile(user_id: str) -> ProfileResponse:
 
 def get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse:
     """Return the specified user's trait history for a selected period."""
-    raise NotImplementedError
+    _require_user(user_id)
+    cutoff = None
+    if period in _HISTORY_DAYS:
+        cutoff = _clock() - timedelta(days=_HISTORY_DAYS[period])
+    entries = [
+        HistoryEntry(
+            decision_id=session.decision_id,
+            observed_at=session.decision_date,
+            trait_id=observation.trait_id,
+            score=observation.score,
+            confidence=observation.confidence,
+        )
+        for session in _service_store().list_sessions(user_id)
+        if session.status == SessionStatus.APPROVED
+        and (cutoff is None or session.decision_date >= cutoff)
+        for observation in session.observations
+    ]
+    entries.sort(key=lambda entry: entry.observed_at)
+    return HistoryResponse(period=period, entries=entries)
 
 
 def delete_account(
     user_id: str, request: DeleteAccountRequest
 ) -> DeleteAccountResponse:
     """Delete the specified user's account and associated data."""
-    raise NotImplementedError
+    _require_user(user_id)
+    if not request.confirm:
+        raise ValueError("Account deletion must be confirmed")
+    _service_store().delete_user(user_id)
+    return DeleteAccountResponse(deleted=True)

@@ -1,0 +1,188 @@
+"""Role interfaces used by the services layer (D1).
+
+Elicitation (C4, Habiba) is real: ``ChatElicitation`` adapts
+``advisory.elicitation.next_turn`` and ``consolidate`` to the interface below.
+
+Retrieval (C3, Mohamed Ali) is real: ``RetrievalFinder`` binds
+``retrieval.find_relevant`` to a store and an embedder, and its
+``RelevantDecision`` type is used as is.
+
+The Advisor (C5) is not merged yet. Its interface follows the build plan: it
+takes the trait scores with confidences, the retrieved decisions, the context
+and the options, and returns the pattern, the tension and a ranking of every
+option. The default is a deterministic development stub that makes no model
+call and says so in its output. The real code plugs in through
+``services.configure_services``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from decision_mirror.advisory import elicitation as chat_elicitation
+from decision_mirror.app.schemas import AdviceResponse, RankedOption
+from decision_mirror.common.llm import ChatClient
+from decision_mirror.common.models import DecisionRecord, TraitId
+from decision_mirror.profiling.aggregation import TraitState
+from decision_mirror.retrieval.embedder import Embedder
+from decision_mirror.retrieval.retrieval import (
+    RelevantDecision,
+    RetrievalStore,
+    find_relevant,
+)
+
+READY_MESSAGE = "Thank you. I have what I need. You can now review and approve."
+
+
+@dataclass(frozen=True)
+class ElicitationTurn:
+    text: str
+    ready_to_consolidate: bool
+
+
+class Elicitation(Protocol):
+    def next_turn(
+        self, session: DecisionRecord, messages: list[dict]
+    ) -> ElicitationTurn:
+        """Return the next question; ``messages`` ends with the user's message."""
+        ...
+
+    def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:
+        """Return one decision text built from the person's own words."""
+        ...
+
+
+class Advisor(Protocol):
+    def advise(
+        self,
+        session: DecisionRecord,
+        profile: dict[TraitId, TraitState],
+        relevant: list[RelevantDecision],
+    ) -> AdviceResponse: ...
+
+
+class FindRelevant(Protocol):
+    def __call__(
+        self, user_id: str, context: str, k: int
+    ) -> list[RelevantDecision]:
+        """Return up to ``k`` of this user's own approved past decisions."""
+        ...
+
+
+class RetrievalFinder:
+    """Real C3 ``find_relevant`` bound to a store and an embedder."""
+
+    def __init__(
+        self,
+        store: RetrievalStore,
+        embedder: Embedder,
+        *,
+        min_similarity: float | None = None,
+    ) -> None:
+        self._store = store
+        self._embedder = embedder
+        self._min_similarity = min_similarity
+
+    def __call__(
+        self, user_id: str, context: str, k: int
+    ) -> list[RelevantDecision]:
+        return find_relevant(
+            user_id,
+            context,
+            k,
+            store=self._store,
+            embedder=self._embedder,
+            min_similarity=self._min_similarity,
+        )
+
+
+class ChatElicitation:
+    """Real Elicitation role (C4) behind the services interface."""
+
+    def __init__(
+        self,
+        client: ChatClient,
+        *,
+        retries: int | None = None,
+        prompt: Any = None,
+    ) -> None:
+        self._client = client
+        self._extra: dict[str, Any] = {}
+        if retries is not None:
+            self._extra["retries"] = retries
+        if prompt is not None:
+            self._extra["prompt"] = prompt
+
+    def next_turn(
+        self, session: DecisionRecord, messages: list[dict]
+    ) -> ElicitationTurn:
+        turn = chat_elicitation.next_turn(
+            self._client,
+            context_paragraph=session.context_paragraph or "",
+            options=session.options or [],
+            chat=messages,
+            **self._extra,
+        )
+        if turn.ready:
+            return ElicitationTurn(READY_MESSAGE, True)
+        return ElicitationTurn(turn.question or "", False)
+
+    def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:
+        result = chat_elicitation.consolidate(
+            self._client,
+            context_paragraph=session.context_paragraph or "",
+            options=session.options or [],
+            chat=messages,
+            **self._extra,
+        )
+        return result.decision_text
+
+
+_STUB_QUESTIONS = (
+    "What matters most to you in this decision?",
+    "What worries you most about each option?",
+    "How would you feel a year from now about each choice?",
+)
+
+
+class StubElicitation:
+    """Asks fixed questions and is ready after three user messages."""
+
+    def next_turn(
+        self, session: DecisionRecord, messages: list[dict]
+    ) -> ElicitationTurn:
+        answered = sum(1 for message in messages if message["role"] == "user")
+        if answered >= len(_STUB_QUESTIONS):
+            return ElicitationTurn(READY_MESSAGE, True)
+        return ElicitationTurn(_STUB_QUESTIONS[max(answered, 1) - 1], False)
+
+    def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:
+        own_words = [session.context_paragraph or ""]
+        own_words += [m["text"] for m in messages if m["role"] == "user"]
+        return " ".join(text.strip() for text in own_words if text.strip())
+
+
+class StubAdvisor:
+    """Ranks the options in the order given, with placeholder wording."""
+
+    def advise(
+        self,
+        session: DecisionRecord,
+        profile: dict[TraitId, TraitState],
+        relevant: list[RelevantDecision],
+    ) -> AdviceResponse:
+        options = list(session.options or [])
+        return AdviceResponse(
+            pattern="Placeholder advice (stub advisor, no model call).",
+            tension="Placeholder tension (stub advisor, no model call).",
+            options=options,
+            ranked_options=[
+                RankedOption(
+                    option=option,
+                    rank=position,
+                    justification="Placeholder ranking (stub advisor).",
+                )
+                for position, option in enumerate(options, start=1)
+            ],
+        )

@@ -33,35 +33,41 @@ def test_service_signatures_are_user_scoped_except_documented_registration():
             assert parameters == ["email", "password"]
         elif name == "configure_store":
             assert parameters == ["store"]
+        elif name == "configure_services":
+            assert parameters == [
+                "approval_pipeline",
+                "elicitation",
+                "advisor",
+                "find_relevant",
+                "clock",
+                "settings",
+            ]
         else:
             assert parameters[0] == "user_id", (name, parameters)
 
 
-def test_unimplemented_services_remain_contract_only_and_login_is_wired():
+def test_every_service_is_implemented_and_login_stays_wired_to_auth():
     module = ast.parse(SERVICES.read_text(encoding="utf-8"))
-    functions = [
-        node
+    functions = {
+        node.name: node
         for node in module.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        and not node.name.startswith("_")
-        and node.name not in {"configure_store", "get_profile"}
-    ]
-    assert functions
-    for function in functions:
-        if function.name == "login":
-            body = function.body[1:] if ast.get_docstring(function) else function.body
-            assert len(body) == 1
-            assert isinstance(body[0], ast.Return)
-            assert isinstance(body[0].value, ast.Call)
-            assert isinstance(body[0].value.func, ast.Name)
-            assert body[0].value.func.id == "authenticate"
-            continue
-        body = function.body[1:] if ast.get_docstring(function) else function.body
-        assert len(body) == 1, function.name
-        statement = body[0]
-        assert isinstance(statement, ast.Raise), function.name
-        assert isinstance(statement.exc, ast.Name), function.name
-        assert statement.exc.id == "NotImplementedError", function.name
+        if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")
+    }
+    expected = {
+        "register", "login", "get_quiz", "submit_quiz", "open_session",
+        "get_session", "send_message", "get_advice", "approve", "reject",
+        "list_sessions", "get_history", "delete_account", "get_profile",
+        "configure_store", "configure_services",
+    }
+    assert set(functions) == expected
+    for function in functions.values():
+        for node in ast.walk(function):
+            if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Name):
+                assert node.exc.id != "NotImplementedError", function.name
+    login = functions["login"]
+    body = login.body[1:] if ast.get_docstring(login) else login.body
+    assert len(body) == 1 and isinstance(body[0], ast.Return)
+    assert body[0].value.func.id == "authenticate"
 
 
 def test_every_request_model_forbids_extra_fields():
