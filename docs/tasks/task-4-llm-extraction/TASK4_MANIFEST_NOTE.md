@@ -37,3 +37,32 @@ is modified.
 `TASK4_MANIFEST.json` was corrected to `dc489d5f...` so the manifest matches the
 bytes in the repository after Git's CRLF normalisation; `cross_review.csv`
 itself was not modified.
+
+## F2 close-out, Dec 9 2026: completed review files and the report
+
+`TASK4_MANIFEST.json` listed the review pack but not the record of the review.
+Three artifacts were added to `artifacts` with their SHA-256 values, and a
+`human_review_evidence` block now describes the review state:
+
+- `docs/tasks/task-4-llm-extraction/06_evaluation_report.md` (records the
+  readiness decision and the approval line dated 2026-12-04)
+- `docs/tasks/task-4-llm-extraction/human_review/wp5_review_mohamed_ali_completed.csv`
+  (20 rows)
+- `docs/tasks/task-4-llm-extraction/human_review/shams_review_completed.csv`
+  (20 rows)
+
+`human_review/cross_review.csv` keeps its Dec 7 corrected hash and stays in
+`artifacts`, and the new block states what it is: the frozen pack, 20 rows, all
+`PENDING`, no `reviewer_decision` and no `reviewer_comments`. Nothing in the
+manifest presents it as the completed review, and no result is restated from
+the reviewer files; the counts live in
+`docs/tasks/task-5-profile-engine/notes/wp5_human_review_summary.md`.
+
+> [!WARNING]
+> `TASK4_MANIFEST.json` is written by `scripts/build_task4_report.py`
+> (`create_manifest`), which builds `artifacts` from its own fixed path list.
+> Re-running the builder drops these three entries and the
+> `human_review_evidence` block, the same way it restores the blank approval
+> line in the report. If the report is regenerated, re-apply this section.
+> `scripts/build_task4_report.py` itself was not modified; its hash in the
+> manifest still matches.
