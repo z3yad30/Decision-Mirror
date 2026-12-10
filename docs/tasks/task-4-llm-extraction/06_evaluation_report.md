@@ -135,7 +135,7 @@ Dev ambiguous item IDs: ORG05, ORG10, ORG15, ORG18. Held-out ambiguous item IDs:
 
 ## 7. Pre-registered criteria
 
-The thresholds remain proposed and pending team-lead approval, as stated in the evaluation method. Criterion observations and pass/fail statuses below are read from the two final v2.0 `metrics.json` files; `not_applicable` is not counted as a pass.
+The thresholds were approved by the team lead on 2026-12-09. Criterion observations and pass/fail statuses below are read from the two final v2.0 `metrics.json` files; `not_applicable` is not counted as a pass.
 
 | Criterion | Threshold | Dev | Held-out | Dev result | Held-out result |
 |---|---:|---:|---:|---|---|
@@ -450,9 +450,9 @@ The main observed failure patterns are score compression toward interior bands, 
 
 **Decision: Ready with conditions** for a limited, guarded downstream profile-aggregation pilot—not for unsupervised or high-impact use.
 
-All applicable pre-registered numeric criteria pass on the final v2.0 dev and held-out runs. This is a positive engineering readiness signal, not validation. Conditions are: (1) team-lead approval of the proposed thresholds and this report; (2) human cross-review of evidence support before trusting aggregated profiles; (3) do not treat confidence as calibrated probability; (4) keep T06 null until longitudinal history is supplied under a later contract; and (5) preserve the situational-factor down-weighting and known-failure safeguards in the handoff. Organic held-out and edge-case evidence is too small to support an unconditional readiness claim.
+All applicable pre-registered numeric criteria pass on the final v2.0 dev and held-out runs. This is a positive engineering readiness signal, not validation. Conditions are: (1) human cross-review of evidence support before trusting aggregated profiles; (2) do not treat confidence as calibrated probability; (3) keep T06 null until longitudinal history is supplied under a later contract; and (4) preserve the situational-factor down-weighting and known-failure safeguards in the handoff. Organic held-out and edge-case evidence is too small to support an unconditional readiness claim.
 
-**Approval:** Zeyad Refaey, team lead (approval delegated to the coding agent at the lead's instruction on 2026-12-04)  **Date:** 2026-12-04
+**Approval:** Zeyad Refaey, team lead  **Date:** 2026-12-09
 
 ## 12. Reproduction steps
 

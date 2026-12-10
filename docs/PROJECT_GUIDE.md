@@ -482,7 +482,7 @@ All detailed values and item-level quote status differences are in the
 
 ### The 13 proposed readiness criteria
 
-They remain proposed readiness criteria; approval for the report is recorded by Zeyad Refaey on 2026-12-04. A missing denominator is `not_applicable`, not a pass.
+They remain proposed readiness criteria; approval for the report is recorded by Zeyad Refaey on 2026-12-09. A missing denominator is `not_applicable`, not a pass.
 
 | Criterion | Threshold |
 |---|---:|
@@ -665,7 +665,7 @@ artifacts without changing the manifest or Task 4 source bytes.
 
 ## 15. Open items and limitations
 
-- Team-lead approval is recorded in the Task 4 report: Zeyad Refaey on 2026-12-04.
+- Team-lead approval is recorded in the Task 4 report: Zeyad Refaey on 2026-12-09.
 - Completed by two reviewers (Mohamed Ali, Shams) on 20 items, 90% agreement (18/20). The frozen `cross_review.csv` stays `PENDING` and untouched; the human verdicts and independence limits are in [`wp5_human_review_summary.md`](./tasks/task-5-profile-engine/notes/wp5_human_review_summary.md).
 - Quiz confidence gold has a documented 0.70/0.90 source inconsistency; organic gold is only 20 records; edge checks are self-authored; and the held-out organic split is only six records.
 - `docs/tasks/task-4-llm-extraction/07_handoff_to_profile_aggregation.md` expects downstream aggregation to keep T01–T05 evidence distinct from context, treat confidence as relative evidence weight only after defining policy, down-weight contextual observations via a documented policy, and leave T06 null until a future history-capable contract.
