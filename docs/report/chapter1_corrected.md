@@ -1,7 +1,7 @@
 # Decision Mirror: Chapter 1 Analysis (Corrected draft 2)
 
 **Date:** 10 Dec 2026 · **Owner of this revision:** Abdelhakam (F5) · **Base:** `Decision Mirror Chapter 1 Analysis (Draft)`, 18 Nov 2026
-**Status:** DRAFT for team-lead review. Every number marked *measured* comes from the Task 4 evaluation report (`docs/tasks/task-4-llm-extraction/06_evaluation_report.md`). Every other value is still proposed.
+**Status:** DRAFT for team-lead review. Every number marked *measured* comes from the Task 4 evaluation report (`docs/tasks/task-4-llm-extraction/06_evaluation_report.md`, version on `main` after F2 closed on 9 Dec 2026, in which the team lead approved the thresholds and signed the approval line on 2026-12-09). Every other value is still proposed.
 
 > **What changed from draft 1:** the model is `openai/gpt-oss-120b` on Groq (not 20b); the extraction contract v1.0 and prompt v2.0 are frozen; Task 4 objectives now carry measured values with sample sizes and 95% intervals; FR-03, FR-19 and the language assumption were corrected to match the code; FR-25 (privacy notice at sign-up) was added; the risk list was rewritten. See Appendix A for the full change list.
 
@@ -17,7 +17,7 @@ The central technical risk was whether an LLM can extract trait scores reliably 
 
 ## 1.2 Measurable objectives
 
-Six objectives cover Phase 1. O1 to O4 are the Task 4 readiness criteria. Their thresholds are still described in the evaluation report as *proposed*; the approval line in that report was filled on 2026-12-04 by delegation to the coding agent at the team lead's instruction. The report should say so plainly and the team lead should confirm the thresholds himself.
+Six objectives cover Phase 1. O1 to O4 are the Task 4 readiness criteria. Their thresholds were approved by the team lead on 2026-12-09, as recorded in §7 and the approval line of the Task 4 evaluation report. The approval covers the thresholds and the readiness decision "Ready with conditions"; it does not turn the results into validation.
 
 | ID | Objective | Measure | Target | Measured (dev, n) | Measured (held-out, n) | Status |
 |---|---|---|---|---|---|---|
@@ -151,18 +151,17 @@ Targets marked proposed are confirmed by measurement only where the table says s
 | Quiz gold has uniform confidence 0.70 and template evidence | Confidence cannot be validated on the quiz set | Judge evidence by grounding; do not claim calibrated confidence |
 | Ontology inconsistency on T06 (computed, yet annotated on single narratives) | Ambiguous gold | T06 stays computed; those annotations are excluded |
 | Single model on a single provider (Groq, gpt-oss-120b) | Results may not transfer; provider outage or rate limit stops the app | State as limitation; model kept behind the client interface; free-tier limits constrained evaluation runs |
-| **Weak human review of Task 4 evidence (new)** | The 20-item cross-review is cited as 90% agreement, but one reviewer's file equals the AI-suggested verdict on 20/20 rows and the other reviewer was not blind | Report states both limits. Do not cite "90% agreement" without them. A properly blind re-review is the fix, if time allows |
+| **Limited independence of the Task 4 human evidence review (new)** | Two reviewers checked 20 flagged items and agreed on 18 (90.0%). As documented in `wp5_human_review_summary.md`, one reviewer's decisions equal the AI-suggested decision on 20 of 20 rows, and the other reviewer completed the review after inspecting existing review files, so it was not blind. The summary concludes the 90.0% cannot be treated as independent inter-rater reliability | Cite the 90.0% only together with these limits. A blind re-review would remove the limit, if time allows |
 | **Arabic input accepted but unvalidated (new)** | A user writing Arabic gets untested extraction and advice with no warning | Show an English-only notice in the UI, or block non-English input. Decision for the team lead |
 | **Privacy disclosures (new)** | The notice says the team and reviewers can read data, and names Groq; the D4 review found an earlier draft's "visible only to you" claim conflicted with this | Resolve before any real participant uses the system (F4) |
 | **Default model mismatch (new)** | `scripts/run_extraction.py` falls back to `openai/gpt-oss-20b` when `GROQ_MODEL` is unset, but all evaluated results are for `gpt-oss-120b` | Set the model explicitly when re-running; ask the file owner to align the default |
 
 **Open decisions for the team lead**
 
-Closed since draft 1 (from the Phase 1 Finalize plan): frontend is React; SQLite only; retrieval by embeddings in SQLite; quiz graded by lookup; Elicitation sees the profile, and the team returns to chat-only only if the F3 review of questions fails; failed extraction leaves the decision approved and flagged.
+Closed since draft 1: the Task 4 thresholds and report were approved by the team lead on 2026-12-09 (F2). Also closed (from the Phase 1 Finalize plan): frontend is React; SQLite only; retrieval by embeddings in SQLite; quiz graded by lookup; Elicitation sees the profile, and the team returns to chat-only only if the F3 review of questions fails; failed extraction leaves the decision approved and flagged.
 
 Still open:
 
-- Approve the Task 4 thresholds in O1–O4 personally (the current approval line is a delegation).
 - Decide how O2a should be stated given the cluster intervals.
 - Decide how much weight approved Advisor suggestions carry (currently none).
 - Confirm English-only for Phase 1 and decide what the UI does with non-English input.
@@ -177,7 +176,7 @@ Still open:
 |---|---|---|
 | Header | Model is `openai/gpt-oss-120b`; contracts v1.0 and prompt v2.0 frozen | `06_evaluation_report.md` §3 |
 | 1.1 | Task 4 result stated as measured and narrow | §6, §10 of the report |
-| 1.2 | Added measured values, n, 95% intervals, cluster-bootstrap caveat, normalizer caveat | §6, §7, post-freeze addendum |
+| 1.2 | Added measured values, n, 95% intervals, cluster-bootstrap caveat, normalizer caveat; approval statement aligned to the report on `main` (approved 2026-12-09) | §6, §7, §11, post-freeze addendum |
 | 1.4 | Corrected administrator access statement; rewrote language assumption | `privacy_notice_draft.md`; `retrieval_model_choice.md` |
 | 1.5 | FR-03, FR-19 changed; FR-11, FR-17, FR-20, FR-21, FR-22 clarified; FR-25 added | `aggregation_policy.md`, `config.py`, `tests/test_auth.py` |
 | 1.6 | Added verification status per NFR; NFR-03 and NFR-08 flagged | section 3.10 |

@@ -3,7 +3,7 @@
 **Date:** 10 Dec 2026 · **Owner of this revision:** Abdelhakam (F5) · **Base:** `Decision Mirror Chapter 3 Architecture and Design (Draft)`, 19 Nov 2026
 **Status:** DRAFT for team-lead review. Design facts below were checked against `main` of `z3yad30/Decision-Mirror` on 10 Dec 2026. Items marked **[pending]** are designed but were not on `main` on that date. No latency figure is given because none has been measured.
 
-> **What changed from draft 1:** the technology stack is now what was built (SQLite, embeddings in SQLite, local embedding model, `gpt-oss-120b`, React decided, no Docker); the API surface lists the 14 real routes; the data design has 9 tables; Task 4 contracts are frozen; the evaluation plan carries real retrieval and Task 4 evidence. Section 3.10 lists every deviation from draft 1 with its reason.
+> **What changed from draft 1:** the technology stack is now what was built (SQLite, embeddings in SQLite, local embedding model, `gpt-oss-120b`, React decided, no Docker); the API surface lists the 14 real routes, marked [pending] until D3 is merged; the data design has 9 tables; Task 4 contracts are frozen; the evaluation plan carries real retrieval and Task 4 evidence. Section 3.10 lists every deviation from draft 1 with its reason.
 
 ---
 
@@ -93,7 +93,9 @@ Each module exposes one function behind a documented input and output. The Extra
 | Describer | Trait scores and confidences only | Short description; validator rejects any number or trait not supplied, judgment words and long text, and forces low-confidence traits to be described as tentative | **[pending]** |
 | Quiz | The user's answers | Initial observations with `source = quiz`, confidence 0.30 | Implemented |
 
-**API surface (as built; 14 routes in `app/api.py`, contract in `docs/design/openapi.json`).** Every route except register and login requires a bearer token and is scoped to that user by one shared dependency.
+**API surface [pending] (14 routes in `app/api.py`, contract in `docs/design/openapi.json`).** Every route except register and login requires a bearer token and is scoped to that user by one shared dependency.
+
+> **[pending] Provisional contract.** The routes below exist in `app/api.py`, but D3 (error handling, endpoint success and failure tests, and the final `openapi.json`) has not been merged. Treat this table as provisional until D3 is merged; any difference in the final OpenAPI must be corrected here. Requirement links for the API are therefore not verified yet.
 
 | Endpoint | Purpose | Requirements |
 |---|---|---|
@@ -171,7 +173,7 @@ The system uses an LLM and does not train a model, so classical train, validatio
 
 The extraction results come from one model on one provider and from quiz answers that are easier than real narratives, so they overstate real-world accuracy; the report says so. Synthetic histories used for tests and demos are labelled as synthetic everywhere.
 
-**Human review of Task 4 evidence.** Two reviewers checked 20 flagged trait-level items and agreed on 18 (90.0%). This number has two documented limits: one reviewer's decisions equal the AI-suggested decision on 20 of 20 rows, and the other reviewer saw those files first and was not blind. It is evidence of consistency, not of independent verification.
+**Human review of Task 4 evidence.** Two reviewers (Mohamed Ali and Shams) completed a review of 20 flagged trait-level items and agreed on 18 (90.0%), as recorded in `wp5_human_review_summary.md`. That summary documents two limits. In Shams's file, `reviewer_decision` equals `ai_suggested_decision` on 20 of 20 rows, so it shows limited independence from AI-generated suggestions. Mohamed Ali completed his review after inspecting the existing review files, so it was not blind. The summary therefore concludes that the 90.0% agreement cannot be treated as independent human inter-rater reliability. The 90.0% must not be quoted without these limits.
 
 ## 3.9 Open decisions
 
@@ -199,7 +201,7 @@ The extraction results come from one model on one provider and from quiz answers
 | 11 | Recency weighting in aggregation | Recency off in v1 | Not needed for Phase 1 | Chapter 1 FR-19 corrected |
 | 12 | 24 requirements | 25 (FR-25 privacy notice) | Required by the privacy design | Needs approval |
 | 13 | Auth "token-based sessions" | 365-day bearer tokens, hashed in the database | Simplicity | Long lifetime; no rotation |
-| 14 | Extraction contract "to be frozen" | Frozen, hash-checked | Task 4 closed with conditions | Task 4 readiness is "ready with conditions"; the approval line was signed by delegation |
+| 14 | Extraction contract "to be frozen" | Frozen, hash-checked | Task 4 closed with conditions | Task 4 readiness is "ready with conditions"; the thresholds were approved and the approval line signed by the team lead on 2026-12-09 (F2) |
 
 ---
 
