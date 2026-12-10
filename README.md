@@ -334,4 +334,4 @@ archived for provenance and are not used for official evaluation.
 **Task 4 status:** Complete for a guarded downstream pilot, with conditions.
 Completed by two reviewers (Mohamed Ali and Shams) on 20 items with 90%
 agreement (18/20); independence limits are documented in the WP5 summary.
-Team-lead approval is recorded in the report on 2026-12-04.
+Team-lead approval is recorded in the report on 2026-12-09.
