@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { TraitCard } from "../components/TraitCard";
+import { TraitTimeline } from "../components/TraitTimeline";
 import { Button } from "../components/ui/button";
 
 type ProfileResponse = components["schemas"]["ProfileResponse"];
@@ -120,6 +121,13 @@ export function Dashboard() {
                 ))}
               </div>
             )}
+          </section>
+
+          <section>
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Trait History
+            </h2>
+            <TraitTimeline />
           </section>
         </div>
       )}
