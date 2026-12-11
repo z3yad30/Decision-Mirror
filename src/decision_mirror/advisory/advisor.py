@@ -25,14 +25,13 @@ returned. ``advise`` retries once with the list of problems and then raises
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
+from decision_mirror.advisory.prompt_registry import load_prompt
 from decision_mirror.app.schemas import AdviceResponse, RankedOption
 from decision_mirror.common.config import Settings
 from decision_mirror.common.config import settings as default_settings
@@ -43,9 +42,6 @@ from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
 ADVISOR_PROMPT_VERSION = "v0.1"
-_PROMPT_PATH = (
-    Path(__file__).resolve().parents[3] / "prompts" / "advisor" / "v0.1.md"
-)
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
@@ -100,12 +96,12 @@ class AdvisorOutputError(RuntimeError):
 def load_advisor_prompt() -> tuple[str, str]:
     """Return the Advisor prompt text and its SHA-256.
 
-    The prompt registry for the role prompts is owned by C2. Until it is
-    available here the file is read directly, and ``advise`` accepts the text
-    from the registry through its ``prompt`` argument.
+    The prompt comes through the C2 prompt registry, so a placeholder entry is
+    refused and a frozen prompt whose file changed raises. The returned hash is
+    calculated from the file, not copied from the registry.
     """
-    data = _PROMPT_PATH.read_bytes()
-    return data.decode("utf-8"), hashlib.sha256(data).hexdigest()
+    loaded = load_prompt("advisor", ADVISOR_PROMPT_VERSION)
+    return loaded.text, loaded.sha256
 
 
 # ---------------------------------------------------------------- history level

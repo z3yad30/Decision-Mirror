@@ -770,6 +770,48 @@ def test_prompt_exists_is_draft_and_names_every_rule():
     )
 
 
+def test_the_prompt_is_read_through_the_prompt_registry(monkeypatch):
+    from decision_mirror.advisory import prompt_registry
+
+    calls = []
+    real = prompt_registry.load_prompt
+
+    def spy(role, version=None, **kwargs):
+        calls.append((role, version))
+        return real(role, version, **kwargs)
+
+    monkeypatch.setattr(advisor, "load_prompt", spy)
+    text, digest = load_advisor_prompt()
+
+    assert calls == [("advisor", advisor.ADVISOR_PROMPT_VERSION)]
+    loaded = real("advisor", advisor.ADVISOR_PROMPT_VERSION)
+    assert (text, digest) == (loaded.text, loaded.sha256)
+    assert not loaded.placeholder and loaded.matches_registry
+    assert not hasattr(advisor, "_PROMPT_PATH")  # no direct disk read any more
+
+
+def test_a_placeholder_registry_entry_is_refused_by_the_advisor(tmp_path, monkeypatch):
+    from decision_mirror.advisory import prompt_registry
+
+    role_dir = tmp_path / "advisor"
+    role_dir.mkdir()
+    (role_dir / "v0.1.md").write_bytes(b"placeholder text")
+    entry = {
+        "version": "v0.1", "file": "v0.1.md", "status": "draft", "placeholder": True,
+        "sha256": prompt_registry.hashlib.sha256(b"placeholder text").hexdigest(),
+    }
+    (role_dir / "registry.json").write_text(
+        json.dumps({"role": "advisor", "prompts": [entry]}), encoding="utf-8"
+    )
+    real = prompt_registry.load_prompt
+    monkeypatch.setattr(
+        advisor, "load_prompt",
+        lambda role, version=None, **kw: real(role, version, prompts_root=tmp_path, **kw),
+    )
+    with pytest.raises(prompt_registry.PromptPlaceholderError):
+        load_advisor_prompt()
+
+
 # ================================================================ 15. no storage access
 def test_advisor_module_imports_no_storage_embedder_or_network_code():
     tree = ast.parse(Path(advisor.__file__).read_text(encoding="utf-8"))
@@ -805,7 +847,8 @@ def test_running_the_advisor_changes_nothing_in_storage_and_runs_no_sql():
                 decision_date=decision["date"],
                 approval_date=decision["date"],
                 status="approved",
-                advisor_top_choice_approved=None,
+                advisor_top_choice=None,
+                retry_flag=False,
                 synthetic=True,
             )
         embedder = FakeEmbedder(dim=4096)  # large, so word-hash collisions stay rare
@@ -860,7 +903,8 @@ def test_an_unrelated_context_gives_c3_an_empty_list_and_the_advisor_handles_it(
                 user_id="SYN_OMAR", decision_id=decision["id"],
                 session_id=f"session-{decision['id']}", decision_text=decision["description"],
                 decision_date=decision["date"], approval_date=decision["date"],
-                status="approved", advisor_top_choice_approved=None, synthetic=True,
+                status="approved", advisor_top_choice=None, retry_flag=False,
+                synthetic=True,
             )
         similar = find_relevant(
             "SYN_OMAR", "zebra giraffe okapi", 3, store=store, embedder=FakeEmbedder(dim=4096)

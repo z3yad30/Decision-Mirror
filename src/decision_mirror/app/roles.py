@@ -7,11 +7,13 @@ Retrieval (C3, Mohamed Ali) is real: ``RetrievalFinder`` binds
 ``retrieval.find_relevant`` to a store and an embedder, and its
 ``RelevantDecision`` type is used as is.
 
-The Advisor (C5) is not merged yet. Its interface follows the build plan: it
-takes the trait scores with confidences, the retrieved decisions, the context
-and the options, and returns the pattern, the tension and a ranking of every
-option. The default is a deterministic development stub that makes no model
-call and says so in its output. The real code plugs in through
+The Advisor (C5, Mohamed Ali) is real: ``ChatAdvisor`` adapts
+``advisory.advisor.advise`` to the interface below. The service interface passes
+the profile and the retrieved decisions but not the T06 states, so the adapter
+computes them from the same user's sessions in the store, the way the approval
+pipeline does. The default is still a deterministic development stub that makes
+no model call and says so in its output; ``runtime.Runtime`` uses it only when
+no chat client is configured. Roles plug in through
 ``services.configure_services``.
 """
 
@@ -20,11 +22,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from decision_mirror.advisory import advisor as advisor_role
 from decision_mirror.advisory import elicitation as chat_elicitation
 from decision_mirror.app.schemas import AdviceResponse, RankedOption
+from decision_mirror.common.config import Settings
 from decision_mirror.common.llm import ChatClient
 from decision_mirror.common.models import DecisionRecord, TraitId
 from decision_mirror.profiling.aggregation import TraitState
+from decision_mirror.profiling.self_consistency import compute_t06
 from decision_mirror.retrieval.embedder import Embedder
 from decision_mirror.retrieval.retrieval import (
     RelevantDecision,
@@ -60,6 +65,10 @@ class Advisor(Protocol):
         profile: dict[TraitId, TraitState],
         relevant: list[RelevantDecision],
     ) -> AdviceResponse: ...
+
+
+class SessionLister(Protocol):
+    def list_sessions(self, user_id: str) -> list[DecisionRecord]: ...
 
 
 class FindRelevant(Protocol):
@@ -137,6 +146,51 @@ class ChatElicitation:
             **self._extra,
         )
         return result.decision_text
+
+
+class ChatAdvisor:
+    """Real Advisor role (C5) behind the services interface.
+
+    Built per request around that request's store, like ``RetrievalFinder``.
+    The store is used only to read this session owner's own sessions for the T06
+    states; ``advise`` itself gets no store and makes no query.
+    """
+
+    def __init__(
+        self,
+        client: ChatClient,
+        store: SessionLister,
+        *,
+        settings: Settings | None = None,
+        prompt: str | None = None,
+        max_attempts: int | None = None,
+    ) -> None:
+        self._client = client
+        self._store = store
+        self._settings = settings or Settings()
+        self._extra: dict[str, Any] = {}
+        if prompt is not None:
+            self._extra["prompt"] = prompt
+        if max_attempts is not None:
+            self._extra["max_attempts"] = max_attempts
+
+    def advise(
+        self,
+        session: DecisionRecord,
+        profile: dict[TraitId, TraitState],
+        relevant: list[RelevantDecision],
+    ) -> AdviceResponse:
+        t06 = compute_t06(self._store.list_sessions(session.user_id), self._settings)
+        return advisor_role.advise(
+            client=self._client,
+            context=session.context_paragraph or session.decision_text,
+            options=session.options or [],
+            profile=profile,
+            t06=t06,
+            similar=relevant,
+            settings=self._settings,
+            **self._extra,
+        )
 
 
 _STUB_QUESTIONS = (
