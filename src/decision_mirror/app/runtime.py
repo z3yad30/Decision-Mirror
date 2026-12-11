@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 from decision_mirror.app import services
 from decision_mirror.app.roles import (
     Advisor,
+    ChatAdvisor,
     ChatElicitation,
     RetrievalFinder,
     StubAdvisor,
@@ -50,7 +51,7 @@ class Runtime:
     model_version: str = DEFAULT_MODEL
     settings: Settings | None = None
     clock: Callable[[], datetime] = _utc_now
-    advisor: Advisor | None = None  # None: development stub until C5 merges
+    advisor: Advisor | None = None  # None: ChatAdvisor if chat_client is set, else the stub
     min_similarity: float | None = None
 
     def apply(self, store: Any) -> None:
@@ -81,7 +82,12 @@ class Runtime:
                 if self.chat_client is not None
                 else None
             ),
-            advisor=self.advisor or StubAdvisor(),
+            advisor=self.advisor
+            or (
+                ChatAdvisor(self.chat_client, store, settings=settings)
+                if self.chat_client is not None
+                else StubAdvisor()
+            ),
             find_relevant=(
                 RetrievalFinder(
                     store, self.embedder, min_similarity=self.min_similarity

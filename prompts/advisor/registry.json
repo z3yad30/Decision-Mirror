@@ -4,12 +4,12 @@
     {
       "version": "v0.1",
       "file": "v0.1.md",
-      "sha256": "04ee75ae21b0d8f723f00eb413eb3f32f1e4f995c57545e698a32397d7334c16",
+      "sha256": "c8ac4b33432c0fbde796db1b2950deee11c48f6041e41b39c39621039f68c439",
       "status": "draft",
       "parent": null,
       "created": "2026-12-06",
-      "placeholder": true,
-      "summary": "Registry entry with a placeholder file; the advisor prompt text is still to be written by Mohamed Ali (C5)."
+      "placeholder": false,
+      "summary": "First prompt text for the Advisor role (C5): ranks every option once from the profile, T06 and similar past decisions, cites only the ids it was sent, copies the required limited-history sentences, and avoids judgment language."
     }
   ]
 }

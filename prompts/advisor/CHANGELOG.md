@@ -1,3 +1,11 @@
 # Advisor prompt changelog
 
 - **v0.1 — draft:** Registry entry created in C2 with a placeholder file. The prompt text has not been written yet; the owner (Mohamed Ali, C5) provides it.
+- **v0.1 — draft (C5):** The placeholder file was replaced with the first
+  prompt text: rules for ranking every option exactly once, citing only the ids
+  in `citable_ids`, using T06 and similar past decisions without overclaiming,
+  copying the required limited-history sentences into the pattern, and avoiding
+  judgment language. The registry entry is no longer marked as a placeholder and
+  its hash was updated. The code now reads the prompt through
+  `prompt_registry.load_prompt`. Still a draft; freezing waits for the F3 human
+  evaluation.

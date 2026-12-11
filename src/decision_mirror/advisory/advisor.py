@@ -1,0 +1,608 @@
+"""Advisor role (C5): ranks a user's options from the evidence it was sent.
+
+The Advisor is a recommendation role. It receives the profile (T01-T05 states
+and T06 states), the similar past decisions returned by C3 ``find_relevant``,
+the current context and the options, asks the model through the shared
+``ChatClient`` and returns the existing ``AdviceResponse`` (pattern, tension,
+ranked options).
+
+What it never does:
+  * It has no storage, no embedder and no network handle. Everything it needs
+    is passed in, and the only outside call is ``client.complete``.
+  * It does not return what the model said without checking it. Validation is
+    plain Python (``validate_advice``), not a request to the model.
+
+Citations. A justification (and the pattern and tension) may cite evidence only
+in square brackets, for example ``[T01]`` or ``[SYN_OMAR_03]``. Every bracket
+must hold a trait id or a decision id that was sent as citable. A bracket with
+anything else, or an unsent T01-T06 id written anywhere in the text, rejects
+the reply.
+
+Failure handling follows extraction: a reply that fails validation is never
+returned. ``advise`` retries once with the list of problems and then raises
+``AdvisorOutputError`` whose ``failure_type`` is one of ``empty_response``,
+``not_json``, ``schema_violation``, ``semantic_violation`` or ``api_error``.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from decision_mirror.advisory.prompt_registry import load_prompt
+from decision_mirror.app.schemas import AdviceResponse, RankedOption
+from decision_mirror.common.config import Settings
+from decision_mirror.common.config import settings as default_settings
+from decision_mirror.common.llm import ChatClient, Message
+from decision_mirror.common.models import TraitId
+from decision_mirror.profiling.aggregation import TraitState
+from decision_mirror.profiling.self_consistency import T06State
+from decision_mirror.retrieval.retrieval import RelevantDecision
+
+ADVISOR_PROMPT_VERSION = "v0.1"
+
+_PROFILE_TRAITS: tuple[TraitId, ...] = (
+    TraitId.T01,
+    TraitId.T02,
+    TraitId.T03,
+    TraitId.T04,
+    TraitId.T05,
+)
+
+# Fixed sentences. They are built here, sent to the model, and required back
+# word for word in the pattern, so the wording of the uncertainty never depends
+# on the model.
+SENTENCE_NO_DATA = (
+    "Limited historical evidence: no trait scores are available yet, so this "
+    "ranking relies on the current context only."
+)
+SENTENCE_QUIZ_ONLY = (
+    "Limited historical evidence: this profile comes from the onboarding quiz "
+    "only, so it is an initial estimate and not an established pattern from "
+    "past decisions."
+)
+SENTENCE_NO_SIMILAR = (
+    "No similar past decisions were found, so this ranking relies on the "
+    "profile and the current context only."
+)
+
+
+def _sentence_few_decisions(count: int) -> str:
+    noun = "decision" if count == 1 else "decisions"
+    return (
+        f"Limited historical evidence: this profile is based on only {count} "
+        f"past {noun}, so it is not yet an established pattern."
+    )
+
+
+# ---------------------------------------------------------------- errors
+class AdvisorOutputError(RuntimeError):
+    """The model's reply was unusable. It is never turned into a recommendation."""
+
+    def __init__(
+        self, failure_type: str, errors: Sequence[str], attempts: int = 1
+    ) -> None:
+        self.failure_type = failure_type
+        self.errors = tuple(errors)
+        self.attempts = attempts
+        super().__init__(
+            f"advisor output rejected ({failure_type}): " + "; ".join(self.errors)
+        )
+
+
+# ---------------------------------------------------------------- prompt
+def load_advisor_prompt() -> tuple[str, str]:
+    """Return the Advisor prompt text and its SHA-256.
+
+    The prompt comes through the C2 prompt registry, so a placeholder entry is
+    refused and a frozen prompt whose file changed raises. The returned hash is
+    calculated from the file, not copied from the registry.
+    """
+    loaded = load_prompt("advisor", ADVISOR_PROMPT_VERSION)
+    return loaded.text, loaded.sha256
+
+
+# ---------------------------------------------------------------- history level
+@dataclass(frozen=True)
+class HistoryAssessment:
+    level: str  # "no_data" | "quiz_only" | "few_decisions" | "established"
+    decision_count: int
+    quiz_count: int
+
+
+def assess_history(
+    profile: Mapping[TraitId, TraitState], settings: Settings | None = None
+) -> HistoryAssessment:
+    """Say how much decision history stands behind the profile.
+
+    The project already defines the line: T06 stays hidden below
+    ``t06_min_usable`` usable decisions, so fewer decisions than that counts as
+    few. A trait's ``n_decision`` is the number of decision observations that
+    carried weight, so the largest value over T01-T05 is the number of
+    decisions the profile rests on.
+    """
+    limits = settings or default_settings
+    states = [profile[trait] for trait in _PROFILE_TRAITS if trait in profile]
+    scored = [state for state in states if state.score is not None]
+    decision_count = max((state.n_decision for state in states), default=0)
+    quiz_count = max((state.n_quiz for state in states), default=0)
+    if not scored:
+        level = "no_data"
+    elif decision_count == 0:
+        level = "quiz_only"
+    elif decision_count < limits.t06_min_usable:
+        level = "few_decisions"
+    else:
+        level = "established"
+    return HistoryAssessment(level, decision_count, quiz_count)
+
+
+def required_sentences(
+    history: HistoryAssessment, similar_count: int
+) -> tuple[str, ...]:
+    """The sentences the pattern must contain, in order."""
+    sentences: list[str] = []
+    if history.level == "no_data":
+        sentences.append(SENTENCE_NO_DATA)
+    elif history.level == "quiz_only":
+        sentences.append(SENTENCE_QUIZ_ONLY)
+    elif history.level == "few_decisions":
+        sentences.append(_sentence_few_decisions(history.decision_count))
+    if similar_count == 0:
+        sentences.append(SENTENCE_NO_SIMILAR)
+    return tuple(sentences)
+
+
+# ---------------------------------------------------------------- evidence
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(float(value), 2)
+
+
+def _citable_traits(
+    profile: Mapping[TraitId, TraitState], t06: Mapping[TraitId, T06State]
+) -> tuple[str, ...]:
+    ids = [
+        trait.value
+        for trait in _PROFILE_TRAITS
+        if trait in profile and profile[trait].score is not None
+    ]
+    if any(state.tier != "hidden" and state.value is not None for state in t06.values()):
+        ids.append(TraitId.T06.value)
+    return tuple(ids)
+
+
+def build_payload(
+    *,
+    context: str,
+    options: Sequence[str],
+    profile: Mapping[TraitId, TraitState],
+    t06: Mapping[TraitId, T06State],
+    similar: Sequence[RelevantDecision],
+    history: HistoryAssessment,
+) -> dict[str, Any]:
+    """The only data the model sees. It holds no user id, name or contact."""
+    profile_view: dict[str, Any] = {}
+    for trait in _PROFILE_TRAITS:
+        state = profile.get(trait)
+        if state is None or state.score is None:
+            profile_view[trait.value] = {
+                "score": None,
+                "note": "not enough evidence yet, do not cite",
+            }
+        else:
+            profile_view[trait.value] = {
+                "score": _round(state.score),
+                "confidence": _round(state.confidence),
+                "decision_observations": state.n_decision,
+                "quiz_observations": state.n_quiz,
+            }
+
+    t06_view: dict[str, Any] = {}
+    for trait in _PROFILE_TRAITS:
+        state6 = t06.get(trait)
+        if state6 is None:
+            continue
+        t06_view[trait.value] = {
+            "value": _round(state6.value),
+            "tier": state6.tier,
+            "usable_decisions": state6.usable_count,
+            "shift_flag": state6.shift_flag,
+        }
+    t06_citable = TraitId.T06.value in _citable_traits(profile, t06)
+
+    return {
+        "context": context,
+        "options": list(options),
+        "profile": profile_view,
+        "t06": {"citable_as": "T06" if t06_citable else None, "per_trait": t06_view},
+        "similar_decisions": [
+            {
+                "decision_id": item.decision_id,
+                "date": item.date.date().isoformat(),
+                "text": item.text,
+                "similarity": _round(item.similarity),
+                "traits": [
+                    {
+                        "trait_id": trait.trait_id,
+                        "score": _round(trait.score),
+                        "confidence": _round(trait.confidence),
+                    }
+                    for trait in item.traits
+                ],
+            }
+            for item in similar
+        ],
+        "history": {
+            "level": history.level,
+            "decision_count": history.decision_count,
+            "similar_decisions_found": len(similar),
+        },
+        "citable_ids": {
+            "traits": list(_citable_traits(profile, t06)),
+            "decisions": [item.decision_id for item in similar],
+        },
+        "required_sentences": list(required_sentences(history, len(similar))),
+    }
+
+
+# ---------------------------------------------------------------- validator
+_JUDGMENT_WORDS = (
+    "good",
+    "bad",
+    "irrational",
+    "inconsistent",
+    "inconsistency",
+    "inconsistencies",
+    "illogical",
+    "unreasonable",
+    "foolish",
+    "stupid",
+    "reckless",
+    "careless",
+    "lazy",
+    "flawed",
+    "wrong",
+)
+_JUDGMENT_RE = re.compile(
+    r"\b(" + "|".join(_JUDGMENT_WORDS) + r")\b", re.IGNORECASE
+)
+_BRACKET_RE = re.compile(r"\[([^\[\]]*)\]")
+_BARE_TRAIT_RE = re.compile(r"\bT\d{2}\b", re.IGNORECASE)
+_TOKEN_SPLIT_RE = re.compile(r"[,;\s]+")
+_WHITESPACE_RE = re.compile(r"\s+")
+
+# Used only when C3 returned nothing: wording that claims past decisions exist.
+_HISTORY_CLAIM_RES = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"\bsimilar (?:past |previous |earlier )?(?:decisions?|choices?|situations?)\b",
+        r"\b(?:your|the) (?:past|previous|earlier|prior) (?:decisions?|choices?)\b",
+        r"\bin the past\b",
+        r"\bpreviously\b",
+        r"\bearlier (?:decisions?|choices?)\b",
+        r"\bhistory (?:shows|suggests|indicates)\b",
+        (
+            r"\b(?:you|they|he|she|the user|this user)\s+(?:has |have )?"
+            r"(?:often|usually|always|never|repeatedly|consistently|typically)\b"
+        ),
+    )
+)
+
+_RESPONSE_KEYS = {"pattern", "tension", "ranked_options"}
+_RANK_KEYS = {"option", "rank", "justification"}
+
+
+def _normalize(text: str) -> str:
+    return _WHITESPACE_RE.sub(" ", text).strip().casefold()
+
+
+def _strict_json_loads(raw_text: str) -> Any:
+    def no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON object key: {key}")
+            result[key] = value
+        return result
+
+    def no_constants(value: str) -> None:
+        raise ValueError(f"non-standard JSON numeric value: {value}")
+
+    return json.loads(
+        raw_text, object_pairs_hook=no_duplicates, parse_constant=no_constants
+    )
+
+
+def _schema_errors(data: Any) -> list[str]:
+    if not isinstance(data, dict):
+        return ["the reply must be one JSON object"]
+    errors: list[str] = []
+    for key in sorted(_RESPONSE_KEYS - set(data)):
+        errors.append(f"missing required field: {key}")
+    for key in sorted(set(data) - _RESPONSE_KEYS):
+        errors.append(f"unexpected field: {key}")
+    for key in ("pattern", "tension"):
+        if key in data and (not isinstance(data[key], str) or not data[key].strip()):
+            errors.append(f"{key} must be a non-empty string")
+    ranked = data.get("ranked_options")
+    if "ranked_options" in data:
+        if not isinstance(ranked, list) or not ranked:
+            errors.append("ranked_options must be a non-empty list")
+        else:
+            for index, entry in enumerate(ranked):
+                label = f"ranked_options[{index}]"
+                if not isinstance(entry, dict):
+                    errors.append(f"{label} must be an object")
+                    continue
+                for key in sorted(_RANK_KEYS - set(entry)):
+                    errors.append(f"{label} is missing {key}")
+                for key in sorted(set(entry) - _RANK_KEYS):
+                    errors.append(f"{label} has unexpected field {key}")
+                if "option" in entry and (
+                    not isinstance(entry["option"], str) or not entry["option"].strip()
+                ):
+                    errors.append(f"{label}.option must be a non-empty string")
+                if "rank" in entry and (
+                    isinstance(entry["rank"], bool) or not isinstance(entry["rank"], int)
+                ):
+                    errors.append(f"{label}.rank must be an integer")
+                if "justification" in entry and (
+                    not isinstance(entry["justification"], str)
+                    or not entry["justification"].strip()
+                ):
+                    errors.append(f"{label}.justification must be a non-empty string")
+    return errors
+
+
+def _citations(text: str) -> tuple[list[str], list[str]]:
+    """Return (bracket tokens, bare trait ids written outside brackets)."""
+    tokens: list[str] = []
+    for match in _BRACKET_RE.finditer(text):
+        inner = match.group(1).strip()
+        parts = [part for part in _TOKEN_SPLIT_RE.split(inner) if part]
+        tokens.extend(parts if parts else [""])
+    bare = [m.group(0).upper() for m in _BARE_TRAIT_RE.finditer(_BRACKET_RE.sub(" ", text))]
+    return tokens, bare
+
+
+def _text_errors(
+    label: str,
+    text: str,
+    *,
+    allowed_ids: frozenset[str],
+    allowed_traits: frozenset[str],
+) -> tuple[list[str], int]:
+    """Citation and judgment problems of one text, and how many valid citations it has."""
+    errors: list[str] = []
+    tokens, bare = _citations(text)
+    valid = 0
+    for token in tokens:
+        if token in allowed_ids:
+            valid += 1
+        else:
+            errors.append(f"{label} cites unknown evidence: [{token}]")
+    for trait in bare:
+        if trait not in allowed_traits:
+            errors.append(f"{label} mentions unknown trait id: {trait}")
+    without_citations = _BRACKET_RE.sub(" ", text)
+    for match in sorted({m.group(1).lower() for m in _JUDGMENT_RE.finditer(without_citations)}):
+        errors.append(f"{label} uses judgment language: {match!r}")
+    return errors, valid
+
+
+def validate_advice(
+    raw_text: str,
+    *,
+    options: Sequence[str],
+    citable_trait_ids: Sequence[str],
+    citable_decision_ids: Sequence[str],
+    required: Sequence[str] = (),
+) -> AdviceResponse:
+    """Check a model reply and return it as an ``AdviceResponse``.
+
+    Deterministic and independent of the model. Raises ``AdvisorOutputError``
+    listing every problem found at the first failing stage. Rules:
+
+      1. invalid JSON, wrong structure or missing fields (``not_json``,
+         ``empty_response``, ``schema_violation``);
+      2. every option exactly once: none missing, none repeated, none invented,
+         ranks 1..n without gaps;
+      3. citations: only the trait ids and decision ids that were sent, and at
+         least one per justification when there was anything to cite;
+      4. no judgment language in the pattern, tension or any justification;
+      5. the required uncertainty sentences appear word for word in the pattern,
+         and without similar decisions no text claims past decisions exist.
+    """
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        raise AdvisorOutputError("empty_response", ["the reply was empty"])
+    try:
+        data = _strict_json_loads(raw_text)
+    except ValueError as error:
+        raise AdvisorOutputError("not_json", [f"the reply is not valid JSON: {error}"]) from error
+
+    schema_errors = _schema_errors(data)
+    if schema_errors:
+        raise AdvisorOutputError("schema_violation", schema_errors)
+
+    canonical = {option.strip(): option for option in options}
+    allowed_traits = frozenset(citable_trait_ids)
+    allowed_ids = allowed_traits | frozenset(citable_decision_ids)
+    errors: list[str] = []
+
+    ranked = data["ranked_options"]
+    names = [entry["option"].strip() for entry in ranked]
+    seen: set[str] = set()
+    for name in names:
+        if name in seen:
+            errors.append(f"option appears more than once: {name!r}")
+        seen.add(name)
+        if name not in canonical:
+            errors.append(f"option was not offered: {name!r}")
+    for name in canonical:
+        if name not in seen:
+            errors.append(f"option is missing from the ranking: {name!r}")
+    ranks = sorted(entry["rank"] for entry in ranked)
+    if ranks != list(range(1, len(ranked) + 1)):
+        errors.append("ranks must be 1..n with no gaps or repeats")
+    elif len(ranked) != len(canonical):
+        errors.append(
+            f"the ranking has {len(ranked)} entries for {len(canonical)} options"
+        )
+
+    need_citation = bool(allowed_ids)
+    for label, text in (("pattern", data["pattern"]), ("tension", data["tension"])):
+        found, _ = _text_errors(
+            label, text, allowed_ids=allowed_ids, allowed_traits=allowed_traits
+        )
+        errors.extend(found)
+    for entry in ranked:
+        label = f"justification for {entry['option'].strip()!r}"
+        found, valid = _text_errors(
+            label,
+            entry["justification"],
+            allowed_ids=allowed_ids,
+            allowed_traits=allowed_traits,
+        )
+        errors.extend(found)
+        if need_citation and valid == 0 and not found:
+            errors.append(f"{label} cites no evidence")
+
+    pattern_normalized = _normalize(data["pattern"])
+    for sentence in required:
+        if _normalize(sentence) not in pattern_normalized:
+            errors.append(f"pattern must contain this sentence exactly: {sentence}")
+
+    if not citable_decision_ids:
+        remainder = data["pattern"]
+        for sentence in required:
+            remainder = re.sub(re.escape(sentence), " ", remainder, flags=re.IGNORECASE)
+        texts = {
+            "pattern": remainder,
+            "tension": data["tension"],
+            **{
+                f"justification for {entry['option'].strip()!r}": entry["justification"]
+                for entry in ranked
+            },
+        }
+        for label, text in texts.items():
+            if any(regex.search(_BRACKET_RE.sub(" ", text)) for regex in _HISTORY_CLAIM_RES):
+                errors.append(
+                    f"{label} refers to past decisions but none were found for this user"
+                )
+
+    if errors:
+        raise AdvisorOutputError("semantic_violation", errors)
+
+    by_name = {entry["option"].strip(): entry for entry in ranked}
+    return AdviceResponse(
+        pattern=data["pattern"].strip(),
+        tension=data["tension"].strip(),
+        options=list(options),
+        ranked_options=[
+            RankedOption(
+                option=canonical[name],
+                rank=by_name[name]["rank"],
+                justification=by_name[name]["justification"].strip(),
+            )
+            for name in sorted(by_name, key=lambda item: by_name[item]["rank"])
+        ],
+    )
+
+
+# ---------------------------------------------------------------- the role
+def _clean_options(options: Sequence[str]) -> list[str]:
+    if isinstance(options, str) or not isinstance(options, Sequence):
+        raise TypeError("options must be a list of strings")
+    cleaned: list[str] = []
+    for index, option in enumerate(options):
+        if not isinstance(option, str):
+            raise TypeError(f"options[{index}] must be a string")
+        text = option.strip()
+        if not text:
+            raise ValueError(f"options[{index}] is empty")
+        cleaned.append(text)
+    if not cleaned:
+        raise ValueError("at least one option is required")
+    if len(set(cleaned)) != len(cleaned):
+        raise ValueError("options must be unique")
+    return cleaned
+
+
+def _retry_message(error: AdvisorOutputError) -> str:
+    problems = "\n".join(f"- {line}" for line in error.errors)
+    return (
+        "Your previous reply was rejected for these reasons:\n"
+        f"{problems}\n"
+        "Return the corrected JSON object only, following every rule in the "
+        "instructions, with no text outside the JSON."
+    )
+
+
+def advise(
+    *,
+    client: ChatClient,
+    context: str,
+    options: Sequence[str],
+    profile: Mapping[TraitId, TraitState],
+    t06: Mapping[TraitId, T06State],
+    similar: Sequence[RelevantDecision],
+    settings: Settings | None = None,
+    prompt: str | None = None,
+    max_attempts: int = 2,
+) -> AdviceResponse:
+    """Rank ``options`` for ``context`` using only the evidence passed in.
+
+    ``profile`` and ``t06`` are the outputs of ``compute_profile`` and
+    ``compute_t06``; ``similar`` is the list returned by C3 ``find_relevant``
+    (empty when nothing was close enough). Nothing is read or written anywhere
+    else. Raises ``AdvisorOutputError`` when no valid reply is obtained.
+    """
+    if not isinstance(context, str) or not context.strip():
+        raise ValueError("context must be a non-empty string")
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        raise ValueError("max_attempts must be an integer of at least 1")
+    clean_options = _clean_options(options)
+
+    history = assess_history(profile, settings)
+    payload = build_payload(
+        context=context.strip(),
+        options=clean_options,
+        profile=profile,
+        t06=t06,
+        similar=similar,
+        history=history,
+    )
+    system_text = prompt if prompt is not None else load_advisor_prompt()[0]
+    messages: list[Message] = [
+        {"role": "system", "content": system_text},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False, indent=2)},
+    ]
+    citable = payload["citable_ids"]
+
+    last_error: AdvisorOutputError | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            reply = client.complete(messages, temperature=0.0)
+        except Exception as error:  # the client's failure is reported, not hidden
+            raise AdvisorOutputError(
+                "api_error", [f"{type(error).__name__}: {error}"], attempt
+            ) from error
+        try:
+            return validate_advice(
+                reply,
+                options=clean_options,
+                citable_trait_ids=citable["traits"],
+                citable_decision_ids=citable["decisions"],
+                required=payload["required_sentences"],
+            )
+        except AdvisorOutputError as error:
+            last_error = AdvisorOutputError(error.failure_type, error.errors, attempt)
+            messages = [
+                *messages,
+                {"role": "assistant", "content": reply if isinstance(reply, str) else ""},
+                {"role": "user", "content": _retry_message(error)},
+            ]
+    assert last_error is not None
+    raise last_error
