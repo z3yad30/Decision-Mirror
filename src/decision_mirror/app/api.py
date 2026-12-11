@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import os
 from threading import RLock
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
 
 from decision_mirror.app import schemas, services
 from decision_mirror.app.auth import get_store, register_user
 from decision_mirror.app.deps import get_current_user
+from decision_mirror.app.runtime import Runtime, runtime_from_env
+from decision_mirror.sessions.state import InvalidTransition
 
 
 app = FastAPI(
@@ -16,7 +20,74 @@ app = FastAPI(
     description="Decision Mirror API with bearer-token authentication.",
 )
 
+# The React dev server runs on another origin; override with DM_CORS_ORIGINS
+# (comma-separated). Tokens travel in the Authorization header, not cookies.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        origin.strip()
+        for origin in os.environ.get(
+            "DM_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+        ).split(",")
+        if origin.strip()
+    ],
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+RETRY_AFTER_SECONDS = "5"
+
+_UNAUTHORIZED = {"description": "Missing, invalid or expired bearer token."}
+_BAD_REQUEST = {"description": "The request is valid JSON but not acceptable."}
+_NOT_FOUND = {"description": "No such resource for this user."}
+_CONFLICT = {"description": "The request conflicts with the current state."}
+_UNAVAILABLE = {
+    "description": (
+        "A model-backed step failed or is not configured. When the response has "
+        "a Retry-After header the same request can be retried unchanged and "
+        "nothing was saved."
+    ),
+    "headers": {
+        "Retry-After": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {"type": "string"},
+        }
+    },
+}
+_AUTHED_ERRORS: dict[int | str, dict] = {
+    400: _BAD_REQUEST,
+    401: _UNAUTHORIZED,
+    404: _NOT_FOUND,
+    409: _CONFLICT,
+    503: _UNAVAILABLE,
+}
+_REGISTER_ERRORS: dict[int | str, dict] = {
+    400: {
+        "description": (
+            "The input is invalid or the privacy notice was not accepted."
+        )
+    },
+    409: {"description": "The account could not be created (email already used)."},
+}
+_LOGIN_ERRORS: dict[int | str, dict] = {
+    401: {"description": "Invalid email or password."},
+}
+
 _service_lock = RLock()
+_runtime: Runtime | None = None
+
+
+def set_runtime(runtime: Runtime | None) -> None:
+    """Use this runtime (fakes in tests); None rebuilds it from the environment."""
+    global _runtime
+    _runtime = runtime
+
+
+def _get_runtime() -> Runtime:
+    global _runtime
+    if _runtime is None:
+        _runtime = runtime_from_env()
+    return _runtime
 
 
 def _call_service(function, *args):
@@ -24,21 +95,33 @@ def _call_service(function, *args):
     # The services module keeps its configured store globally, while SQLite
     # connections are thread-bound. Keep configuration and use on one thread.
     with _service_lock:
-        services.configure_store(get_store())
+        _get_runtime().apply(get_store())
         try:
             return function(*args)
         except services.NotFoundError as error:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from error
         except services.ConflictError as error:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        except InvalidTransition as error:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
         except ValueError as error:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
         except services.RoleUnavailableError as error:
-            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)) from error
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(error),
+                headers={"Retry-After": RETRY_AFTER_SECONDS},
+            ) from error
+        except services.NotConfiguredError as error:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="This feature is not available on this server",
+            ) from error
 
 
 @app.post(
     "/auth/register",
+    responses=_REGISTER_ERRORS,
     response_model=schemas.AuthResponse,
 )
 def register(request: schemas.RegisterRequest) -> schemas.AuthResponse:
@@ -56,6 +139,7 @@ def register(request: schemas.RegisterRequest) -> schemas.AuthResponse:
 
 @app.post(
     "/auth/login",
+    responses=_LOGIN_ERRORS,
     response_model=schemas.AuthResponse,
 )
 def login(request: schemas.LoginRequest) -> schemas.AuthResponse:
@@ -70,6 +154,7 @@ def login(request: schemas.LoginRequest) -> schemas.AuthResponse:
 
 @app.post(
     "/quiz/answers",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.QuizSubmissionResponse,
 )
 def submit_quiz(request: schemas.QuizSubmissionRequest, user_id: str = Depends(get_current_user)) -> schemas.QuizSubmissionResponse:
@@ -78,6 +163,7 @@ def submit_quiz(request: schemas.QuizSubmissionRequest, user_id: str = Depends(g
 
 @app.get(
     "/quiz",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.QuizResponse,
 )
 def get_quiz(user_id: str = Depends(get_current_user)) -> schemas.QuizResponse:
@@ -86,6 +172,7 @@ def get_quiz(user_id: str = Depends(get_current_user)) -> schemas.QuizResponse:
 
 @app.post(
     "/sessions",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.SessionDetailResponse,
 )
 def open_session(request: schemas.OpenSessionRequest, user_id: str = Depends(get_current_user)) -> schemas.SessionDetailResponse:
@@ -94,6 +181,7 @@ def open_session(request: schemas.OpenSessionRequest, user_id: str = Depends(get
 
 @app.post(
     "/sessions/{session_id}/messages",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.ChatResponse,
 )
 def send_message(
@@ -104,6 +192,7 @@ def send_message(
 
 @app.post(
     "/sessions/{session_id}/advice",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.AdviceResponse,
 )
 def get_advice(session_id: str, user_id: str = Depends(get_current_user)) -> schemas.AdviceResponse:
@@ -112,6 +201,7 @@ def get_advice(session_id: str, user_id: str = Depends(get_current_user)) -> sch
 
 @app.post(
     "/sessions/{session_id}/approve",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.SessionActionResponse,
 )
 def approve(
@@ -122,6 +212,7 @@ def approve(
 
 @app.post(
     "/sessions/{session_id}/reject",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.SessionActionResponse,
 )
 def reject(
@@ -132,6 +223,7 @@ def reject(
 
 @app.get(
     "/sessions",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.SessionListResponse,
 )
 def list_sessions(user_id: str = Depends(get_current_user)) -> schemas.SessionListResponse:
@@ -140,6 +232,7 @@ def list_sessions(user_id: str = Depends(get_current_user)) -> schemas.SessionLi
 
 @app.get(
     "/sessions/{session_id}",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.SessionDetailResponse,
 )
 def get_session(session_id: str, user_id: str = Depends(get_current_user)) -> schemas.SessionDetailResponse:
@@ -148,6 +241,7 @@ def get_session(session_id: str, user_id: str = Depends(get_current_user)) -> sc
 
 @app.get(
     "/profile",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.ProfileResponse,
 )
 def get_profile(user_id: str = Depends(get_current_user)) -> schemas.ProfileResponse:
@@ -156,6 +250,7 @@ def get_profile(user_id: str = Depends(get_current_user)) -> schemas.ProfileResp
 
 @app.get(
     "/profile/history",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.HistoryResponse,
 )
 def get_history(
@@ -167,6 +262,7 @@ def get_history(
 
 @app.delete(
     "/me",
+    responses=_AUTHED_ERRORS,
     response_model=schemas.DeleteAccountResponse,
 )
 def delete_account(request: schemas.DeleteAccountRequest, user_id: str = Depends(get_current_user)) -> schemas.DeleteAccountResponse:
