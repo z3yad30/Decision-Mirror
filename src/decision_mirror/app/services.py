@@ -87,6 +87,10 @@ class ConflictError(Exception):
     """The request conflicts with the current state (for example, a repeat)."""
 
 
+class NotConfiguredError(RuntimeError):
+    """A collaborator the request needs (model, pipeline) is not configured."""
+
+
 class RoleUnavailableError(RuntimeError):
     """A model-backed role failed; the caller may retry the same request."""
 
@@ -394,7 +398,7 @@ def approve(
     """Approve a pending session belonging to the specified user."""
     session = _find_session(user_id, session_id)
     if _approval_pipeline is None:
-        raise RuntimeError(
+        raise NotConfiguredError(
             "Approval pipeline is not configured; "
             "call configure_services(approval_pipeline=...) first"
         )

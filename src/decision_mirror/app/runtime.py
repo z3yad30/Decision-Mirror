@@ -1,0 +1,125 @@
+"""Runtime wiring for the API: real collaborators from the environment.
+
+The services take their collaborators through ``services.configure_services``.
+SQLite connections are bound to a thread, so everything that holds a store is
+built per request from the current thread's store (``Runtime.apply``). The
+clients, the embedder and the prompt are built once.
+
+Tests and the Gate 2 scenario pass their own ``Runtime`` with fakes; nothing in
+this module makes a network call when it is constructed.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from dotenv import load_dotenv
+
+from decision_mirror.app import services
+from decision_mirror.app.roles import (
+    Advisor,
+    ChatElicitation,
+    RetrievalFinder,
+    StubAdvisor,
+)
+from decision_mirror.common.config import Settings
+from decision_mirror.common.llm import DEFAULT_MODEL, ChatClient
+from decision_mirror.retrieval.embedder import Embedder
+from decision_mirror.sessions.approval import ApprovalPipeline
+
+DEFAULT_EXTRACTION_PROMPT = "v2.0"
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass
+class Runtime:
+    """Everything the services need besides the per-request store."""
+
+    extraction_client: Any | None = None
+    chat_client: ChatClient | None = None
+    embedder: Embedder | None = None
+    prompt: str = ""
+    prompt_version: str = ""
+    prompt_sha256: str = ""
+    model_version: str = DEFAULT_MODEL
+    settings: Settings | None = None
+    clock: Callable[[], datetime] = _utc_now
+    advisor: Advisor | None = None  # None: development stub until C5 merges
+    min_similarity: float | None = None
+
+    def apply(self, store: Any) -> None:
+        """Configure the services for this request's store."""
+        settings = self.settings or Settings()
+        pipeline = None
+        if (
+            self.extraction_client is not None
+            and self.embedder is not None
+            and self.prompt
+        ):
+            pipeline = ApprovalPipeline(
+                store=store,
+                client=self.extraction_client,
+                prompt=self.prompt,
+                prompt_version=self.prompt_version,
+                prompt_sha256=self.prompt_sha256,
+                model_version=self.model_version,
+                embedder=self.embedder,
+                settings=settings,
+                clock=self.clock,
+            )
+        services.configure_store(store)
+        services.configure_services(
+            approval_pipeline=pipeline,
+            elicitation=(
+                ChatElicitation(self.chat_client)
+                if self.chat_client is not None
+                else None
+            ),
+            advisor=self.advisor or StubAdvisor(),
+            find_relevant=(
+                RetrievalFinder(
+                    store, self.embedder, min_similarity=self.min_similarity
+                )
+                if self.embedder is not None
+                else None
+            ),
+            clock=self.clock,
+            settings=settings,
+        )
+
+
+def runtime_from_env() -> Runtime:
+    """Build the real runtime. Without GROQ_API_KEY the model roles are off.
+
+    In that case chat and advice use the development stubs and approval answers
+    503 "not configured" instead of failing at import or startup.
+    """
+    load_dotenv()
+    from decision_mirror.retrieval.embedder import SentenceTransformerEmbedder
+
+    embedder = SentenceTransformerEmbedder()  # loads the model on first use
+    if not os.getenv("GROQ_API_KEY"):
+        return Runtime(embedder=embedder)
+
+    from decision_mirror.common.llm import GroqChatClient
+    from decision_mirror.extraction.llm_client import GroqClient
+    from decision_mirror.extraction.prompt_loader import load_prompt
+
+    version = os.getenv("DM_EXTRACTION_PROMPT", DEFAULT_EXTRACTION_PROMPT)
+    prompt, sha256 = load_prompt(version)
+    chat_client = GroqChatClient()
+    return Runtime(
+        extraction_client=GroqClient(model=chat_client.model),
+        chat_client=chat_client,
+        embedder=embedder,
+        prompt=prompt,
+        prompt_version=version,
+        prompt_sha256=sha256,
+        model_version=chat_client.model,
+    )

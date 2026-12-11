@@ -172,9 +172,11 @@
                 "type": "null"
               }
             ],
+            "description": "Decision the observation comes from. Synthetic decisions have ids that start with SYN_; real sessions never do.",
             "title": "Decision Id"
           },
           "observed_at": {
+            "description": "The decision date (decision_date), not the approval date and not the time the observation was stored. Charts plot this value.",
             "format": "date-time",
             "title": "Observed At",
             "type": "string"
@@ -1029,6 +1031,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "Invalid email or password."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1066,6 +1071,12 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "description": "The input is invalid or the privacy notice was not accepted."
+          },
+          "409": {
+            "description": "The account could not be created (email already used)."
           },
           "422": {
             "content": {
@@ -1105,6 +1116,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1114,6 +1137,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1137,6 +1171,29 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1179,6 +1236,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1188,6 +1257,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1211,6 +1291,29 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1245,6 +1348,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1254,6 +1369,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1277,6 +1403,29 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1309,6 +1458,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1318,6 +1479,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1353,6 +1525,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1362,6 +1546,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1397,6 +1592,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1406,6 +1613,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1451,6 +1669,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1460,6 +1690,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1505,6 +1746,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1514,6 +1767,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1559,6 +1823,18 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1568,6 +1844,17 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [

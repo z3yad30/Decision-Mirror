@@ -201,8 +201,19 @@ HistoryPeriod = Literal["30d", "90d", "1y", "all"]
 
 
 class HistoryEntry(BaseModel):
-    decision_id: str | None = None
-    observed_at: datetime
+    decision_id: str | None = Field(
+        default=None,
+        description=(
+            "Decision the observation comes from. Synthetic decisions have ids "
+            "that start with SYN_; real sessions never do."
+        ),
+    )
+    observed_at: datetime = Field(
+        description=(
+            "The decision date (decision_date), not the approval date and not "
+            "the time the observation was stored. Charts plot this value."
+        ),
+    )
     trait_id: TraitId
     score: float | None = Field(default=None, ge=0.0, le=1.0)
     confidence: float = Field(ge=0.0, le=1.0)
