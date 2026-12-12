@@ -29,11 +29,19 @@ a test reads the request the role made to prove it.
 
 A sample built from a **real** session is retrospective: the decision in it has
 already been made, so the sample cannot be a true prediction. The profile sent
-with it leaves that session's own decision out (the same way its past decisions
-do), so the role is never shown the answer it is asked to rank, but the chat
-still happened before the ranking. Read a real Advisor sample as "would this
-ranking have been defensible given the history before it", not as a forecast,
-and prefer the synthetic sessions when the question is prediction.
+with it leaves that session's own observations out (quiz answers included, the
+same way its past decisions and its T06 are), but that is not a promise the role
+is never shown the answer: on a stored session the context paragraph can be the
+outcome itself, and the sample still reads the session's chat, which happened
+before the ranking. Read a real Advisor sample as "would this ranking have been
+defensible given the history before it", not as a forecast, and prefer the
+synthetic sessions when the question is prediction.
+
+The profile a sample carries is built the way the app builds it: from every
+observation the person has, quiz answers included, minus the ranked session's
+own observations. The Describer's "first N decisions" slices are the same list
+minus the decisions after the Nth, so each one is a state the app would really
+show, not a decision-only profile.
 
 The Describer gets one sample per profile: a user's full history, the same user
 at one and two decisions, the quiz-only state, and one profile where a trait has
@@ -61,10 +69,13 @@ reviewer can judge the output without re-running anything.
 - `sessions/synthetic_sessions.json` - 17 invented sessions (two in Arabic, one
   with no chat yet, one with three options, one after a long conversation). A
   chat entry that is a plain string is a line from the person; an entry with a
-  `role` and `text` is a question the assistant already asked, so those sessions
+  `role` and `text` is a question the assistant already asked (the app's own name
+  for that side is `system`; `assistant` is accepted too), so those sessions
   alternate the way a real one does. One session has used up all six questions,
   which is what makes the role's "ready" guard reviewable: that sample's chat
-  holds the six earlier questions and the role must stop without asking again. Each session names the synthetic
+  holds the six earlier questions and the role must stop without asking again.
+  That sample records `"model_called": false` - the role answered without asking
+  the model - and it does not count towards the 15 samples a freeze needs. Each session names the synthetic
   user in `data/processed/synthetic_users_v1.json` whose profile and decision
   history it carries, so no profile number is invented here. Everything is
   labelled `SYNTHETIC_TEST_DATA_NOT_MEASURED` and the loader refuses anything
@@ -99,6 +110,10 @@ disk before the next one is requested, so a quota stop costs nothing:
 - exit code `3`: the Groq rate limit or quota was reached. Wait, then run the
   same command again. The sample that failed is first in the next batch.
 - exit code `2`: a refused run (a changed setting, a missing database, no key).
+
+The Advisor's samples come in pairs, one per variant, so an odd `--target` is
+rounded down to the nearest even number (a target of 15 gives 14 Advisor
+samples). The other two roles use the target as given.
 
 Real sessions come from a database the app itself wrote:
 
