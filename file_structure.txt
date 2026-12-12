@@ -40,7 +40,9 @@ Decision-Mirror/
 |   |   `-- Use_Case.pdf
 |   |-- report/
 |   |   |-- chapter1_corrected.md
-|   |   `-- chapter3_corrected.md
+|   |   |-- chapter3_corrected.md
+|   |   |-- results_tables.md
+|   |   `-- traceability_table.md
 |   |-- tasks/
 |   |   |-- task-1-project-analysis/
 |   |   |   |-- .gitkeep
@@ -347,6 +349,7 @@ Decision-Mirror/
 |   |-- test_evaluation.py
 |   |-- test_freeze_role_prompts.py
 |   |-- test_gate1_profile_engine.py
+|   |-- test_gate2_roles_pipeline.py
 |   |-- test_generate_role_samples.py
 |   |-- test_get_profile.py
 |   |-- test_injection_replay.py
