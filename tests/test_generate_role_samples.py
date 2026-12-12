@@ -292,10 +292,20 @@ def test_a_rejected_reply_is_recorded_not_fatal(gen, runs_dir):
     assert all(row["errors"] for row in rows)
 
 
-def test_a_changed_batch_size_is_refused_and_new_run_is_allowed(gen, runs_dir):
+def test_a_run_resumes_with_a_different_batch_size(gen, runs_dir, monkeypatch):
+    """Batch size is per invocation, not part of the run's identity."""
     assert fake(gen, batch_size=2, runs_dir=runs_dir) == 0
+    assert fake(gen, batch_size=3, runs_dir=runs_dir) == 0
+    run_dir = only_run_dir(runs_dir)
+    assert len(samples_of(run_dir)) == 5
+
+    # Changing what the run *is* is still refused: the same run id would then
+    # mix two generation settings.
+    monkeypatch.setenv("GROQ_MAX_TOKENS", "1024")
     with pytest.raises(RuntimeError, match="manifest mismatch"):
         fake(gen, batch_size=3, runs_dir=runs_dir)
+    monkeypatch.delenv("GROQ_MAX_TOKENS")
+
     assert fake(gen, batch_size=3, new_run=True, runs_dir=runs_dir) == 0
     dirs = sorted(path for path in runs_dir.iterdir() if path.is_dir())
     assert len(dirs) == 2
@@ -538,6 +548,7 @@ def test_sheet_carries_each_kind_s_own_items(gen, runs_dir):
             kind = row["kind"]
             expected = {
                 "question": [f"item_{index}" for index in range(1, 11)],
+                "ready": ["item_R1", "item_R2"],
                 "consolidation": ["item_C1", "item_C2", "item_C3", "item_C4"],
                 "advice": [f"item_A{index}" for index in range(1, 7)],
                 "description": [f"item_D{index}" for index in range(1, 7)],
@@ -551,6 +562,11 @@ def test_sheet_carries_each_kind_s_own_items(gen, runs_dir):
 
 def test_summary_reports_nothing_before_a_review_exists(gen, runs_dir, capsys):
     assert fake(gen, batch_size=4, runs_dir=runs_dir) == 0
+    run_dir = only_run_dir(runs_dir)
+    # A fake run is not evidence; the tally is taken from a real-client run.
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    manifest["client"] = "groq"
+    (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     capsys.readouterr()
     gen._summary(runs_dir)
     out = capsys.readouterr().out
@@ -558,15 +574,29 @@ def test_summary_reports_nothing_before_a_review_exists(gen, runs_dir, capsys):
     assert "nothing is reported before it exists" in out
 
 
+def test_summary_skips_fake_runs(gen, runs_dir, capsys):
+    assert fake(gen, batch_size=2, runs_dir=runs_dir) == 0
+    capsys.readouterr()
+    gen._summary(runs_dir)
+    out = capsys.readouterr().out
+    assert "fake run(s) skipped" in out
+    assert "nothing is reported before it exists" not in out
+
+
 def test_summary_counts_filled_reviews(gen, runs_dir, capsys):
     assert fake(gen, batch_size=4, runs_dir=runs_dir) == 0
     run_dir = only_run_dir(runs_dir)
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    manifest["client"] = "groq"
+    (run_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     path = run_dir / "review_sheet.csv"
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
     items = [f"item_{index}" for index in range(1, 11)]
     for index, row in enumerate(rows):
         for item in items:
             row[item] = "Yes" if index % 2 == 0 else "No"
+        row["item_R1"] = "Yes"
+        row["item_R2"] = "Yes"
         row["review_status"] = "DONE"
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
@@ -575,9 +605,9 @@ def test_summary_counts_filled_reviews(gen, runs_dir, capsys):
     capsys.readouterr()
     gen._summary(runs_dir)
     out = capsys.readouterr().out
-    assert "reviews filled 8" in out
-    assert "pass 4" in out
-    assert "item_1 4/4" in out
+    question_rows = len([row for row in rows if row["kind"] == "question"])
+    assert f"reviews filled {question_rows}" in out
+    assert f"item_1 {question_rows // 2}/{question_rows // 2}" in out
 
 
 # ---------------------------------------------------------------- real floors
@@ -600,8 +630,8 @@ def test_the_two_sources_together_meet_the_f3_floor(gen, demo_db):
         assert len(gen.build_plan(role, real, embedder=embedder)) >= 12, role
 
 
-def test_the_recorded_input_is_exactly_what_the_model_was_sent(gen, runs_dir):
-    """A reviewer must see what the role sent, not the plan's idea of it."""
+def test_every_recorded_input_is_exactly_what_the_model_was_sent(gen, runs_dir):
+    """A reviewer must see what the role sent, for every sample, not the first."""
     for role in ("elicitation", "advisor", "describer"):
         client = FakeChatClient([gen.OfflineReplies()], cycle=True)
         assert (
@@ -609,7 +639,7 @@ def test_the_recorded_input_is_exactly_what_the_model_was_sent(gen, runs_dir):
                 role=role,
                 source="synthetic",
                 client=client,
-                batch_size=1,
+                batch_size=10,
                 delay=0,
                 runs_dir=runs_dir,
             )
@@ -623,8 +653,41 @@ def test_the_recorded_input_is_exactly_what_the_model_was_sent(gen, runs_dir):
             == role
         ][-1]
         rows = samples_of(run_dir)
+        assert len(rows) >= 10, role
+        # One sample can answer without calling the model (the question guard),
+        # so the calls line up with the samples that asked it something.
+        calls = iter(client.calls)
+        for row in rows:
+            if row["output"].get("ready") is True and not row["output"].get("question"):
+                assert row["input"]["chat"], row["sample_id"]
+                continue
+            sent = json.loads(next(calls)["messages"][1]["content"])
+            assert row["input"] == sent, (role, row["sample_id"])
+        assert list(calls) == [], role
+
+
+def test_a_nohistory_advisor_sample_sends_an_empty_profile(gen):
+    """The no-history variant must not be handed the profile it is meant to lack."""
+    corpus = gen._load_synthetic_corpus()
+    plan = gen.build_plan("advisor", corpus, embedder=gen.FakeEmbedder(dim=64))
+    nohistory = [item for item in plan if item.sample_id.endswith("-nohistory")]
+    evidence = [item for item in plan if item.sample_id.endswith("-evidence")]
+    assert nohistory and evidence
+
+    for candidate in (nohistory[0], evidence[0]):
+        client = FakeChatClient([gen.OfflineReplies()], cycle=True)
+        gen._call_role(candidate, client)
         sent = json.loads(client.calls[0]["messages"][1]["content"])
-        assert rows[0]["input"] == sent, role
+        scores = [area["score"] for area in sent["profile"].values()]
+        if candidate is nohistory[0]:
+            assert all(score is None for score in scores), sent["profile"]
+            assert all(
+                area["usable_decisions"] == 0
+                for area in sent["t06"]["per_trait"].values()
+            ), sent["t06"]
+            assert sent["similar_decisions"] == []
+        else:
+            assert any(score is not None for score in scores), sent["profile"]
 
 
 def test_an_elicitation_input_carries_coverage_not_scores(gen, runs_dir):
@@ -666,3 +729,107 @@ def test_sheet_kind_treats_a_ready_turn_as_a_ready_signal(gen):
         == "question"
     )
     assert gen._sheet_kind({"kind": "advice", "output": {"ready": True}}) == "advice"
+
+
+# ------------------------------------------------------------ chat and depth
+def test_a_synthetic_chat_can_hold_the_question_already_asked(gen, runs_dir):
+    """A real session alternates, so a sample's chat has to alternate too."""
+    assert fake(gen, batch_size=10, runs_dir=runs_dir) == 0
+    rows = samples_of(only_run_dir(runs_dir))
+    alternating = [
+        row
+        for row in rows
+        if any(turn["role"] != "user" for turn in row["input"]["chat"])
+    ]
+    assert alternating, "no elicitation sample carries an earlier question"
+    for row in alternating:
+        roles = [turn["role"] for turn in row["input"]["chat"]]
+        assert all(
+            first != second for first, second in zip(roles, roles[1:])
+        ), roles
+
+
+def test_the_question_guard_sample_stops_without_calling_the_model(gen):
+    """After MAX_QUESTIONS the role says ready; that state needs a sample."""
+    corpus = gen._load_synthetic_corpus()
+    plan = gen.build_plan("elicitation", corpus, target=20)
+    guard = [item for item in plan if item.sample_id.endswith("-qfull")]
+    assert guard, "the plan has no sample that has used up its questions"
+    assert plan.index(guard[0]) < 5, "the guard sample is easy to reach"
+
+    class NoModel:
+        def complete(self, *args, **kwargs):  # pragma: no cover - never runs
+            raise AssertionError("the model must not be asked once questions run out")
+
+    output = gen._call_role(guard[0], NoModel())
+    assert output["ready"] is True
+    assert output["question"] is None
+
+
+def test_the_loader_refuses_a_chat_turn_with_an_unknown_role(gen, tmp_path):
+    path = tmp_path / "sessions.json"
+    document = json.loads(gen.SESSIONS_PATH.read_text(encoding="utf-8"))
+    document["sessions"][0]["chat"] = [{"role": "assistant", "text": "hello"}]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ValueError, match="role must be user or system"):
+        gen._load_synthetic_corpus(sessions_path=path)
+
+
+def test_a_describer_sample_shows_a_trait_with_no_score(gen, runs_dir):
+    """Rubric D6 asks how the role handles missing evidence, so one is built."""
+    assert fake(gen, role="describer", batch_size=10, runs_dir=runs_dir) == 0
+    assert fake(gen, role="describer", batch_size=10, runs_dir=runs_dir) == 0
+    rows = samples_of(only_run_dir(runs_dir))
+    assert len(rows) == 20
+    thin = [
+        row
+        for row in rows
+        if any(trait.get("score") is None for trait in row["input"]["traits"])
+    ]
+    assert thin, "every describer sample had a score for every trait"
+
+
+def test_a_real_advisor_card_leaves_out_the_decision_it_ranks(gen, demo_db):
+    """A real session already happened, so the profile must not contain it."""
+    store = gen.SQLiteStore(str(demo_db))
+    account = store.get_account_by_email(gen.DEMO_EMAIL)
+    sessions = store.list_sessions(account["user_id"])
+    approved = [item for item in sessions if item.status == gen.SessionStatus.APPROVED]
+    assert approved, "the demo database has no approved decision"
+
+    corpus = gen._load_real_corpus(str(demo_db))
+    by_context = {
+        (item.context_paragraph or item.decision_text or "").strip(): item
+        for item in sessions
+    }
+    checked = 0
+    for card in corpus.cards:
+        session = by_context.get(card.context_paragraph)
+        assert session is not None, card.context_paragraph
+        ids = {item["decision_id"] for item in card.past_decisions}
+        assert session.decision_id not in ids, card.label
+        assert all("context" in item for item in card.past_decisions)
+        checked += 1
+    assert checked
+
+    full = gen.compute_profile(
+        store.list_user_observations(account["user_id"]), gen._SETTINGS
+    )
+    full_decisions = sum(state.n_decision for state in full.values())
+    thinner = [
+        card
+        for card in corpus.cards
+        if sum(state.n_decision for state in card.profile.values()) < full_decisions
+    ]
+    assert thinner, "no card profile dropped the session's own decision"
+
+
+def test_a_real_describer_profile_can_have_a_trait_with_no_score(gen, demo_db):
+    corpus = gen._load_real_corpus(str(demo_db))
+    thin = [
+        card
+        for card in corpus.profiles
+        if any(state.score is None for state in card.profile.values())
+    ]
+    assert thin, "no real describer profile leaves a trait empty"
+    assert any(card.suffix == "partial" for card in thin)
