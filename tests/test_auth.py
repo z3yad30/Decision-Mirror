@@ -3,8 +3,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import sqlite3
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -20,6 +22,21 @@ from decision_mirror.app.auth import (
     register_user,
 )
 from decision_mirror.app.deps import get_current_user
+
+
+def _database_bytes(connection: sqlite3.Connection) -> bytes:
+    """Read the database contents on Python 3.10 and 3.11+."""
+    serialize = getattr(connection, "serialize", None)
+    if serialize is not None:
+        return bytes(serialize())
+    with tempfile.TemporaryDirectory() as directory:
+        copy_path = Path(directory) / "database-copy.sqlite3"
+        target = sqlite3.connect(copy_path)
+        try:
+            connection.backup(target)
+        finally:
+            target.close()
+        return copy_path.read_bytes()
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +68,7 @@ def test_registration_login_hash_passwords_and_persist_only_token_hashes(caplog)
     ).fetchone()
     assert user_row["email"] == email.casefold()
     assert user_row["password_hash"] != password
-    assert password.encode() not in bytes(store.connection.serialize())
+    assert password.encode() not in _database_bytes(store.connection)
     token_hash = hashlib.sha256(created.access_token.encode("utf-8")).hexdigest()
     session_row = store.connection.execute(
         "SELECT token_hash, expires_at FROM auth_sessions WHERE token_hash = ?",
@@ -59,7 +76,7 @@ def test_registration_login_hash_passwords_and_persist_only_token_hashes(caplog)
     ).fetchone()
     assert session_row is not None
     assert created.access_token not in session_row["token_hash"]
-    assert created.access_token.encode() not in bytes(store.connection.serialize())
+    assert created.access_token.encode() not in _database_bytes(store.connection)
     assert timedelta(days=364, hours=23) < (
         datetime.fromisoformat(session_row["expires_at"])
         - datetime.now(timezone.utc)
