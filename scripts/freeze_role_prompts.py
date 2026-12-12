@@ -27,6 +27,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,7 +45,17 @@ from decision_mirror.advisory.prompt_registry import (  # noqa: E402
 
 PROMPTS_ROOT = ROOT / "prompts"
 RUNS_DIR = ROOT / "evaluation" / "roles" / "runs"
-DECIDING_PREFIX = ("item_",)
+# The items that decide pass, per sample kind: the same map the generator uses
+# for its sheet (scripts/generate_role_samples.py, DECIDING_ITEMS), and a test
+# keeps the two in step. Items 9 and 10 of the question checklist are recorded
+# but do not decide pass, so a reviewer may leave them blank.
+DECIDING_ITEMS: dict[str, tuple[str, ...]] = {
+    "question": tuple(f"item_{index}" for index in range(1, 9)),
+    "consolidation": ("item_C1", "item_C2", "item_C3", "item_C4"),
+    "ready": ("item_R1", "item_R2"),
+    "advice": tuple(f"item_A{index}" for index in range(1, 7)),
+    "description": tuple(f"item_D{index}" for index in range(1, 7)),
+}
 
 
 def _utc_now() -> str:
@@ -68,8 +79,6 @@ def _write_registry(role: str, prompts_root: Path, registry: dict[str, Any]) -> 
     with path.open("w", encoding="utf-8", newline="\n") as stream:
         stream.write(json.dumps(registry, ensure_ascii=False, indent=2) + "\n")
         stream.flush()
-        import os
-
         os.fsync(stream.fileno())
 
 
@@ -87,18 +96,25 @@ def _select(registry: dict[str, Any], version: str | None) -> dict[str, Any]:
     return entries[0]
 
 
-def _role_runs(role: str, runs_dir: Path) -> list[Path]:
+def _role_runs(role: str, runs_dir: Path) -> tuple[list[Path], list[Path]]:
+    """The role's real runs, and its fake runs, kept apart.
+
+    A ``--fake`` run is an offline smoke test, so its sheet cannot count as the
+    review that freezes a prompt: only samples from the real model can.
+    """
     if not runs_dir.exists():
-        return []
-    found = []
+        return ([], [])
+    real: list[Path] = []
+    fake: list[Path] = []
     for run_dir in sorted(path for path in runs_dir.iterdir() if path.is_dir()):
         manifest_path = run_dir / "manifest.json"
         if not manifest_path.exists():
             continue
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("role") == role:
-            found.append(run_dir)
-    return found
+        if manifest.get("role") != role:
+            continue
+        (fake if manifest.get("client") == "fake" else real).append(run_dir)
+    return (real, fake)
 
 
 def _open_reviews(run_dir: Path) -> tuple[int, int]:
@@ -113,10 +129,10 @@ def _open_reviews(run_dir: Path) -> tuple[int, int]:
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
     open_rows = 0
     for row in rows:
-        items = [name for name in row if name.startswith(DECIDING_PREFIX)]
-        decided = any((row.get(name) or "").strip() for name in items)
+        deciding = DECIDING_ITEMS.get((row.get("kind") or "").strip(), ())
+        answered = all((row.get(item) or "").strip() for item in deciding)
         status = (row.get("review_status") or "").strip().upper()
-        if not decided or status in {"", "PENDING"}:
+        if not deciding or not answered or status in {"", "PENDING"}:
             open_rows += 1
     return (len(rows), open_rows)
 
@@ -143,7 +159,7 @@ def freeze(
         raise PromptRegistryError(f"missing prompt file: {prompt_path}")
     sha256 = hashlib.sha256(prompt_path.read_bytes()).hexdigest()
 
-    runs = _role_runs(role, runs_dir)
+    runs, fake_runs = _role_runs(role, runs_dir)
     total_rows = 0
     open_rows = 0
     for run_dir in runs:
@@ -151,9 +167,16 @@ def freeze(
         total_rows += rows
         open_rows += still_open
     if total_rows == 0:
+        hint = (
+            f" ({len(fake_runs)} fake run(s) do not count: a prompt is frozen on "
+            "the real model's samples)"
+            if fake_runs
+            else ""
+        )
         raise PromptRegistryError(
-            f"no review sheet has any row for {role}: generate samples and have "
-            "them rated before freezing the prompt"
+            f"no review sheet from a real run has any row for {role}: generate "
+            f"samples with the real model and have them rated before freezing the "
+            f"prompt{hint}"
         )
     if open_rows and not force:
         raise PromptRegistryError(
