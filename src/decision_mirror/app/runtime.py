@@ -28,6 +28,11 @@ from decision_mirror.app.roles import (
 )
 from decision_mirror.common.config import Settings
 from decision_mirror.common.llm import DEFAULT_MODEL, ChatClient
+from decision_mirror.common.llm_retry import (
+    RetryingChatClient,
+    RetryingExtractionClient,
+    retry_policy_from_env,
+)
 from decision_mirror.retrieval.embedder import Embedder
 from decision_mirror.sessions.approval import ApprovalPipeline
 
@@ -119,9 +124,14 @@ def runtime_from_env() -> Runtime:
 
     version = os.getenv("DM_EXTRACTION_PROMPT", DEFAULT_EXTRACTION_PROMPT)
     prompt, sha256 = load_prompt(version)
-    chat_client = GroqChatClient()
+    # D5: every model call is retried with backoff on a rate limit, a timeout
+    # or a transient server error, and fails cleanly when the retries run out.
+    policy = retry_policy_from_env()
+    chat_client = RetryingChatClient(GroqChatClient(), policy=policy)
     return Runtime(
-        extraction_client=GroqClient(model=chat_client.model),
+        extraction_client=RetryingExtractionClient(
+            GroqClient(model=chat_client.model), policy=policy
+        ),
         chat_client=chat_client,
         embedder=embedder,
         prompt=prompt,
