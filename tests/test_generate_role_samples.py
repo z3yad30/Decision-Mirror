@@ -216,12 +216,14 @@ def test_the_profile_switch_makes_a_separate_run(gen, runs_dir):
         for path in dirs
     }
     assert set(by_mode) == {"on", "off"}
+    # The role leaves the key out when the switch is off, and the record now
+    # holds exactly what the role sent.
     assert all(
-        row["input"]["profile_summary"] is None
+        row["input"].get("profile_summary") is None
         for row in samples_of(by_mode["off"])
     )
     assert all(
-        row["input"]["profile_summary"] is not None
+        row["input"].get("profile_summary") is not None
         for row in samples_of(by_mode["on"])
     )
 
@@ -587,3 +589,71 @@ def test_the_two_sources_together_meet_the_f3_floor(gen, demo_db):
         assert combined >= 15, (role, combined)
         # The real source alone still has to be usable, not one sample.
         assert len(gen.build_plan(role, real, embedder=embedder)) >= 12, role
+
+
+def test_the_recorded_input_is_exactly_what_the_model_was_sent(gen, runs_dir):
+    """A reviewer must see what the role sent, not the plan's idea of it."""
+    for role in ("elicitation", "advisor", "describer"):
+        client = FakeChatClient([gen.OfflineReplies()], cycle=True)
+        assert (
+            gen.run_invocation(
+                role=role,
+                source="synthetic",
+                client=client,
+                batch_size=1,
+                delay=0,
+                runs_dir=runs_dir,
+            )
+            == 0
+        )
+        run_dir = [
+            path
+            for path in sorted(runs_dir.iterdir())
+            if path.is_dir()
+            and json.loads((path / "manifest.json").read_text(encoding="utf-8"))["role"]
+            == role
+        ][-1]
+        rows = samples_of(run_dir)
+        sent = json.loads(client.calls[0]["messages"][1]["content"])
+        assert rows[0]["input"] == sent, role
+
+
+def test_an_elicitation_input_carries_coverage_not_scores(gen, runs_dir):
+    """The role sends trait coverage only; the record must not claim more."""
+    assert fake(gen, batch_size=4, runs_dir=runs_dir) == 0
+    rows = samples_of(only_run_dir(runs_dir))
+    question = next(row for row in rows if row["kind"] == "question")
+    assert question["input"]["mode"] == "next_turn"
+    summary = question["input"]["profile_summary"]
+    assert summary, "the profile switch is on by default"
+    for area in summary.values():
+        assert set(area) == {"status", "decisions_seen"}
+
+
+def test_the_bare_command_skips_the_real_source_without_a_database(
+    gen, runs_dir, monkeypatch, capsys
+):
+    """`--role all --source all` is the default; it must not fail without --db."""
+    monkeypatch.setattr(gen, "RUNS_DIR", runs_dir)
+    code = gen.main(["--fake", "--batch-size", "1", "--delay", "0"])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "real source is skipped" in captured.err
+    manifests = [
+        json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+        for path in runs_dir.iterdir()
+        if path.is_dir()
+    ]
+    assert {item["source"] for item in manifests} == {"synthetic"}
+
+
+def test_sheet_kind_treats_a_ready_turn_as_a_ready_signal(gen):
+    assert (
+        gen._sheet_kind({"kind": "question", "output": {"ready": True, "question": None}})
+        == "ready"
+    )
+    assert (
+        gen._sheet_kind({"kind": "question", "output": {"ready": False, "question": "x"}})
+        == "question"
+    )
+    assert gen._sheet_kind({"kind": "advice", "output": {"ready": True}}) == "advice"
