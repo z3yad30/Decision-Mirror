@@ -105,14 +105,14 @@ model replies never reach a log line or an error message.
 
 | Test file | What it proves |
 |---|---|
-| `tests/test_llm_retry.py` | The policy, the backoff shape, jitter bounds, `Retry-After` handling (seconds and HTTP date), which failures are retried, that a 400 is not, that giving up reports the attempt count without leaking text, and that both wrappers pass their arguments through unchanged. |
+| `tests/test_retry_backoff.py` | The policy, the backoff shape, jitter bounds, `Retry-After` handling (seconds and HTTP date), which failures are retried, that a 400 is not, that giving up reports the attempt count without leaking text, and that both wrappers pass their arguments through unchanged. |
 | `tests/test_rate_limit_data_loss.py` | A simulated 429 is absorbed and the exchange is stored exactly once; a 429 that never clears returns a clean 503 and every row in the database is identical before and after; the same request then succeeds and is stored once; a timeout behaves the same way; approval keeps the decision text, stores no extraction and flags a retry. |
 | `tests/test_measure_latency.py` | The harness writes a marked dry-run report, never overwrites the measured one, fills this block without touching the rest of the file, and prints the table in the shape above. |
 
 Run them together:
 
 ```
-python -m pytest tests/test_llm_retry.py tests/test_rate_limit_data_loss.py tests/test_measure_latency.py -q
+python -m pytest tests/test_retry_backoff.py tests/test_rate_limit_data_loss.py tests/test_measure_latency.py -q
 ```
 
 ## What this does not cover

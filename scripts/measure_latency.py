@@ -5,7 +5,7 @@ Run it where the team's key is in ``.env``:
     python scripts/measure_latency.py --runs 5
 
 It calls every role N times against the configured model and writes the timing
-table to ``docs/design/d5_latency_report.md``, with the same numbers as JSON
+table to ``docs/design/latency_table.md``, with the same numbers as JSON
 beside it. Those numbers are what the report cites, so nothing here invents a
 duration: a table from a dry run is marked as a dry run and never overwrites
 the measured report.
@@ -73,7 +73,7 @@ from decision_mirror.extraction.prompt_loader import load_prompt  # noqa: E402
 from decision_mirror.profiling.aggregation import compute_profile  # noqa: E402
 from decision_mirror.profiling.self_consistency import compute_t06  # noqa: E402
 
-DEFAULT_REPORT = ROOT / "docs" / "design" / "d5_latency_report.md"
+DEFAULT_REPORT = ROOT / "docs" / "design" / "latency_table.md"
 TABLE_START = "<!-- d5:table:start -->"
 TABLE_END = "<!-- d5:table:end -->"
 EXTRACTION_PROMPT_VERSION = "v2.0"
@@ -501,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
         "--out",
         type=Path,
         default=DEFAULT_REPORT,
-        help="markdown report path (default docs/design/d5_latency_report.md)",
+        help="markdown report path (default docs/design/latency_table.md)",
     )
     parser.add_argument(
         "--dry-run",
