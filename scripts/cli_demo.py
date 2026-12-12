@@ -22,7 +22,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-CHECKPOINT = Path(".cli_demo_checkpoint.json")
 DEMO_EMAIL = "omar@example.com"
 DEMO_PASSWORD = "demo-password-123"
 
@@ -304,15 +303,34 @@ def show_t06(store, user_id: str) -> None:
     )
 
 
+def _paths(args) -> tuple[str, Path | None]:
+    """The database and the checkpoint for this run.
+
+    A real run keeps both in a stable place, so `--real --resume` finds the same
+    user and the same finished steps. A fake run always starts from nothing.
+    """
+    if args.db:
+        database = Path(args.db)
+        return str(database), database.with_suffix(".checkpoint.json")
+    if args.real:
+        database = Path(tempfile.gettempdir()) / "dm-cli-demo" / "demo.sqlite3"
+        return str(database), database.with_suffix(".checkpoint.json")
+    return str(Path(tempfile.mkdtemp(prefix="dm-cli-demo-")) / "demo.db"), None
+
+
 def run(args) -> int:
     from decision_mirror.app.schemas import (
         ApproveRequest,
         OpenSessionRequest,
     )
 
-    db_path = args.db or str(Path(tempfile.mkdtemp()) / "demo.db")
+    db_path, checkpoint_path = _paths(args)
+    resumable = args.real and checkpoint_path is not None
     svc, store = build_backend(args.real, db_path)
-    cp = Checkpoint(CHECKPOINT, enabled=args.real and args.resume)
+    cp = Checkpoint(
+        checkpoint_path or Path("."),
+        enabled=resumable and args.resume,
+    )
     ids = cp.data["ids"]
 
     if not cp.done("register"):
@@ -374,8 +392,8 @@ def run(args) -> int:
         },
     )
 
-    if CHECKPOINT.exists() and not args.keep_checkpoint:
-        CHECKPOINT.unlink()
+    if checkpoint_path is not None and checkpoint_path.exists() and not args.keep_checkpoint:
+        checkpoint_path.unlink()
     say("Demo finished OK")
     return 0
 
@@ -387,7 +405,26 @@ def main(argv=None) -> int:
     p.add_argument("--interactive", action="store_true", help="type the chat yourself")
     p.add_argument("--db", help="sqlite path (default: temp file)")
     p.add_argument("--keep-checkpoint", action="store_true")
-    return run(p.parse_args(argv))
+    args = p.parse_args(argv)
+
+    if args.resume and not args.real:
+        p.error("--resume belongs to a --real run; a fake run always starts fresh")
+    if args.real and not _groq_key():
+        print(
+            "GROQ_API_KEY is not set, so the real model cannot be used.\n"
+            "Run without --real for the fake run, or put the key in .env.",
+            file=sys.stderr,
+        )
+        return 2
+    return run(args)
+
+
+def _groq_key() -> bool:
+    """Whether a real run can start, reading .env the way the API does."""
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    return bool(os.getenv("GROQ_API_KEY"))
 
 
 if __name__ == "__main__":
