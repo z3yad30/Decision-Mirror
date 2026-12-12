@@ -20,10 +20,10 @@ folder's job.
 | Advisor | one ranking of the session's options | the context, the options, the profile, the T06 states, and the similar past decisions with their similarity |
 | Describer | one description of one profile | the scores and confidences it was sent |
 
-The Advisor gets **two samples per session**: one with the user's real evidence
-(profile, T06 and the similar decisions C3 returns), and one with no history at
-all, because the limited-history wording is exactly what the rubric asks the
-reviewers to check. The Describer gets one sample per profile: a user's full
+The Advisor gets **two samples per session**, and a session that appears in the
+plan always carries both: one with the user's real evidence (profile, T06 and
+the similar decisions C3 returns), and one with no history at all, because the
+limited-history wording is exactly what the rubric asks the reviewers to check. The Describer gets one sample per profile: a user's full
 history, the same user at one and two decisions, and (for a real database) the
 quiz-only state.
 
