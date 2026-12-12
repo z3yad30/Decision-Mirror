@@ -481,6 +481,15 @@ def test_advisor_plan_samples_both_evidence_states(gen):
     assert len(plan) == 20
     assert any(item.endswith("-evidence") for item in ids)
     assert any(item.endswith("-nohistory") for item in ids)
+    # Each session in the plan carries both of its samples.
+    sessions = {item.session_id for item in plan}
+    for session in sessions:
+        kinds = {
+            item.sample_id.rsplit("-", 1)[-1]
+            for item in plan
+            if item.session_id == session
+        }
+        assert kinds == {"evidence", "nohistory"}, (session, kinds)
     no_history = [item for item in plan if item.sample_id.endswith("-nohistory")]
     assert all(item.payload["similar_decisions"] == [] for item in no_history)
     assert all(item.payload["profile"]["T01"]["score"] is None for item in no_history)
