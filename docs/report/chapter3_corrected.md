@@ -1,9 +1,9 @@
-# Decision Mirror: Chapter 3 Architecture and Design (Corrected draft 2)
+# Decision Mirror: Chapter 3 Architecture and Design (Corrected draft 3)
 
-**Date:** 10 Dec 2026 · **Owner of this revision:** Abdelhakam (F5) · **Base:** `Decision Mirror Chapter 3 Architecture and Design (Draft)`, 19 Nov 2026
-**Status:** DRAFT for team-lead review. Design facts below were checked against `main` of `z3yad30/Decision-Mirror` on 10 Dec 2026. Items marked **[pending]** are designed but were not on `main` on that date. No latency figure is given because none has been measured.
+**Date:** 12 Dec 2026 · **Owner of this revision:** Abdelhakam (F5) · **Base:** `Decision Mirror Chapter 3 Architecture and Design (Draft)`, 19 Nov 2026
+**Status:** DRAFT for team-lead review. Design facts below were checked against `main` of `z3yad30/Decision-Mirror` at commit `7664fd2` on 12 Dec 2026 (864 tests passed, 2 skipped, 0 failed). Anything not on `main` at that commit is stated as "not wired" or "not yet verified". Latency figures come from one measured run (section 3.8); the Describer was not measured.
 
-> **What changed from draft 1:** the technology stack is now what was built (SQLite, embeddings in SQLite, local embedding model, `gpt-oss-120b`, React decided, no Docker); the API surface lists the 14 real routes, marked [pending] until D3 is merged; the data design has 9 tables; Task 4 contracts are frozen; the evaluation plan carries real retrieval and Task 4 evidence. Section 3.10 lists every deviation from draft 1 with its reason.
+> **What changed from draft 1:** the technology stack is now what was built (SQLite, embeddings in SQLite, local embedding model, `gpt-oss-120b`, React decided, no Docker); the API surface lists the 14 real routes (D3 is merged); the data design has 9 tables; Task 4 contracts are frozen; the evaluation plan carries real retrieval and Task 4 evidence. Section 3.10 lists every deviation from draft 1 with its reason.
 
 ---
 
@@ -28,22 +28,22 @@ FastAPI backend (app/api.py → app/services.py; user scoping in app/deps.py)
 
 > **Figure.** Redraw the architecture figure from the draft PDF (it showed 4 layers and 8 modules) with the stack above. **Not done in this draft.**
 
-Extraction is the Task 4 module and the only one with a frozen contract and measured evidence. The Elicitation, Advisor and Describer roles are implemented or being implemented as designs to be evaluated by the F3 human review; their results will be reported as preliminary.
+Extraction is the Task 4 module and the only one with a frozen contract and measured evidence. The Elicitation, Advisor and Describer roles are implemented on `main`; their quality has not been evaluated yet. The F3 human review will do that and its results will be reported as preliminary. The Describer module is not yet wired into `GET /profile`.
 
 ## 3.2 Modules and responsibilities
 
 The four LLM roles are separate system prompts called through the same LLM client. What each role is allowed to see is a design decision, not a convenience. Role prompts are loaded through a registry that hashes them, marks them draft or frozen, and gives each role only its own prompt (`advisory/prompt_registry.py`).
 
-| Module | Type | Responsibility | What it sees | Requirements | State on `main`, 10 Dec |
+| Module | Type | Responsibility | What it sees | Requirements | State on `main`, 12 Dec (`7664fd2`) |
 |---|---|---|---|---|---|
 | Elicitation | LLM role | Asks open, non-leading questions; consolidates the chat into one decision text and options from the user's words | Profile, relevant past decisions, the current chat | FR-04, FR-05, FR-06 | `advisory/elicitation.py` merged |
-| Advisor | LLM role | Describes pattern and tension, ranks options with a justification; never decides | Profile, retrieved decisions, consolidated context and options | FR-12, FR-13, FR-14 | Prompt folder exists; `advisory/advisor.py` **[pending]** |
+| Advisor | LLM role | Describes pattern and tension, ranks options with a justification; never decides | Profile, retrieved decisions, consolidated context and options | FR-12, FR-13, FR-14 | `advisory/advisor.py` merged; prompt still draft |
 | Extraction | LLM role | Extracts T01–T05 with evidence and situational factor (Task 4) | The user's own words only, through the whitelisted payload | FR-08, FR-09, FR-10 | Frozen, evaluated |
-| Describer | LLM role | Restates trait numbers as a short description, without judging | Trait scores and confidences only | FR-21 | Prompt folder exists; `advisory/describer.py` **[pending]** |
+| Describer | LLM role | Restates trait numbers as a short description, without judging | Trait scores and confidences only | FR-21 | `advisory/describer.py` merged and tested alone; **not called from `app/`**, so `GET /profile` returns a fixed sentence; prompt still draft |
 | Quiz | Code | Serves the 25 scenarios; converts answers to initial trait values by fixed lookup (anchors 0.1, 0.3, 0.5, 0.7, 0.9), no LLM | Quiz content and the user's answers | FR-02, FR-03 | Merged |
 | Retrieval | Code | Finds relevant approved past decisions of one user by embedding similarity | Approved decisions and their vectors | FR-11 | Merged (`retrieval/retrieval.py`) |
 | Session manager | Code | Stores sessions and chats; runs pending, approved, rejected and the 7-day reminder; on approval runs extraction and the embedding step | Sessions and chat messages | FR-07, FR-10, FR-15, FR-16, FR-17, FR-24 | Merged (`sessions/state.py`, `sessions/approval.py`) |
-| Scores and T06 | Code | Computes current trait scores, confidence and T06 from the append-only history | Approved decisions' observations | FR-18, FR-19, FR-20 | Merged (`profiling/`) |
+| Scores and T06 | Code | Computes current trait scores, confidence and T06 from the append-only history | Approved decisions' observations | FR-18, FR-19, FR-20 | Engine merged (`profiling/`). `get_profile` in `src/decision_mirror/app/services.py` returns T06 hard-coded as hidden |
 | Accounts | Code | Registers users with an accepted privacy notice, hashes passwords (Argon2), issues and checks bearer tokens | Account rows | FR-01, FR-25 | Merged (`app/auth.py`, `app/deps.py`) |
 
 The dashboard is part of the web app and reads from Scores and T06, the history and the Describer; it holds no logic of its own (FR-22, FR-23).
@@ -87,15 +87,15 @@ Each module exposes one function behind a documented input and output. The Extra
 | Extraction | `decision_id`, `source_type`, `decision_text`, `ontology_version`, `language`; no history | `decision_id`, `extraction_status`, exactly six trait objects (score or null, confidence, evidence quotes, situational factor, context notes); the pipeline adds prompt and model versions | Frozen (Task 4) |
 | Elicitation | Profile summary, retrieved past decisions, chat so far | Next question, or a ready signal; on consolidation one decision text and the options from the user's own words, with every quote checked verbatim against the chat | Implemented |
 | Retrieval | `user_id`, current context, `k` | Relevant approved decisions with date, text, traits observed and similarity; empty list if none reaches the minimum | Implemented |
-| Advisor | Trait scores with confidences, T06, retrieved decisions, context, options | Strict JSON: pattern, tension, ranking of every option exactly once with justification citing only supplied trait or decision ids; validator rejects skipped options, unknown citations and judgment words | **[pending]** |
+| Advisor | Trait scores with confidences, T06, retrieved decisions, context, options | Strict JSON: pattern, tension, ranking of every option exactly once with justification citing only supplied trait or decision ids; validator rejects skipped options, unknown citations and judgment words | Implemented |
 | Session manager | Events: create, close, approve, reject, remind | Status and the dates | Implemented, tested |
 | Scores and T06 | `user_id` | Score and confidence per trait; T06 per trait with usable count, tier and shift flag | Implemented |
-| Describer | Trait scores and confidences only | Short description; validator rejects any number or trait not supplied, judgment words and long text, and forces low-confidence traits to be described as tentative | **[pending]** |
+| Describer | Trait scores and confidences only | Short description; validator rejects any number or trait not supplied, judgment words and long text, and forces low-confidence traits to be described as tentative | Module implemented; not wired into `GET /profile` |
 | Quiz | The user's answers | Initial observations with `source = quiz`, confidence 0.30 | Implemented |
 
-**API surface [pending] (14 routes in `app/api.py`, contract in `docs/design/openapi.json`).** Every route except register and login requires a bearer token and is scoped to that user by one shared dependency.
+**API surface (14 routes in `app/api.py`, contract in `docs/design/openapi.json`).** Every route except register and login requires a bearer token and is scoped to that user by one shared dependency.
 
-> **[pending] Provisional contract.** The routes below exist in `app/api.py`, but D3 (error handling, endpoint success and failure tests, and the final `openapi.json`) has not been merged. Treat this table as provisional until D3 is merged; any difference in the final OpenAPI must be corrected here. Requirement links for the API are therefore not verified yet.
+> D3 is merged: each endpoint has a success and a failure test in `tests/test_api_endpoints.py`, and `tests/test_day0_contracts.py` checks the exported OpenAPI against a fresh export (it needs the pinned FastAPI version). The frontend has no automated tests, so the screen side of each row is not verified.
 
 | Endpoint | Purpose | Requirements |
 |---|---|---|
@@ -155,11 +155,11 @@ Two weaknesses a reviewer should expect to see stated: bearer tokens live for 36
 
 ## 3.7 Requirement traceability
 
-The full table is in `traceability_table.md`. Rule for Gate 4: **every requirement row links to a passing test, or says "not yet verified".** A row never says "verified" for something that has not been run. Test names are taken from the repository; pass status is recorded only after a run on a fresh clone (Day 7).
+The full table is in `traceability_table.md`. Rule for Gate 4: **every requirement row links to a passing test, or says "not yet verified".** A row never says "verified" for something that has not been run. Test names are taken from the repository; pass status is recorded from the run on a fresh clone at commit `7664fd2` on 12 Dec (864 passed, 2 skipped). Re-run after the last merge.
 
 ## 3.8 Evaluation plan and evidence so far
 
-The system uses an LLM and does not train a model, so classical train, validation and test accuracy does not apply to it as a whole. Evaluation combines offline metrics for extraction with human evaluation for the conversational parts. Thresholds for Task 4 were defined before the runs; nothing below is a claim of validity.
+The system uses an LLM and does not train a model, so classical train, validation and test accuracy does not apply to it as a whole. Evaluation combines offline metrics for extraction with human evaluation for the conversational parts. The 13 Task 4 thresholds were written down before the runs and approved by the team lead on 2026-12-09, after the runs; nothing below is a claim of validity.
 
 | Component | What is evaluated | Method | Evidence so far |
 |---|---|---|---|
@@ -169,6 +169,7 @@ The system uses an LLM and does not train a model, so classical train, validatio
 | Advisor | Explanation quality, consistency with the profile, absence of verdict language | Rubric rating by two reviewers who did not build the role; automatic validator tests | F3, not done yet |
 | Describer | Number accuracy, no judgment | Same, plus validator tests | F3, not done yet |
 | T06 | Correct tiers, situational exclusion, shift flag | Unit tests on synthetic histories with known answers; shift parameters calibrated on 14 synthetic histories (14/14 agreement at window 3, threshold 0.15) | Tests exist. **The 14/14 is an in-sample fit:** the parameters were chosen on the same 14 histories that score them |
+| Latency (NFR-08) | Time for one full role call, including any retry | `scripts/measure_latency.py`, 5 runs per role, `openai/gpt-oss-120b`, 12 Dec 2026, one machine and network | p50 / p95 in ms: next_turn 5,803 / 6,960; consolidate 4,713 / 7,186; advise 18,737 / 26,159; extraction 29,270 / 33,719. 0 retries, 0 failures. **Extraction p95 is over the proposed 30 s**; with 5 runs p95 equals the maximum. **Describer not measured** |
 | Whole system | Usefulness and clarity as judged by users | Team trial of 2 to 3 real decisions per person with a short rating form (F4) | Not done yet; results will be reported as preliminary |
 
 The extraction results come from one model on one provider and from quiz answers that are easier than real narratives, so they overstate real-world accuracy; the report says so. Synthetic histories used for tests and demos are labelled as synthetic everywhere.
@@ -199,12 +200,12 @@ The extraction results come from one model on one provider and from quiz answers
 | 9 | 7 entities / later 8 tables | 9 tables (adds `decision_embeddings`, `auth_sessions`; `password_hash` column) | Embeddings and login | Update the ER diagram |
 | 10 | Quiz "scored against 25-scenario gold set" with an LLM implied | Quiz graded by fixed-anchor lookup, no LLM; test that all 125 answer records match gold | Cheaper, deterministic | Quiz scoring is a lookup, not an AI result |
 | 11 | Recency weighting in aggregation | Recency off in v1 | Not needed for Phase 1 | Chapter 1 FR-19 corrected |
-| 12 | 24 requirements | 25 (FR-25 privacy notice) | Required by the privacy design | Needs approval |
+| 12 | 24 requirements | 25 (FR-25 privacy notice) | Required by the privacy design | Implemented and traced (`traceability_table.md`) |
 | 13 | Auth "token-based sessions" | 365-day bearer tokens, hashed in the database | Simplicity | Long lifetime; no rotation |
-| 14 | Extraction contract "to be frozen" | Frozen, hash-checked | Task 4 closed with conditions | Task 4 readiness is "ready with conditions"; the thresholds were approved and the approval line signed by the team lead on 2026-12-09 (F2) |
+| 14 | Extraction contract "to be frozen" | Frozen, hash-checked | Task 4 closed with conditions | Task 4 readiness is "ready with conditions"; the thresholds were written before the runs; the team lead approved them and signed the approval line on 2026-12-09, after the runs (F2) |
 
 ---
 
 ## Appendix A: source files for this revision
 
-`docs/tasks/task-4-llm-extraction/06_evaluation_report.md` · `docs/design/aggregation_policy.md` · `docs/design/t06_policy.md` · `docs/design/privacy_notice_draft.md` · `docs/design/security_pass_report.md` · `docs/design/openapi.json` · `docs/tasks/task-6-roles/retrieval_threshold.md` · `docs/tasks/task-6-roles/retrieval_model_choice.md` · `src/decision_mirror/storage/sqlite_store.py` · `src/decision_mirror/app/api.py` · `src/decision_mirror/app/auth.py` · `requirements.txt`
+`docs/tasks/task-4-llm-extraction/06_evaluation_report.md` · `docs/design/aggregation_policy.md` · `docs/design/t06_policy.md` · `docs/design/privacy_notice_draft.md` · `docs/design/security_pass_report.md` · `docs/design/latency_table.md` · `docs/design/openapi.json` · `docs/tasks/task-6-roles/retrieval_threshold.md` · `docs/tasks/task-6-roles/retrieval_model_choice.md` · `src/decision_mirror/storage/sqlite_store.py` · `src/decision_mirror/app/api.py` · `src/decision_mirror/app/auth.py` · `requirements.txt`

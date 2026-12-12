@@ -1,7 +1,7 @@
-# Decision Mirror: Chapter 1 Analysis (Corrected draft 2)
+# Decision Mirror: Chapter 1 Analysis (Corrected draft 3)
 
-**Date:** 10 Dec 2026 · **Owner of this revision:** Abdelhakam (F5) · **Base:** `Decision Mirror Chapter 1 Analysis (Draft)`, 18 Nov 2026
-**Status:** DRAFT for team-lead review. Every number marked *measured* comes from the Task 4 evaluation report (`docs/tasks/task-4-llm-extraction/06_evaluation_report.md`, version on `main` after F2 closed on 9 Dec 2026, in which the team lead approved the thresholds and signed the approval line on 2026-12-09). Every other value is still proposed.
+**Date:** 12 Dec 2026 · **Owner of this revision:** Abdelhakam (F5) · **Base:** `Decision Mirror Chapter 1 Analysis (Draft)`, 18 Nov 2026
+**Status:** DRAFT for team-lead review. Every number marked *measured* comes from the Task 4 evaluation report (`docs/tasks/task-4-llm-extraction/06_evaluation_report.md`, version on `main` after F2 closed). Test and latency statements come from the 12 Dec 2026 run on `main` at `7664fd2` (864 passed, 2 skipped, 0 failed) and from `docs/design/latency_table.md`; the row-by-row status is in `traceability_table.md`. The thresholds were written before the runs and approved by the team lead on 2026-12-09, after the runs (see section 1.2). Every other value is still proposed.
 
 > **What changed from draft 1:** the model is `openai/gpt-oss-120b` on Groq (not 20b); the extraction contract v1.0 and prompt v2.0 are frozen; Task 4 objectives now carry measured values with sample sizes and 95% intervals; FR-03, FR-19 and the language assumption were corrected to match the code; FR-25 (privacy notice at sign-up) was added; the risk list was rewritten. See Appendix A for the full change list.
 
@@ -17,7 +17,7 @@ The central technical risk was whether an LLM can extract trait scores reliably 
 
 ## 1.2 Measurable objectives
 
-Six objectives cover Phase 1. O1 to O4 are the Task 4 readiness criteria. Their thresholds were approved by the team lead on 2026-12-09, as recorded in §7 and the approval line of the Task 4 evaluation report. The approval covers the thresholds and the readiness decision "Ready with conditions"; it does not turn the results into validation.
+Six objectives cover Phase 1. O1 to O4 are the Task 4 readiness criteria. The 13 thresholds were written down before the runs (`04_evaluation_method.md`, marked proposed, with the rule not to change them after seeing results). The runs were on 2026-10-26 (dev) and 2026-10-28 (held-out). The team lead approved the thresholds on 2026-12-09, after the runs, and signed the approval line in §11 of the Task 4 evaluation report (§7 repeats the date). The approval confirms thresholds already written and the readiness decision "Ready with conditions"; it was not given before the runs and it does not turn the results into validation.
 
 | ID | Objective | Measure | Target | Measured (dev, n) | Measured (held-out, n) | Status |
 |---|---|---|---|---|---|---|
@@ -27,8 +27,8 @@ Six objectives cover Phase 1. O1 to O4 are the Task 4 readiness criteria. Their 
 | O2c | Mean absolute error | MAE | ≤ 0.150 | 0.073 [0.053, 0.094] | 0.069 [0.044, 0.094] | Met |
 | O3 | Ground every score in the user's own words | Evidence-quote grounding | ≥ 98% | 100.0% (168/168 quotes) | 100.0% (93/93 quotes) | Met, with a post-hoc caveat (below) |
 | O4 | Separate situational constraints from stable traits | Situational-factor recall, organic set | ≥ 80% | 100.0% (3/3) | 100.0% (1/1) | **Not demonstrated**: 4 positive cases in total |
-| O5 | Compute T06 from approved history with honest confidence | Synthetic histories: hidden below 4 usable decisions, moderate 4–7, strong 8+ | All synthetic cases pass | Unit tests on synthetic histories exist (`tests/test_self_consistency.py`); to be run and cited on Day 7 | n/a | Not yet verified in this report |
-| O6 | Run the loop Present, Retrieve, Converse, Advise end to end | Omar reference scenario runs through every module without manual steps | Scenario passes | Gate 2 (Sat 12 Dec) and F1 | n/a | Not yet verified |
+| O5 | Compute T06 from approved history with honest confidence | Synthetic histories: hidden below 4 usable decisions, moderate 4–7, strong 8+ | All synthetic cases pass | Engine tests on synthetic histories pass (`tests/test_self_consistency.py`, `tests/test_gate1_profile_engine.py`; 12 Dec run) | n/a | Engine verified. **T06 shown through `GET /profile` is not yet verified**: `get_profile` returns T06 hard-coded as hidden |
+| O6 | Run the loop Present, Retrieve, Converse, Advise end to end | Omar reference scenario runs through every module without manual steps | Scenario passes | Gate 2 (Sat 12 Dec) and F1. `scripts/cli_demo.py` is on `main` and `tests/test_cli_demo.py` passes (10 tests); the Gate 2, Omar and Gate 3 tests are not on `main` at `7664fd2` | n/a | Not yet verified |
 
 **Caveats that must stay next to these numbers:**
 
@@ -110,7 +110,7 @@ The 25 Phase 1 requirements below are numbered for the traceability table (`trac
 | FR-24 | The system shall show a scrollable history of sessions, each with its name, context paragraph, decision and saved chat | Sessions, Dashboard | F11 |
 | FR-25 **(new)** | The system shall show a privacy notice at sign-up, requiring acceptance before an account is created, stating that decision text is sent to an external LLM provider | Accounts | F1 |
 
-*Why FR-19 and FR-25 changed.* `docs/design/aggregation_policy.md` states recency is unused in v1, so draft 1's "weighting by confidence and recency" is false for the delivered system. FR-25 exists in the code (`accepted_privacy_notice` on register, tested in `tests/test_auth.py`) and had no requirement behind it. **Team lead to approve FR-25 and the FR-19 wording.**
+*Why FR-19 and FR-25 changed.* `docs/design/aggregation_policy.md` states recency is unused in v1, so draft 1's "weighting by confidence and recency" is false for the delivered system. FR-25 exists in the code (`accepted_privacy_notice` on register, tested in `tests/test_auth.py`) and had no requirement behind it. Both are implemented and traced in `traceability_table.md` (FR-19: verified; FR-25: partly, notice screen and final notice text not yet verified).
 
 ## 1.6 Non-functional requirements
 
@@ -121,14 +121,14 @@ Targets marked proposed are confirmed by measurement only where the table says s
 | NFR-01 | Explainability | Every trait score shown to the user shall link to at least one evidence quote from that user's own text | Grounding rate from Task 4 (100% dev and held-out after normalizer fix) | Measured for extraction; UI link tested only with E7 |
 | NFR-02 | Non-judgment | System output shall describe patterns and shall not judge the user or the decision | Validators (Advisor, Describer), prompt review checklist, F3 sampled review | F3 not done yet |
 | NFR-03 | Privacy | Each user's profile, history and chats shall be visible only to that user; data in transit shall be encrypted; stored with access control | Access-control tests, isolation tests, security pass | Isolation tested. **Encryption in transit is not delivered locally** (HTTP, section 3.10). Stored data is not encrypted at rest |
-| NFR-04 | Data control | A user shall be able to delete their profile, history, chats and vectors | `tests/test_account_deletion.py` | Test exists |
+| NFR-04 | Data control | A user shall be able to delete their profile, history, chats and vectors | `tests/test_account_deletion.py` and four more | Verified (automated), 12 Dec run |
 | NFR-05 | Security | The system shall resist prompt injection in user text, shall not send non-whitelisted fields to the LLM, and API keys shall never be stored in the repository | Edge-case replay, leakage tests, secrets scan, OWASP LLM Top 10 review | Replay and scan tests exist; OWASP review not done |
-| NFR-06 | Reliability | A malformed or failed LLM response shall never reach the profile; the user is told the step failed and can retry | Contract tests with malformed examples; approval retry tests | Test exists |
-| NFR-07 | Reproducibility | Every stored extraction shall record the prompt version, prompt hash and model version, added by the pipeline and not by the model | Registry and envelope checks | Test exists |
-| NFR-08 | Performance | Extraction and advisor responses should complete within a time acceptable for interactive chat (proposed: under 30 seconds) | Latency measured with the real model (D5) | **Not measured yet.** No number may be written before D5 runs |
+| NFR-06 | Reliability | A malformed or failed LLM response shall never reach the profile; the user is told the step failed and can retry | Contract tests with malformed examples; approval retry tests | Verified (automated), 12 Dec run |
+| NFR-07 | Reproducibility | Every stored extraction shall record the prompt version, prompt hash and model version, added by the pipeline and not by the model | Registry and envelope checks | Verified (automated), 12 Dec run |
+| NFR-08 | Performance | Extraction and advisor responses should complete within a time acceptable for interactive chat (proposed: under 30 seconds) | Latency measured with the real model (D5), 5 runs per role, 12 Dec 2026 | **Partly met.** Advisor p95 26.2 s; extraction p50 29.3 s, p95 33.7 s (over 30 s; with 5 runs p95 equals the maximum); elicitation p95 7.0 s and 7.2 s. **Describer not measured** |
 | NFR-09 | Modularity | Each module shall be replaceable behind a documented contract | Architecture review; module tests | Review not done |
-| NFR-10 | Honest uncertainty | Where evidence is insufficient the system shall say so instead of showing a default value; synthetic or demo data shall be labelled as such | Null-handling tests; demo review | Test exists |
-| NFR-11 | Cost and limits | The system shall tolerate provider rate limits without losing user data | Retry/backoff test with simulated rate limit (D5) | Not built yet at this date |
+| NFR-10 | Honest uncertainty | Where evidence is insufficient the system shall say so instead of showing a default value; synthetic or demo data shall be labelled as such | Null-handling tests; demo review | Engine and validator tests pass; the screen text and the chart label are not yet verified |
+| NFR-11 | Cost and limits | The system shall tolerate provider rate limits without losing user data | Retry/backoff test with simulated rate limit (D5) | Verified (automated) for simulated limits; the real-model run saw 0 retries |
 
 ## 1.7 System models
 
@@ -158,14 +158,13 @@ Targets marked proposed are confirmed by measurement only where the table says s
 
 **Open decisions for the team lead**
 
-Closed since draft 1: the Task 4 thresholds and report were approved by the team lead on 2026-12-09 (F2). Also closed (from the Phase 1 Finalize plan): frontend is React; SQLite only; retrieval by embeddings in SQLite; quiz graded by lookup; Elicitation sees the profile, and the team returns to chat-only only if the F3 review of questions fails; failed extraction leaves the decision approved and flagged.
+Closed since draft 1: the Task 4 thresholds, written before the runs, were approved by the team lead on 2026-12-09, after the runs (F2). Also closed (from the Phase 1 Finalize plan): frontend is React; SQLite only; retrieval by embeddings in SQLite; quiz graded by lookup; Elicitation sees the profile, and the team returns to chat-only only if the F3 review of questions fails; failed extraction leaves the decision approved and flagged.
 
 Still open:
 
 - Decide how O2a should be stated given the cluster intervals.
 - Decide how much weight approved Advisor suggestions carry (currently none).
 - Confirm English-only for Phase 1 and decide what the UI does with non-English input.
-- Approve FR-25 and the FR-19 wording.
 - Confirm that Phase 1 trials need no ethics or supervisor sign-off beyond the privacy notice.
 
 ---
@@ -176,8 +175,8 @@ Still open:
 |---|---|---|
 | Header | Model is `openai/gpt-oss-120b`; contracts v1.0 and prompt v2.0 frozen | `06_evaluation_report.md` §3 |
 | 1.1 | Task 4 result stated as measured and narrow | §6, §10 of the report |
-| 1.2 | Added measured values, n, 95% intervals, cluster-bootstrap caveat, normalizer caveat; approval statement aligned to the report on `main` (approved 2026-12-09) | §6, §7, §11, post-freeze addendum |
+| 1.2 | Added measured values, n, 95% intervals, cluster-bootstrap caveat, normalizer caveat; approval statement aligned to the report on `main` (thresholds written before the runs; approved 2026-12-09, after the runs) | §6, §7, §11, post-freeze addendum |
 | 1.4 | Corrected administrator access statement; rewrote language assumption | `privacy_notice_draft.md`; `retrieval_model_choice.md` |
 | 1.5 | FR-03, FR-19 changed; FR-11, FR-17, FR-20, FR-21, FR-22 clarified; FR-25 added | `aggregation_policy.md`, `config.py`, `tests/test_auth.py` |
-| 1.6 | Added verification status per NFR; NFR-03 and NFR-08 flagged | section 3.10 |
+| 1.6 | Added verification status per NFR; NFR-03 and NFR-08 flagged; 12 Dec update: NFR-08 now carries the measured latency, NFR-11 and the "test exists" rows carry the 12 Dec run | section 3.10, `latency_table.md`, `traceability_table.md` |
 | 1.8 | Risks rewritten; four new risks; open decisions updated | `wp5_human_review_summary.md`; `run_extraction.py` |
