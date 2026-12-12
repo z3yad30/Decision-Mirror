@@ -23,11 +23,27 @@ folder's job.
 The Advisor gets **two samples per session**, and a session that appears in the
 plan always carries both: one with the user's real evidence (profile, T06 and
 the similar decisions C3 returns), and one with no history at all, because the
-limited-history wording is exactly what the rubric asks the reviewers to check. The Describer gets one sample per profile: a user's full
-history, the same user at one and two decisions, and (for a real database) the
-quiz-only state.
+limited-history wording is exactly what the rubric asks the reviewers to check.
+The no-history sample really is sent an empty profile and empty T06 states, and
+a test reads the request the role made to prove it.
 
-Similar past decisions follow C3's own rule: the shared embedding text, the
+A sample built from a **real** session is retrospective: the decision in it has
+already been made, so the sample cannot be a true prediction. The profile sent
+with it leaves that session's own decision out (the same way its past decisions
+do), so the role is never shown the answer it is asked to rank, but the chat
+still happened before the ranking. Read a real Advisor sample as "would this
+ranking have been defensible given the history before it", not as a forecast,
+and prefer the synthetic sessions when the question is prediction.
+
+The Describer gets one sample per profile: a user's full history, the same user
+at one and two decisions, the quiz-only state, and one profile where a trait has
+no evidence at all (rubric D6 asks how the role words that, so the review needs
+one). When the person's own history leaves a trait empty that state is used as
+it is; otherwise the label names the trait that was left out.
+
+Similar past decisions follow C3's own rule: the shared embedding text over both
+parts the app embeds (the decision's own words and the context paragraph it came
+from), the
 embedding model from `DM_EMBEDDING_MODEL` (or the Day 1 default), the threshold
 `MIN_SIMILARITY = 0.45` from
 [`retrieval_threshold.md`](../../docs/tasks/task-6-roles/retrieval_threshold.md),
@@ -42,8 +58,13 @@ reviewer can judge the output without re-running anything.
 
 ## What is here
 
-- `sessions/synthetic_sessions.json` - 16 invented sessions (two in Arabic, one
-  with no chat yet, one with three options). Each session names the synthetic
+- `sessions/synthetic_sessions.json` - 17 invented sessions (two in Arabic, one
+  with no chat yet, one with three options, one after a long conversation). A
+  chat entry that is a plain string is a line from the person; an entry with a
+  `role` and `text` is a question the assistant already asked, so those sessions
+  alternate the way a real one does. One session has used up all six questions,
+  which is what makes the role's "ready" guard reviewable: that sample's chat
+  holds the six earlier questions and the role must stop without asking again. Each session names the synthetic
   user in `data/processed/synthetic_users_v1.json` whose profile and decision
   history it carries, so no profile number is invented here. Everything is
   labelled `SYNTHETIC_TEST_DATA_NOT_MEASURED` and the loader refuses anything
@@ -139,6 +160,9 @@ python scripts/generate_role_samples.py --summary
 It prints per-run, per-kind counts (reviews filled, passes, Yes/No per item)
 and marks everything preliminary. Before any review exists it prints that
 nothing is reported before it exists, rather than a zero that could be quoted.
+`--fake` runs are skipped and counted in one line at the end, so a smoke test is
+never tallied next to a real run. If both reviewer slots of a sample carry the
+same `reviewer_name`, the tally prints an independence warning for that run.
 
 ## Freezing the prompts after the review
 
@@ -150,13 +174,23 @@ python scripts/freeze_role_prompts.py --role advisor --dry-run
 python scripts/freeze_role_prompts.py --role all
 ```
 
-`freeze_role_prompts.py` refuses while any review row for that role is still
-unfilled, and a `--fake` run's sheet never counts: only samples from the real
-model can freeze a prompt. It computes the SHA-256 from the prompt file itself,
-writes it into the registry with the status `frozen`, records the runs the
-review came from and the date, and adds a line to that role's `CHANGELOG.md`. It
-never rewrites a frozen hash. `--force` exists for a review the lead accepts as incomplete and says so
-in the registry entry (`"review_complete": false`).
+`freeze_role_prompts.py` refuses unless three things hold:
+
+- at least **15 finished samples** of that role came from real runs (`status` =
+  `ok` in `samples.jsonl`); a `--fake` run never counts, and a sample the role's
+  validator rejected was never rated, so it does not count either;
+- **every one of those samples came from the prompt file being frozen**: its
+  recorded `prompt_sha256` has to equal the file's own hash. A sample made from
+  another version, or a fabricated hash, is refused with the mismatched sample
+  named;
+- no review row for that role is still unfilled.
+
+It computes the SHA-256 from the prompt file itself, writes it into the registry
+with the status `frozen`, records the runs the review came from, the sample count
+and the date, and adds a line to that role's `CHANGELOG.md`. It never rewrites a
+frozen hash. `--force` exists for a review the lead accepts as incomplete (rows
+left blank) and says so in the registry entry (`"review_complete": false`); it
+does not lower the 15-sample floor or the prompt-identity check.
 
 ## Limits to keep in mind
 
@@ -173,3 +207,12 @@ in the registry entry (`"review_complete": false`).
   cannot reach 15 prints a warning instead of pretending.
 - **Two reviewers, small samples.** Every count is preliminary; nothing here is
   a measurement of the roles.
+- **Reviewer independence is not enforced.** The sheet has two slots, but
+  nothing stops one person filling both. `--summary` flags a sample whose two
+  slots carry the same `reviewer_name`, and the freeze step does not check it.
+  If the lead wants independent reviews, the slots have to be given to two
+  people and that is checked by hand.
+- **The full test suite rewrites three tracked files.** `tests/test_supplementary.py`
+  regenerates `evaluation/results/*/supplementary_metrics.json` on every run
+  (on `main` too, not only on this branch). After running the suite, put them
+  back with `git checkout -- evaluation/results/` before committing anything.
