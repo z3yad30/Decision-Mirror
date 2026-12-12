@@ -67,7 +67,10 @@ python scripts/generate_role_samples.py --role all --source synthetic --batch-si
 ```
 
 `--role` and `--source` default to `all`. With no `--db`, `--source all` skips
-the real source and says so, so the bare command still works.
+the real source and says so, so the bare command still works. The other flags
+are `--model`, `--delay` (seconds between model calls), `--new-run` (start a
+fresh run directory instead of resuming) and `--user` (a user id instead of
+`--email`); `--help` lists them all.
 
 Repeat the last command until each run prints `RUN COMPLETE`. Every sample is on
 disk before the next one is requested, so a quota stop costs nothing:
