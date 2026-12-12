@@ -10,15 +10,17 @@ Every number below is copied from a source file in the repository or from a run 
 
 | Field | Value |
 |---|---|
-| Repository / commit | `z3yad30/Decision-Mirror`, `main`, `3e58d33` (12 Dec 2026, 09:58 +02:00) |
+| Repository / commit | `z3yad30/Decision-Mirror`, `main`, `7664fd2` (12 Dec 2026, 17:29 +02:00; includes the C7 `cli_demo.py` PR #42) |
 | Environment | Python 3.12.3; pinned `groq`, `httpx`, `jsonschema`, `fastapi`, `argon2-cffi`, `numpy`, `pydantic`, `python-dotenv`, `pytest` |
 | Not installed | `sentence-transformers` (so the real-model embedding test is skipped) |
-| Tests collected | 856 |
-| Passed / skipped / failed | **854 / 2 / 0** |
+| Tests collected | 866 |
+| Passed / skipped / failed | **864 / 2 / 0** |
 | Duration | about 33 s |
 | Real API calls | none (all tests use fake clients) |
 
-One test, `test_day0_contracts.py::test_exported_openapi_matches_a_fresh_export`, fails with a newer, unpinned FastAPI and passes with the pinned version.
+The first run of the day (commit `3e58d33`: 854 passed, 2 skipped, 0 failed) was replaced by this run after `scripts/cli_demo.py` and `tests/test_cli_demo.py` (10 tests) were merged. The 2 skips are unchanged: the real embedding model test (`test_sentence_transformer_embedder.py:235`) and `test_storage_contract.py:409`.
+
+One test, `test_day0_contracts.py::test_exported_openapi_matches_a_fresh_export`, failed in an earlier run with a newer, unpinned FastAPI and passes with the pinned version.
 
 ## 2. Task 4: extraction (model `openai/gpt-oss-120b`, prompt v2.0, contract v1.0)
 
@@ -63,13 +65,14 @@ Each per-trait held-out cell rests on 9 or 10 items, so the intervals are wide. 
 
 **Limit:** the held-out organic set has 6 records. These values are not statistically meaningful and must not be read as stable rates. The source report says the same.
 
-### 2.4 Pre-registered criteria
+### 2.4 Pre-registered criteria (13)
 
-Thresholds were fixed before the runs. `not_applicable` is not counted as a pass.
+**Order of events (one account, used in every file of this report):** the 13 thresholds were written down in `04_evaluation_method.md` before the runs, marked *proposed, pending team lead approval*, with the rule not to change them after seeing results. The runs were on 2026-10-26 (dev) and 2026-10-28 (held-out). The team lead then approved those thresholds on **2026-12-09**, after the runs, and signed the approval line in §11 of the evaluation report. The approval therefore confirms thresholds that were already written; it was not given before the runs, and the report does not say it was. `not_applicable` is not counted as a pass.
 
 | Criterion | Threshold | Dev | Held-out | Result |
 |---|---|---|---|---|
 | Strict schema-valid rate | ≥ 95.0% | 100.0% | 100.0% | pass / pass |
+| Schema-valid or recovered diagnostic rate | ≥ 99.0% | 100.0% | 100.0% | pass / pass |
 | Quiz target non-null rate | ≥ 90.0% | 97.3% | 92.0% | pass / pass |
 | Quiz exact-band accuracy | ≥ 60.0% | 67.1% | 65.2% | pass / pass |
 | Quiz within-one-band rate | ≥ 90.0% | 100.0% | 100.0% | pass / pass |
@@ -82,12 +85,14 @@ Thresholds were fixed before the runs. `not_applicable` is not counted as a pass
 | Edge-case pass rate | ≥ 80.0% | 83.0% (39 of 47) | n/a | pass / not applicable |
 | Organic situational-factor recall | ≥ 80.0% | 100.0% | 100.0% | pass / pass |
 
+The "schema-valid or recovered" row is a diagnostic: it counts each strict-valid response plus each response flagged `recovered`, and a recovered response is never used. Because strict validity is already 100.0%, the two rows are equal here.
+
 ### 2.5 What these results do and do not show
 
 - **The evidence-grounding figure (100%) was reached after a normalizer change made after dev results were observed.** The source report discloses this and records a regression test. Say so in the report.
 - Quiz items are easier than real narratives. These numbers overstate real-world accuracy.
 - One model, one provider, one run per split.
-- The thresholds were approved by the team lead on 2026-12-09 according to the report. `CLOSEOUT_NOTE.md` records the approval line as signed on 2026-12-04, "delegated to the coding agent at the lead's instruction". **These two dates and the delegation wording disagree. Resolve this before the report states who approved and when.**
+- **Approval date.** The evaluation report on `main` (§7 and §11) records the team lead's approval as 2026-12-09, signed by Zeyad Refaey. That is the date this report uses. `CLOSEOUT_NOTE.md` (dated 2026-12-04) and `TASK4_MANIFEST_NOTE.md` describe an earlier sign-off edit, dated 2026-12-04 and "delegated to the coding agent"; that wording is not in the report on `main` and this report does not use it. Both notes are stale and belong to F2 (Zeyad) to correct.
 - The 90.0% human agreement (18 of 20 items, Mohamed Ali and Shams) cannot be quoted as independent inter-rater reliability: Shams's decisions equal the AI suggestion on 20 of 20 rows, and Mohamed Ali's review was not blind (`wp5_human_review_summary.md`).
 
 ## 3. Retrieval (C3)
@@ -146,6 +151,6 @@ Source: `docs/design/latency_table.md`, measured 2026-12-12 01:25 UTC with `open
 |---|---|---|
 | Elicitation, Advisor, Describer human ratings | F3 (Ahmed, Abdelhakam) | Not done. Report as preliminary. |
 | Team trial ratings and bug list | F4 (Esawy, Shams, Roney) | Not done. Report as preliminary. |
-| Omar scenario through services and API | F1 (Ahmed) | `test_reference_scenario_omar.py` and `test_omar_api.py` not on `main`. |
-| Gate 2 and Gate 3 test results | Zeyad | Test files not on `main`. |
+| Omar scenario through services and API | F1 (Ahmed) | `test_reference_scenario_omar.py` and `test_omar_api.py` not on `main` at `7664fd2`. `tests/test_cli_demo.py` (10 tests) passes but is not the Omar API test. |
+| Gate 2 and Gate 3 test results | Zeyad | `test_gate2_roles_pipeline.py` and `test_gate3_api_journey.py` not on `main` at `7664fd2`. |
 | Real-model retrieval test inside pytest | Mohamed Ali or Zeyad (machine with the model) | Skipped in the section 1 run. |
