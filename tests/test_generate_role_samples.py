@@ -769,10 +769,27 @@ def test_the_question_guard_sample_stops_without_calling_the_model(gen):
 def test_the_loader_refuses_a_chat_turn_with_an_unknown_role(gen, tmp_path):
     path = tmp_path / "sessions.json"
     document = json.loads(gen.SESSIONS_PATH.read_text(encoding="utf-8"))
-    document["sessions"][0]["chat"] = [{"role": "assistant", "text": "hello"}]
+    document["sessions"][0]["chat"] = [{"role": "bot", "text": "hello"}]
     path.write_text(json.dumps(document), encoding="utf-8")
-    with pytest.raises(ValueError, match="role must be user or system"):
+    with pytest.raises(ValueError, match="role must be user, system or assistant"):
         gen._load_synthetic_corpus(sessions_path=path)
+
+
+def test_the_loader_accepts_the_apps_name_for_the_assistant_side(gen, tmp_path):
+    path = tmp_path / "sessions.json"
+    document = json.loads(gen.SESSIONS_PATH.read_text(encoding="utf-8"))
+    document["sessions"][0]["chat"] = [
+        "I have two offers.",
+        {"role": "assistant", "text": "What would a week look like in each?"},
+        "The first one is familiar.",
+    ]
+    path.write_text(json.dumps(document), encoding="utf-8")
+    corpus = gen._load_synthetic_corpus(sessions_path=path)
+    assert [turn["role"] for turn in corpus.cards[0].chat] == [
+        "user",
+        "system",
+        "user",
+    ]
 
 
 def test_a_describer_sample_shows_a_trait_with_no_score(gen, runs_dir):
@@ -824,6 +841,68 @@ def test_a_real_advisor_card_leaves_out_the_decision_it_ranks(gen, demo_db):
     assert thinner, "no card profile dropped the session's own decision"
 
 
+def test_a_real_card_profile_keeps_the_persons_quiz_answers(gen, demo_db):
+    """The app builds the profile from every observation, quiz answers included."""
+    store = gen.SQLiteStore(str(demo_db))
+    account = store.get_account_by_email(gen.DEMO_EMAIL)
+    observations = store.list_user_observations(account["user_id"])
+    sessions = store.list_sessions(account["user_id"])
+    by_context = {
+        (item.context_paragraph or item.decision_text or "").strip(): item
+        for item in sessions
+    }
+    corpus = gen._load_real_corpus(str(demo_db))
+    assert corpus.cards
+    for card in corpus.cards:
+        session = by_context[card.context_paragraph]
+        expected = gen.compute_profile(
+            gen._without(observations, session.observations), gen._SETTINGS
+        )
+        for trait, state in expected.items():
+            assert card.profile[trait].score == state.score, (card.label, trait)
+            assert card.profile[trait].confidence == state.confidence, (card.label, trait)
+            assert card.profile[trait].n_quiz == state.n_quiz, (card.label, trait)
+        assert any(state.n_quiz for state in card.profile.values()), card.label
+
+
+def test_a_real_card_t06_excludes_the_session_it_ranks(gen, demo_db):
+    store = gen.SQLiteStore(str(demo_db))
+    account = store.get_account_by_email(gen.DEMO_EMAIL)
+    sessions = store.list_sessions(account["user_id"])
+    by_context = {
+        (item.context_paragraph or item.decision_text or "").strip(): item
+        for item in sessions
+    }
+    corpus = gen._load_real_corpus(str(demo_db))
+    full = gen.compute_t06(sessions, gen._SETTINGS)
+    checked = 0
+    for card in corpus.cards:
+        session = by_context[card.context_paragraph]
+        expected = gen.compute_t06(
+            [item for item in sessions if item.decision_id != session.decision_id],
+            gen._SETTINGS,
+        )
+        for trait, state in expected.items():
+            assert card.t06[trait].usable_count == state.usable_count, card.label
+            assert card.t06[trait].value == state.value, card.label
+        checked += 1
+    assert checked
+    # The ranked session really was in the full count, or this proves nothing.
+    assert any(
+        card.t06[trait].usable_count != full[trait].usable_count
+        for card in corpus.cards
+        for trait in full
+    )
+
+
+def test_a_real_describer_slice_keeps_the_quiz_answers(gen, demo_db):
+    corpus = gen._load_real_corpus(str(demo_db))
+    slices = [card for card in corpus.profiles if card.suffix == "n1"]
+    assert slices
+    for card in slices:
+        assert any(state.n_quiz for state in card.profile.values()), card.label
+
+
 def test_a_real_describer_profile_can_have_a_trait_with_no_score(gen, demo_db):
     corpus = gen._load_real_corpus(str(demo_db))
     thin = [
@@ -833,3 +912,21 @@ def test_a_real_describer_profile_can_have_a_trait_with_no_score(gen, demo_db):
     ]
     assert thin, "no real describer profile leaves a trait empty"
     assert any(card.suffix == "partial" for card in thin)
+
+
+def test_the_question_guard_sample_records_that_no_model_was_called(gen, runs_dir):
+    """It is real output, but it is not a model output and must say so."""
+    assert fake(gen, batch_size=10, runs_dir=runs_dir) == 0
+    rows = samples_of(only_run_dir(runs_dir))
+    guard = [row for row in rows if row["sample_id"].endswith("-qfull")][0]
+    assert guard["model_called"] is False
+    # One name for the assistant's side, in the guard sample and everywhere else.
+    for row in rows:
+        assert all(
+            turn["role"] in {"user", "assistant"} for turn in row["input"]["chat"]
+        ), row["sample_id"]
+    assert all(
+        row["model_called"] is True
+        for row in rows
+        if not row["sample_id"].endswith("-qfull")
+    )
