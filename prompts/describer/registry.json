@@ -4,12 +4,12 @@
     {
       "version": "v0.1",
       "file": "v0.1.md",
-      "sha256": "0bce8c68fb70d97ff55ba57e3493f6e7d0e03e092c1fcdc6fdf4c59359da96ff",
+      "sha256": "532282a3d4f182e274c330fea1b08c1ff7f8931acfe2402e6ed655511a5d5f8c",
       "status": "draft",
       "parent": null,
       "created": "2026-12-06",
-      "placeholder": true,
-      "summary": "Registry entry with a placeholder file; the describer prompt text is still to be written by Mohamed Ali (C6)."
+      "placeholder": false,
+      "summary": "Draft describer prompt (C6): restates only the supplied scores and confidences, tentative wording for low confidence, no new numbers, traits or judgments, replies as JSON {\"description\": ...}."
     }
   ]
 }

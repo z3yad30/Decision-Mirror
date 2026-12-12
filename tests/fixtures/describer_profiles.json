@@ -1,0 +1,41 @@
+{
+  "_note": "Synthetic scripted conversations for the Describer (C6). Each case is a profile (what the role receives) and the scripted model reply. No real user data.",
+  "cases": {
+    "sufficient": {
+      "profile": {
+        "T01": {"score": 0.22, "confidence": 0.81},
+        "T02": {"score": 0.74, "confidence": 0.68},
+        "T03": {"score": 0.5, "confidence": 0.7},
+        "T04": {"score": 0.35, "confidence": 0.75},
+        "T05": {"score": 0.61, "confidence": 0.9}
+      },
+      "reply": "Your answers lean towards risk-averse choices (0.22) and a future-focused outlook (0.74). You tend to be fairly balanced between your own interests and those of others (0.5), somewhat deliberate when deciding (0.35), and a little more analytical than emotional (0.61)."
+    },
+    "low_confidence": {
+      "profile": {
+        "T01": {"score": 0.3, "confidence": 0.29},
+        "T02": {"score": 0.8, "confidence": 0.85},
+        "T03": {"score": 0.6, "confidence": 0.3}
+      },
+      "reply": "Risk tolerance tentatively appears risk-averse (0.3), though the evidence is limited. The outlook looks future-focused (0.8). Locus of priority may lean slightly self-centered (0.6), which is an early signal."
+    },
+    "null_scores": {
+      "profile": {
+        "T01": {"score": 0.4, "confidence": 0.7},
+        "T02": {"score": null, "confidence": 0.0},
+        "T04": {"score": null, "confidence": 0.0}
+      },
+      "reply": "Risk tolerance sits slightly towards the risk-averse side (0.4). There is not enough information yet about time horizon or decisiveness speed."
+    },
+    "empty": {
+      "profile": {
+        "T01": {"score": null, "confidence": 0.0},
+        "T02": {"score": null, "confidence": 0.0},
+        "T03": {"score": null, "confidence": 0.0},
+        "T04": {"score": null, "confidence": 0.0},
+        "T05": {"score": null, "confidence": 0.0}
+      },
+      "reply": null
+    }
+  }
+}
