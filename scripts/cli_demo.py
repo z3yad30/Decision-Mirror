@@ -31,6 +31,7 @@ OMAR_CONTEXT = (
     "startup with equity but a lower salary."
 )
 OMAR_OPTIONS = ["Bank job", "Startup job"]
+OMAR_SESSION_NAME = "Omar: job offers"
 OMAR_CHAT = [
     "The bank pays well and my family likes it.",
     "The startup is exciting but I worry about rent in the first year.",
@@ -375,35 +376,46 @@ def run(args) -> int:
             approve_history(svc, user_id)
         cp.mark("history")
 
-    if not cp.done("session"):
-        session = svc.open_session(
-            user_id,
-            OpenSessionRequest(
-                name="Omar: job offers",
-                context_paragraph=OMAR_CONTEXT,
-                options=OMAR_OPTIONS,
-            ),
+    # A second run against the same database must not add another Omar decision:
+    # that would move T06 on every run and make the numbers mean nothing.
+    repeated = any(
+        session.name == OMAR_SESSION_NAME for session in store.list_sessions(user_id)
+    )
+    if repeated and not cp.done("session"):
+        say(
+            "Skipped the Omar session: this database already has one, so the "
+            "profile and T06 are unchanged"
         )
-        ids["session_id"] = session.session_id
-        cp.mark("session", session_id=session.session_id)
-    session_id = ids["session_id"]
+    else:
+        if not cp.done("session"):
+            session = svc.open_session(
+                user_id,
+                OpenSessionRequest(
+                    name=OMAR_SESSION_NAME,
+                    context_paragraph=OMAR_CONTEXT,
+                    options=OMAR_OPTIONS,
+                ),
+            )
+            ids["session_id"] = session.session_id
+            cp.mark("session", session_id=session.session_id)
+        session_id = ids["session_id"]
 
-    if not cp.done("chat"):
-        if run_chat(svc, user_id, session_id, args.interactive) == 0:
-            # Consolidation quotes the person's own words, so there is nothing
-            # to approve without at least one line from them.
-            say("No chat line was entered, so there is nothing to consolidate.")
-            return 1
-        cp.mark("chat")
+        if not cp.done("chat"):
+            if run_chat(svc, user_id, session_id, args.interactive) == 0:
+                # Consolidation quotes the person's own words, so there is
+                # nothing to approve without at least one line from them.
+                say("No chat line was entered, so there is nothing to consolidate.")
+                return 1
+            cp.mark("chat")
 
-    if not cp.done("advice"):
-        say("Advice", svc.get_advice(user_id, session_id))
-        cp.mark("advice")
+        if not cp.done("advice"):
+            say("Advice", svc.get_advice(user_id, session_id))
+            cp.mark("advice")
 
-    if not cp.done("approve"):
-        svc.approve(user_id, session_id, ApproveRequest())
-        cp.mark("approve")
-        say("Approved: extraction ran, scores updated")
+        if not cp.done("approve"):
+            svc.approve(user_id, session_id, ApproveRequest())
+            cp.mark("approve")
+            say("Approved: extraction ran, scores updated")
 
     say("Updated profile (T01-T05)", svc.get_profile(user_id))
     show_t06(store, user_id)
