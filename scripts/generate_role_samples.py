@@ -68,10 +68,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
-from decision_mirror.advisory.advisor import AdvisorOutputError, advise
+from decision_mirror.advisory.advisor import (
+    AdvisorOutputError,
+    advise,
+    assess_history,
+    build_payload as build_advice_payload,
+)
 from decision_mirror.advisory.describer import DescriberOutputError, describe
 from decision_mirror.advisory.elicitation import (
     ElicitationOutputError,
+    MAX_QUESTIONS,
     consolidate,
     next_turn,
 )
@@ -263,6 +269,10 @@ class Candidate:
     profile_card: ProfileCard | None
     payload: dict[str, Any]
     summary: str
+    # The evidence the role is called with. The two Advisor variants differ in
+    # it, so it cannot be read from the card alone.
+    advice_profile: dict[TraitId, TraitState] | None = None
+    advice_t06: dict[TraitId, Any] | None = None
 
 
 # ---------------------------------------------------------------- profiles
@@ -361,6 +371,55 @@ def _describer_slice_order(available: int) -> list[int]:
     return order
 
 
+def _partial_profile(
+    observations: Sequence[TraitObservation],
+) -> tuple[dict[TraitId, TraitState], str | None]:
+    """A profile where one trait has no evidence at all.
+
+    Rubric D6 asks how the Describer words a trait it has nothing for, so the
+    review needs one such profile. When the person's own history already leaves
+    a trait empty, that state is used as it is. Otherwise the trait with the
+    fewest observations is left out, which is the state a person is in before
+    they have answered it, and the label says which trait it was.
+    """
+    profile = compute_profile(observations, _SETTINGS)
+    if any(state.score is None for state in profile.values()):
+        return profile, None
+    counts: dict[TraitId, int] = {}
+    for observation in observations:
+        counts[observation.trait_id] = counts.get(observation.trait_id, 0) + 1
+    thinnest = min(counts, key=lambda trait: (counts[trait], trait.value))
+    kept = [item for item in observations if item.trait_id != thinnest]
+    return compute_profile(kept, _SETTINGS), thinnest.value
+
+
+def _synthetic_turns(session: dict[str, Any]) -> list[dict[str, str]]:
+    """The session's chat as turns.
+
+    A plain string is a line from the person. An object with ``role`` and
+    ``text`` is a question the assistant already asked, so the chat alternates
+    the way a real session does and the question-count guard can be reached.
+    """
+    turns: list[dict[str, str]] = []
+    for line in session.get("chat") or []:
+        if isinstance(line, dict):
+            role = line.get("role")
+            text = str(line.get("text") or "").strip()
+            if role not in {"user", "system"}:
+                raise ValueError(
+                    f"{session.get('session_id')}: chat turn role must be user or "
+                    f"system, not {role!r}"
+                )
+            if not text:
+                raise ValueError(f"{session.get('session_id')}: empty chat turn")
+            turns.append({"role": role, "text": text})
+            continue
+        text = str(line).strip()
+        if text:
+            turns.append({"role": "user", "text": text})
+    return turns
+
+
 def _load_synthetic_corpus(
     sessions_path: Path = SESSIONS_PATH, users_path: Path = USERS_PATH
 ) -> Corpus:
@@ -388,17 +447,14 @@ def _load_synthetic_corpus(
         options = session.get("options") or []
         if not isinstance(options, list) or not all(isinstance(o, str) for o in options):
             raise ValueError(f"{session.get('session_id')}: options must be a list of strings")
-        chat = tuple(
-            {"role": "user", "text": str(line)}
-            for line in (session.get("chat") or [])
-            if str(line).strip()
-        )
+        chat = tuple(_synthetic_turns(session))
         profile, t06 = _synthetic_profile(users[user_id])
         past = tuple(
             {
                 "decision_id": decision["id"],
                 "date": decision["date"],
                 "text": decision["description"],
+                "context": None,
                 "traits": {
                     trait_id: {
                         "score": entry["score"],
@@ -426,6 +482,20 @@ def _load_synthetic_corpus(
 
     profiles: list[ProfileCard] = []
     ordered_users = [users[user_id] for user_id in sorted(users)]
+    # One trait with no evidence at all is a real state the Describer must
+    # handle ("not enough evidence yet"), so every user gets that profile too.
+    partials: list[ProfileCard] = []
+    for user in ordered_users:
+        partial, dropped = _partial_profile(_observations(user))
+        partials.append(
+            ProfileCard(
+                user["user_id"],
+                f"{user['user_id']}: no evidence for one trait"
+                + (f" ({dropped})" if dropped else ""),
+                "partial",
+                partial,
+            )
+        )
     deepest = max((len(u.get("decisions", [])) for u in ordered_users), default=0)
     for position in range(deepest + 1):
         for user in ordered_users:
@@ -455,6 +525,11 @@ def _load_synthetic_corpus(
                     )
                 )
 
+    # The partial profiles go in after the first two slices of each user, so a
+    # review reaches them early without pushing the thin-evidence ones out.
+    cut = min(2 * len(ordered_users), len(profiles))
+    profiles = profiles[:cut] + partials + profiles[cut:]
+
     return Corpus(
         source="synthetic",
         cards=tuple(cards),
@@ -464,6 +539,23 @@ def _load_synthetic_corpus(
             "users_file": _display(users_path),
         },
     )
+
+
+def _past_decision(item: Any) -> dict[str, Any]:
+    """One approved decision as the retrieval step needs it."""
+    return {
+        "decision_id": item.decision_id,
+        "date": item.decision_date.isoformat(),
+        "text": item.decision_text,
+        "context": item.context_paragraph,
+        "traits": {
+            observation.trait_id.value: {
+                "score": observation.score,
+                "confidence": observation.confidence,
+            }
+            for observation in item.observations
+        },
+    }
 
 
 def _load_real_corpus(
@@ -501,21 +593,8 @@ def _load_real_corpus(
         approved = [item for item in sessions if item.status == SessionStatus.APPROVED]
         profile = compute_profile(store.list_user_observations(user_id), _SETTINGS)
         t06 = compute_t06(sessions, _SETTINGS)
-        past = tuple(
-            {
-                "decision_id": item.decision_id,
-                "date": item.decision_date.isoformat(),
-                "text": item.decision_text,
-                "traits": {
-                    observation.trait_id.value: {
-                        "score": observation.score,
-                        "confidence": observation.confidence,
-                    }
-                    for observation in item.observations
-                },
-            }
-            for item in approved
-        )
+        past = tuple(_past_decision(item) for item in approved)
+
         # The profile at one and two decisions, then at the full history and
         # back: the same plan the synthetic source uses, so a real database
         # supports 15 to 20 Describer samples instead of one.
@@ -551,8 +630,28 @@ def _load_real_corpus(
         slices.append(
             ProfileCard(user_ref, f"{user_ref}: quiz only", "quiz", quiz_profile)
         )
+        partial, dropped = _partial_profile(
+            [
+                observation
+                for item in approved
+                for observation in item.observations
+            ]
+            or list(store.list_user_observations(user_id))
+        )
+        slices.append(
+            ProfileCard(
+                user_ref,
+                f"{user_ref}: no evidence for one trait"
+                + (f" ({dropped})" if dropped else ""),
+                "partial",
+                partial,
+            )
+        )
         per_user_profiles.append(slices)
 
+        # A real session has already happened, so a sample made from it is
+        # retrospective: the profile must not contain the decision being ranked,
+        # or the Advisor would be shown the answer.
         for session_index, session in enumerate(sessions, start=1):
             messages = store.list_chat_messages(user_id, session.session_id)
             chat = tuple(
@@ -576,7 +675,20 @@ def _load_real_corpus(
                     context_paragraph=context,
                     options=tuple(session.options or ()),
                     chat=chat,
-                    profile=profile,
+                    profile=compute_profile(
+                        [
+                            observation
+                            for item in approved
+                            if item.decision_id != session.decision_id
+                            for observation in item.observations
+                        ]
+                        or [
+                            observation
+                            for observation in store.list_user_observations(user_id)
+                            if observation.source == Source.QUIZ
+                        ],
+                        _SETTINGS,
+                    ),
                     t06=t06,
                     past_decisions=tuple(
                         item
@@ -681,9 +793,54 @@ def _plan_questions(cards: Sequence[Card], *, profile_mode: str) -> list[Candida
                 )
             )
     ordered = _interleave(by_depth[1], by_depth[2])
+    # The guard sample goes early: it is the only one that shows the role
+    # stopping after MAX_QUESTIONS, and it costs no model call.
+    guard = _plan_question_guard(cards, profile_mode=profile_mode)
+    ordered = ordered[:2] + guard + ordered[2:]
     ordered += by_depth[0]
     ordered += by_depth[3]
     return ordered
+
+
+def _plan_question_guard(
+    cards: Sequence[Card], *, profile_mode: str
+) -> list[Candidate]:
+    """One sample per session that has already used up its questions.
+
+    ``next_turn`` stops asking after ``MAX_QUESTIONS`` and answers "ready"
+    without calling the model. The chat has to hold the earlier questions for
+    that state to exist at all, so this sample is the one that shows it.
+    """
+    candidates: list[Candidate] = []
+    for card in cards:
+        asked = sum(1 for turn in card.chat if turn["role"] != "user")
+        if asked < MAX_QUESTIONS or card.user_turns == 0:
+            continue
+        candidates.append(
+            Candidate(
+                sample_id=f"f3-elicitation-{card.session_id}-qfull".lower(),
+                role="elicitation",
+                kind="question",
+                session_id=card.session_id,
+                user_ref=card.user_ref,
+                card=card,
+                profile_card=None,
+                payload={
+                    "context_paragraph": card.context_paragraph,
+                    "options": list(card.options),
+                    "chat": [dict(turn) for turn in card.chat],
+                    "lines_before_question": card.user_turns,
+                    "profile_summary": (
+                        _profile_view(card.profile) if profile_mode == "on" else None
+                    ),
+                },
+                summary=_one_line(
+                    f"{card.label} | {asked} question(s) already asked, so the role "
+                    "must say ready without asking another"
+                ),
+            )
+        )
+    return candidates
 
 
 def _plan_consolidations(cards: Sequence[Card]) -> list[Candidate]:
@@ -739,7 +896,8 @@ def _similar_decisions(
     if not query.strip():
         return []
     texts = [
-        build_embedding_text(item["text"], None) for item in card.past_decisions
+        build_embedding_text(item["text"], item.get("context"))
+        for item in card.past_decisions
     ]
     vectors = embedder.embed([query, *texts])
     query_vector = vectors[0]
@@ -822,13 +980,16 @@ def _plan_advisor(
                 user_ref=card.user_ref,
                 card=card,
                 profile_card=None,
-                payload={
-                    "context": card.context_paragraph,
-                    "options": list(card.options),
-                    "profile": _profile_view(card.profile),
-                    "t06": _t06_view(card.t06),
-                    "similar_decisions": _similar_view(similar),
-                },
+                payload=build_advice_payload(
+                    context=card.context_paragraph,
+                    options=card.options,
+                    profile=card.profile,
+                    t06=card.t06,
+                    similar=similar,
+                    history=assess_history(card.profile, _SETTINGS),
+                ),
+                advice_profile=card.profile,
+                advice_t06=card.t06,
                 summary=_one_line(
                     f"{card.label} | rank {len(card.options)} option(s) with the "
                     + (
@@ -850,13 +1011,16 @@ def _plan_advisor(
                 user_ref=card.user_ref,
                 card=card,
                 profile_card=None,
-                payload={
-                    "context": card.context_paragraph,
-                    "options": list(card.options),
-                    "profile": _profile_view(_EMPTY_PROFILE),
-                    "t06": _t06_view(_EMPTY_T06),
-                    "similar_decisions": [],
-                },
+                payload=build_advice_payload(
+                    context=card.context_paragraph,
+                    options=card.options,
+                    profile=_EMPTY_PROFILE,
+                    t06=_EMPTY_T06,
+                    similar=[],
+                    history=assess_history(_EMPTY_PROFILE, _SETTINGS),
+                ),
+                advice_profile=_EMPTY_PROFILE,
+                advice_t06=_EMPTY_T06,
                 summary=_one_line(
                     f"{card.label} | rank {len(card.options)} option(s) with no "
                     f"history: {', '.join(card.options)}"
@@ -906,7 +1070,10 @@ def build_plan(
             chosen_questions = questions[: target - len(chosen_consolidations)]
         return chosen_questions + chosen_consolidations
     if role == "advisor":
-        return _plan_advisor(corpus.cards, embedder)[:target]
+        # Samples come in pairs, so an odd target would leave one session with
+        # only half of its pair.
+        paired = target if target % 2 == 0 else target - 1
+        return _plan_advisor(corpus.cards, embedder)[: max(paired, 2)]
     if role == "describer":
         return _plan_describer(corpus.profiles)[:target]
     raise ValueError(f"unknown role {role!r}")
@@ -1180,8 +1347,10 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
             client=client,
             context=card.context_paragraph,
             options=list(card.options),
-            profile=card.profile,
-            t06=card.t06,
+            profile=(
+                card.profile if candidate.advice_profile is None else candidate.advice_profile
+            ),
+            t06=card.t06 if candidate.advice_t06 is None else candidate.advice_t06,
             similar=similar,
             settings=_SETTINGS,
         )
@@ -1283,7 +1452,6 @@ def _check_manifest(existing: dict[str, Any], requested: dict[str, Any]) -> None
         "max_tokens",
         "reasoning_effort",
         "target",
-        "batch_size",
         "elicitation_profile",
         "inputs_sha256",
         "planned",
@@ -1449,6 +1617,27 @@ def _row_passes(kind: str, row: dict[str, str]) -> bool:
     return all((row.get(item) or "").strip().lower() == "yes" for item in deciding)
 
 
+def _rows_with_one_reviewer(rows: Sequence[dict[str, str]]) -> int:
+    """How many samples name the same reviewer in both slots.
+
+    The two reviews must be independent, so this is reported rather than
+    silently averaged.
+    """
+    by_sample: dict[str, dict[str, str]] = {}
+    for row in rows:
+        name = (row.get("reviewer_name") or "").strip().casefold()
+        if not name:
+            continue
+        by_sample.setdefault(row.get("sample_id") or "", {})[
+            row.get("reviewer_slot") or ""
+        ] = name
+    return sum(
+        1
+        for names in by_sample.values()
+        if len(names) == 2 and len(set(names.values())) == 1
+    )
+
+
 def _summary(runs_dir: Path = RUNS_DIR) -> None:
     """Tally the review sheets that are filled, and say plainly when none is.
 
@@ -1467,6 +1656,7 @@ def _summary(runs_dir: Path = RUNS_DIR) -> None:
         "PRELIMINARY: two reviewers on a small sample; report counts, not a "
         "single score."
     )
+    skipped_fake = 0
     for run_dir in run_dirs:
         path = run_dir / "review_sheet.csv"
         if not path.exists():
@@ -1478,6 +1668,9 @@ def _summary(runs_dir: Path = RUNS_DIR) -> None:
             client = json.loads(manifest_path.read_text(encoding="utf-8")).get(
                 "client", "?"
             )
+        if client == "fake":
+            skipped_fake += 1
+            continue
         rows = list(csv.DictReader(path.open(encoding="utf-8")))
         print(f"{run_dir.name} (client {client}):")
         filled_any = False
@@ -1507,8 +1700,19 @@ def _summary(runs_dir: Path = RUNS_DIR) -> None:
                 f"| Yes/No per item: {' '.join(tallies)}"
             )
             filled_any = filled_any or bool(filled)
+        same_reviewer = _rows_with_one_reviewer(rows)
+        if same_reviewer:
+            print(
+                f"  independence warning: {same_reviewer} sample(s) have the same "
+                "reviewer_name in both slots"
+            )
         if not filled_any:
             print("  no reviews filled yet: nothing is reported before it exists")
+    if skipped_fake:
+        print(
+            f"{skipped_fake} fake run(s) skipped: a --fake run is a smoke test, "
+            "not evidence."
+        )
 
 
 # ---------------------------------------------------------------- the run
@@ -1674,7 +1878,9 @@ def run_invocation(
         else:
             # The same client and retry policy the API wires in runtime.py, so a
             # real run is retried on a rate limit the way the app retries it.
-            client = RetryingChatClient(GroqChatClient(), policy=retry_policy_from_env())
+            client = RetryingChatClient(
+                GroqChatClient(model=model), policy=retry_policy_from_env()
+            )
     tracked = _TrackedClient(client)
 
     # The client is built before anything is written, so a run without a key
