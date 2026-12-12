@@ -973,20 +973,42 @@ def _plan_key(
     }
 
 
-class _TrackedClient:
-    """Pass-through client that remembers the last failure a role swallowed.
+def _request_payload(messages: Sequence[Any]) -> dict[str, Any] | None:
+    """The JSON data payload a role sent, read from the role's own messages.
 
-    ``advisor.advise`` turns a client failure into an ``AdvisorOutputError``,
-    so the generator needs the original exception to tell a quota stop from a
-    rejected reply.
+    All three roles send ``[system, user-json, ...]``, so the first user
+    message is the data the model saw. On a retry the extra messages come
+    after it, so the first one is still the payload.
+    """
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        try:
+            value = json.loads(message.get("content") or "")
+        except (TypeError, json.JSONDecodeError):
+            return None
+        return value if isinstance(value, dict) else None
+    return None
+
+
+class _TrackedClient:
+    """Pass-through client that remembers what a role sent and what failed.
+
+    Two things come from here. ``last_error`` is the exception a role swallowed
+    (``advisor.advise`` turns a client failure into an ``AdvisorOutputError``),
+    so a quota stop can be told from a rejected reply. ``last_payload`` is the
+    data payload the role actually sent, which is what a sample records as its
+    input: the record then cannot drift from what the model saw.
     """
 
     def __init__(self, client: Any) -> None:
         self._client = client
         self.last_error: BaseException | None = None
+        self.last_payload: dict[str, Any] | None = None
 
     def reset(self) -> None:
         self.last_error = None
+        self.last_payload = None
 
     @property
     def last_attempts(self) -> int:
@@ -994,6 +1016,7 @@ class _TrackedClient:
 
     def complete(self, messages, *, temperature=None, max_tokens=None) -> str:
         self.last_error = None
+        self.last_payload = _request_payload(messages)
         try:
             return self._client.complete(
                 messages, temperature=temperature, max_tokens=max_tokens
@@ -1744,6 +1767,11 @@ def run_invocation(
             )
             continue
 
+        # The input a reviewer sees is the payload the model was sent, read
+        # from the role's own request. When a role answers without calling the
+        # model (an empty profile), the planned input stands in.
+        if tracked.last_payload is not None:
+            record["input"] = tracked.last_payload
         record["latency_ms"] = round((time.monotonic() - started) * 1000)
         _append_jsonl(samples_path, record)
         written.append(record)
@@ -1848,6 +1876,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     roles = ROLES if args.role == "all" else (args.role,)
     sources = SOURCES if args.source == "all" else (args.source,)
+    if "real" in sources and not args.db and args.source == "all":
+        # The bare command must work: with no database there is no real source
+        # to read, so it is skipped with a note instead of failing the run.
+        print(
+            "No --db given, so the real source is skipped; pass --db PATH to "
+            "include the sessions the app stored.",
+            file=sys.stderr,
+        )
+        sources = tuple(source for source in sources if source != "real")
     codes = []
     try:
         for role in roles:
