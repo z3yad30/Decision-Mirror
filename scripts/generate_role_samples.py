@@ -86,10 +86,21 @@ from decision_mirror.common.llm_retry import (
     RetryingChatClient,
     retry_policy_from_env,
 )
-from decision_mirror.common.models import Source, TraitId, TraitObservation
+from decision_mirror.common.models import SessionStatus, Source, TraitId, TraitObservation
 from decision_mirror.common.synthetic import refuse_unlabelled
 from decision_mirror.profiling.aggregation import TraitState, compute_profile
 from decision_mirror.profiling.self_consistency import compute_t06
+from decision_mirror.retrieval.embedder import (
+    Embedder,
+    FakeEmbedder,
+    SentenceTransformerEmbedder,
+    build_embedding_text,
+)
+from decision_mirror.retrieval.retrieval import (
+    MIN_SIMILARITY,
+    RelevantDecision,
+    RetrievedTrait,
+)
 from decision_mirror.storage.sqlite_store import SQLiteStore
 
 ROLES = ("elicitation", "advisor", "describer")
@@ -108,6 +119,10 @@ DEMO_EMAIL = "omar@example.com"  # the account scripts/cli_demo.py creates
 # question after the person's first line first, then deeper, then the opening
 # question, then the third line.
 QUESTION_DEPTHS = (1, 2, 0, 3)
+# The Advisor gets the same three similar decisions the app asks C3 for
+# (app/services.py: _RELEVANT_DECISIONS) at the threshold C3 chose
+# (docs/tasks/task-6-roles/retrieval_threshold.md: MIN_SIMILARITY = 0.45).
+ADVISOR_SIMILAR_K = 3
 
 _SETTINGS = Settings()
 _FAKE_MODEL = "fake-client"
@@ -212,6 +227,7 @@ class Card:
     chat: tuple[dict[str, str], ...]
     profile: dict[TraitId, TraitState]
     t06: dict[TraitId, Any]
+    past_decisions: tuple[dict[str, Any], ...] = ()
 
     @property
     def user_turns(self) -> int:
@@ -378,6 +394,22 @@ def _load_synthetic_corpus(
             if str(line).strip()
         )
         profile, t06 = _synthetic_profile(users[user_id])
+        past = tuple(
+            {
+                "decision_id": decision["id"],
+                "date": decision["date"],
+                "text": decision["description"],
+                "traits": {
+                    trait_id: {
+                        "score": entry["score"],
+                        "confidence": entry["confidence"],
+                    }
+                    for trait_id, entry in decision["traits"].items()
+                },
+            }
+            for decision in users[user_id].get("decisions", [])
+            if decision.get("status") == "approved"
+        )
         cards.append(
             Card(
                 session_id=str(session["session_id"]),
@@ -388,6 +420,7 @@ def _load_synthetic_corpus(
                 chat=chat,
                 profile=profile,
                 t06=t06,
+                past_decisions=past,
             )
         )
 
@@ -461,15 +494,65 @@ def _load_real_corpus(
         raise ValueError("no accounts to read; pass --email or --user")
 
     cards: list[Card] = []
-    profiles: list[ProfileCard] = []
+    per_user_profiles: list[list[ProfileCard]] = []
     for index, user_id in enumerate(resolved, start=1):
         user_ref = f"real-user-{index}"
-        profile = compute_profile(store.list_user_observations(user_id), _SETTINGS)
         sessions = store.list_sessions(user_id)
+        approved = [item for item in sessions if item.status == SessionStatus.APPROVED]
+        profile = compute_profile(store.list_user_observations(user_id), _SETTINGS)
         t06 = compute_t06(sessions, _SETTINGS)
-        profiles.append(
+        past = tuple(
+            {
+                "decision_id": item.decision_id,
+                "date": item.decision_date.isoformat(),
+                "text": item.decision_text,
+                "traits": {
+                    observation.trait_id.value: {
+                        "score": observation.score,
+                        "confidence": observation.confidence,
+                    }
+                    for observation in item.observations
+                },
+            }
+            for item in approved
+        )
+        # The profile at one and two decisions, then at the full history and
+        # back: the same plan the synthetic source uses, so a real database
+        # supports 15 to 20 Describer samples instead of one.
+        slices: list[ProfileCard] = []
+        for count in _describer_slice_order(len(approved)):
+            observations = [
+                observation
+                for item in approved[:count]
+                for observation in item.observations
+            ]
+            slices.append(
+                ProfileCard(
+                    user_ref,
+                    f"{user_ref}: first {count} decision(s)",
+                    f"n{count}",
+                    compute_profile(observations, _SETTINGS),
+                )
+            )
+        slices.append(
             ProfileCard(user_ref, f"{user_ref}: stored profile", "current", profile)
         )
+        # The state a person is in before any decision is approved: quiz answers
+        # only. It is a real product state, and the Describer's tentative
+        # wording is exactly what the rubric asks about.
+        quiz_profile = compute_profile(
+            [
+                observation
+                for observation in store.list_user_observations(user_id)
+                if observation.source == Source.QUIZ
+            ],
+            _SETTINGS,
+        )
+        slices.append(
+            ProfileCard(user_ref, f"{user_ref}: quiz only", "quiz", quiz_profile)
+        )
+        per_user_profiles.append(slices)
+
         for session_index, session in enumerate(sessions, start=1):
             messages = store.list_chat_messages(user_id, session.session_id)
             chat = tuple(
@@ -495,8 +578,19 @@ def _load_real_corpus(
                     chat=chat,
                     profile=profile,
                     t06=t06,
+                    past_decisions=tuple(
+                        item
+                        for item in past
+                        if item["decision_id"] != session.decision_id
+                    ),
                 )
             )
+
+    profiles: list[ProfileCard] = []
+    for position in range(max((len(items) for items in per_user_profiles), default=0)):
+        for user_profiles in per_user_profiles:
+            if position < len(user_profiles):
+                profiles.append(user_profiles[position])
 
     return Corpus(
         source="real",
@@ -621,35 +715,146 @@ def _plan_consolidations(cards: Sequence[Card]) -> list[Candidate]:
     return candidates
 
 
-def _plan_advisor(cards: Sequence[Card]) -> list[Candidate]:
-    candidates: list[Candidate] = []
+_EMPTY_PROFILE = compute_profile([], _SETTINGS)
+_EMPTY_T06 = compute_t06([], _SETTINGS)
+
+
+def _similar_decisions(
+    card: Card,
+    embedder: Embedder | None,
+    *,
+    k: int = ADVISOR_SIMILAR_K,
+    threshold: float = MIN_SIMILARITY,
+) -> list[RelevantDecision]:
+    """The user's own approved past decisions closest to this session's context.
+
+    The rule is C3's: the same shared embedding text, the same model, the same
+    threshold, highest similarity first, approved decisions only. It runs over
+    the history this corpus already holds instead of the ``decision_embeddings``
+    table, because a synthetic session has no database.
+    """
+    if embedder is None or not card.past_decisions:
+        return []
+    query = build_embedding_text(card.context_paragraph, None)
+    if not query.strip():
+        return []
+    texts = [
+        build_embedding_text(item["text"], None) for item in card.past_decisions
+    ]
+    vectors = embedder.embed([query, *texts])
+    query_vector = vectors[0]
+    scored: list[tuple[float, dict[str, Any]]] = []
+    for item, vector in zip(card.past_decisions, vectors[1:]):
+        similarity = float(
+            sum(left * right for left, right in zip(query_vector, vector))
+        )
+        if similarity >= threshold:
+            scored.append((similarity, item))
+    scored.sort(key=lambda pair: (-pair[0], pair[1]["decision_id"]))
+    result: list[RelevantDecision] = []
+    for similarity, item in scored[:k]:
+        traits = tuple(
+            RetrievedTrait(
+                trait_id=trait_id,
+                score=entry["score"],
+                confidence=entry["confidence"],
+            )
+            for trait_id, entry in item["traits"].items()
+            if entry.get("score") is not None
+        )
+        result.append(
+            RelevantDecision(
+                decision_id=item["decision_id"],
+                date=datetime.fromisoformat(item["date"]),
+                text=item["text"],
+                traits=traits,
+                similarity=round(similarity, 4),
+            )
+        )
+    return result
+
+
+def _similar_view(similar: Sequence[RelevantDecision]) -> list[dict[str, Any]]:
+    return [
+        {
+            "decision_id": item.decision_id,
+            "date": item.date.isoformat(),
+            "text": item.text,
+            "traits": [
+                {
+                    "trait_id": trait.trait_id,
+                    "score": trait.score,
+                    "confidence": trait.confidence,
+                }
+                for trait in item.traits
+            ],
+            "similarity": item.similarity,
+        }
+        for item in similar
+    ]
+
+
+def _plan_advisor(
+    cards: Sequence[Card], embedder: Embedder | None = None
+) -> list[Candidate]:
+    """Two samples per session: the user's real evidence, and no history at all.
+
+    The Advisor behaves differently when the profile has nothing behind it and
+    no similar decision was found, and that limited-history wording is exactly
+    what the rubric asks the reviewers to check, so both states are sampled.
+    """
+    evidence: list[Candidate] = []
+    no_history: list[Candidate] = []
     for card in cards:
         if not card.options:
             continue
-        payload = {
-            "context": card.context_paragraph,
-            "options": list(card.options),
-            "profile": _profile_view(card.profile),
-            "t06": _t06_view(card.t06),
-            "similar_decisions": [],
-        }
-        candidates.append(
+        similar = _similar_decisions(card, embedder)
+        evidence.append(
             Candidate(
-                sample_id=f"f3-advisor-{card.session_id}".lower(),
+                sample_id=f"f3-advisor-{card.session_id}-evidence".lower(),
                 role="advisor",
                 kind="advice",
                 session_id=card.session_id,
                 user_ref=card.user_ref,
                 card=card,
                 profile_card=None,
-                payload=payload,
+                payload={
+                    "context": card.context_paragraph,
+                    "options": list(card.options),
+                    "profile": _profile_view(card.profile),
+                    "t06": _t06_view(card.t06),
+                    "similar_decisions": _similar_view(similar),
+                },
                 summary=_one_line(
-                    f"{card.label} | rank {len(card.options)} option(s): "
+                    f"{card.label} | rank {len(card.options)} option(s) with the "
+                    f"profile and {len(similar)} similar decision(s): "
                     f"{', '.join(card.options)}"
                 ),
             )
         )
-    return candidates
+        no_history.append(
+            Candidate(
+                sample_id=f"f3-advisor-{card.session_id}-nohistory".lower(),
+                role="advisor",
+                kind="advice",
+                session_id=card.session_id,
+                user_ref=card.user_ref,
+                card=card,
+                profile_card=None,
+                payload={
+                    "context": card.context_paragraph,
+                    "options": list(card.options),
+                    "profile": _profile_view(_EMPTY_PROFILE),
+                    "t06": _t06_view(_EMPTY_T06),
+                    "similar_decisions": [],
+                },
+                summary=_one_line(
+                    f"{card.label} | rank {len(card.options)} option(s) with no "
+                    f"history: {', '.join(card.options)}"
+                ),
+            )
+        )
+    return _interleave(evidence, no_history, ratio=2)
 
 
 def _plan_describer(profiles: Sequence[ProfileCard]) -> list[Candidate]:
@@ -674,7 +879,12 @@ def _plan_describer(profiles: Sequence[ProfileCard]) -> list[Candidate]:
 
 
 def build_plan(
-    role: str, corpus: Corpus, *, target: int = DEFAULT_TARGET, profile_mode: str = "on"
+    role: str,
+    corpus: Corpus,
+    *,
+    target: int = DEFAULT_TARGET,
+    profile_mode: str = "on",
+    embedder: Embedder | None = None,
 ) -> list[Candidate]:
     """The samples this run aims at, in the order they are generated."""
     if role == "elicitation":
@@ -687,13 +897,82 @@ def build_plan(
             chosen_questions = questions[: target - len(chosen_consolidations)]
         return chosen_questions + chosen_consolidations
     if role == "advisor":
-        return _plan_advisor(corpus.cards)[:target]
+        return _plan_advisor(corpus.cards, embedder)[:target]
     if role == "describer":
         return _plan_describer(corpus.profiles)[:target]
     raise ValueError(f"unknown role {role!r}")
 
 
 # ---------------------------------------------------------------- model calls
+def _build_embedder(fake: bool) -> Embedder:
+    """The C3 embedder for Advisor samples: the real model, or the offline stand-in."""
+    if fake:
+        return FakeEmbedder(dim=64)
+    return SentenceTransformerEmbedder()
+
+
+def _embedder_key(fake: bool) -> str:
+    """Which embedder a run uses, named without loading any model.
+
+    ``SentenceTransformerEmbedder`` loads the model on first use, not on
+    construction, so a dry run can name the embedder without downloading it.
+    The key is the model name, not the library version: a dry run on a machine
+    that has not installed sentence-transformers yet must still produce the run
+    id the real run will use.
+    """
+    if fake:
+        return "fake-v1"
+    from decision_mirror.retrieval.embedder import (
+        DEFAULT_EMBEDDING_MODEL,
+        EMBEDDING_MODEL_ENV_VAR,
+    )
+
+    return os.environ.get(EMBEDDING_MODEL_ENV_VAR) or DEFAULT_EMBEDDING_MODEL
+
+
+def _embedder_version(fake: bool) -> str | None:
+    """The full embedder version, or None when the library is not installed."""
+    if fake:
+        return "fake-v1"
+    try:
+        return _build_embedder(False).model_version
+    except Exception:  # the real embedder is not installed on this machine
+        return None
+
+
+def _plan_key(
+    plan: Sequence[Candidate],
+    *,
+    role: str,
+    source: str,
+    profile_mode: str,
+    target: int,
+    embedder: str | None,
+) -> dict[str, Any]:
+    """What identifies this plan, for the run id and the resume check.
+
+    The similar decisions are left out on purpose: they depend on the embedder
+    being loaded, and a dry run must not load it. The embedder's model version
+    stands in their place, so changing the embedder still starts a new run.
+    """
+    samples = []
+    for item in plan:
+        payload = {
+            key: value
+            for key, value in item.payload.items()
+            if key != "similar_decisions"
+        }
+        samples.append({"sample_id": item.sample_id, "input": payload})
+    return {
+        "role": role,
+        "source": source,
+        "elicitation_profile": profile_mode,
+        "target": target,
+        "embedder": embedder,
+        "samples": samples,
+    }
+
+
 class _TrackedClient:
     """Pass-through client that remembers the last failure a role swallowed.
 
@@ -846,13 +1125,32 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
     if candidate.kind == "advice":
         card = candidate.card
         assert card is not None
+        # The similar decisions are rebuilt from the record, so what the model
+        # was sent is exactly what the sample shows a reviewer.
+        similar = [
+            RelevantDecision(
+                decision_id=item["decision_id"],
+                date=datetime.fromisoformat(item["date"]),
+                text=item["text"],
+                traits=tuple(
+                    RetrievedTrait(
+                        trait_id=trait["trait_id"],
+                        score=trait["score"],
+                        confidence=trait["confidence"],
+                    )
+                    for trait in item["traits"]
+                ),
+                similarity=item["similarity"],
+            )
+            for item in candidate.payload.get("similar_decisions") or []
+        ]
         advice = advise(
             client=client,
             context=card.context_paragraph,
             options=list(card.options),
             profile=card.profile,
             t06=card.t06,
-            similar=[],
+            similar=similar,
             settings=_SETTINGS,
         )
         return {
@@ -907,6 +1205,8 @@ def _role_temperature(candidate: Candidate) -> float | None:
 # ---------------------------------------------------------------- manifests
 def _make_manifest(
     *,
+    embedder: str | None,
+    embedder_version: str | None,
     run_id: str,
     role: str,
     source: str,
@@ -927,6 +1227,8 @@ def _make_manifest(
         "source": source,
         "client": client_kind,
         "model": model,
+        "embedder": embedder,
+        "embedder_version": embedder_version,
         "max_tokens": max_tokens,
         "reasoning_effort": reasoning_effort,
         "target": target,
@@ -945,6 +1247,7 @@ def _check_manifest(existing: dict[str, Any], requested: dict[str, Any]) -> None
         "source",
         "client",
         "model",
+        "embedder",
         "max_tokens",
         "reasoning_effort",
         "target",
@@ -997,7 +1300,47 @@ def _status(runs_dir: Path = RUNS_DIR) -> None:
 
 
 # ---------------------------------------------------------------- review sheet
+SHEET_ITEMS: dict[str, list[str]] = {
+    # question_style_checklist.md: items 1 to 10 for a question, C1 to C4 for a
+    # consolidation, R1 and R2 for a ready signal.
+    "question": [f"item_{index}" for index in range(1, REVIEW_ITEMS + 1)],
+    "consolidation": ["item_C1", "item_C2", "item_C3", "item_C4"],
+    "ready": ["item_R1", "item_R2"],
+    # advisor_rubric.md and describer_rubric.md.
+    "advice": [f"item_A{index}" for index in range(1, 7)],
+    "description": [f"item_D{index}" for index in range(1, 7)],
+}
+# The items that decide pass or fail, per the same three documents.
+DECIDING_ITEMS: dict[str, list[str]] = {
+    "question": [f"item_{index}" for index in range(1, 9)],
+    "consolidation": SHEET_ITEMS["consolidation"],
+    "ready": SHEET_ITEMS["ready"],
+    "advice": SHEET_ITEMS["advice"],
+    "description": SHEET_ITEMS["description"],
+}
+PASS_RULES: dict[str, str] = {
+    "question": "items 1-8 all Yes (9 and 10 recorded only)",
+    "consolidation": "C1-C4 all Yes",
+    "ready": "R1-R2 all Yes",
+    "advice": "A1-A6 all Yes",
+    "description": "D1-D6 all Yes",
+}
+
+
+def _sheet_kind(sample: dict[str, Any]) -> str:
+    """A question turn that came back as a ready signal is judged as one."""
+    output = sample.get("output") or {}
+    if sample.get("kind") == "question" and output.get("ready"):
+        return "ready"
+    return str(sample.get("kind"))
+
+
 def _review_columns() -> list[str]:
+    items = [
+        item
+        for kind in ("question", "consolidation", "ready", "advice", "description")
+        for item in SHEET_ITEMS[kind]
+    ]
     return [
         "sample_id",
         "role",
@@ -1006,9 +1349,9 @@ def _review_columns() -> list[str]:
         "session_id",
         "reviewer_slot",
         "reviewer_name",
+        *items,
         "verdict",
-        "status",
-        *(f"item_{index}" for index in range(1, REVIEW_ITEMS + 1)),
+        "pass_rule",
         "validator_errors",
         "comments",
         "review_status",
@@ -1018,9 +1361,11 @@ def _review_columns() -> list[str]:
 def _write_review_sheet(run_dir: Path, samples: Sequence[dict[str, Any]]) -> Path:
     """One row per sample per reviewer, ready for the two reviewers to fill.
 
-    The item columns are the ten items of the Elicitation question checklist;
-    the Advisor and Describer rubrics are not written yet, so their rows carry
-    the same columns empty and a note in the run README.
+    The columns are the items of the three checklists: the ten question items,
+    C1 to C4 and R1 to R2 for the Elicitation consolidation and ready signal,
+    and A1 to A6 / D1 to D6 from the Advisor and Describer rubrics. A row is
+    filled only for the items that apply to its kind; `pass_rule` says which
+    items decide pass.
 
     A later batch adds rows and leaves the answers already written alone: a
     reviewer's work must survive the next `--batch-size` run of the same
@@ -1036,6 +1381,7 @@ def _write_review_sheet(run_dir: Path, samples: Sequence[dict[str, Any]]) -> Pat
 
     rows: list[dict[str, Any]] = []
     for sample in sorted(samples, key=lambda row: row["sample_id"]):
+        kind = _sheet_kind(sample)
         for slot in ("reviewer_1", "reviewer_2"):
             previous = answered.get((sample["sample_id"], slot), {})
             row = {column: previous.get(column, "") for column in columns}
@@ -1043,11 +1389,11 @@ def _write_review_sheet(run_dir: Path, samples: Sequence[dict[str, Any]]) -> Pat
                 {
                     "sample_id": sample["sample_id"],
                     "role": sample["role"],
-                    "kind": sample["kind"],
+                    "kind": kind,
                     "source": sample["source"],
                     "session_id": sample["session_id"],
                     "reviewer_slot": slot,
-                    "status": sample.get("status", "ok"),
+                    "pass_rule": PASS_RULES.get(kind, ""),
                     "validator_errors": _one_line(
                         "; ".join(sample.get("errors") or []), 300
                     ),
@@ -1062,6 +1408,75 @@ def _write_review_sheet(run_dir: Path, samples: Sequence[dict[str, Any]]) -> Pat
         for row in rows:
             writer.writerow(row)
     return path
+
+
+def _row_passes(kind: str, row: dict[str, str]) -> bool:
+    deciding = DECIDING_ITEMS.get(kind, [])
+    if not deciding:
+        return False
+    return all((row.get(item) or "").strip().lower() == "yes" for item in deciding)
+
+
+def _summary(runs_dir: Path = RUNS_DIR) -> None:
+    """Tally the review sheets that are filled, and say plainly when none is.
+
+    F3 reports counts from two reviewers on 15 to 20 samples per role, marked
+    preliminary; no number is reported before a reviewer has written it.
+    """
+    run_dirs = (
+        sorted(path for path in runs_dir.iterdir() if path.is_dir())
+        if runs_dir.exists()
+        else []
+    )
+    if not run_dirs:
+        print("No role-sample runs found.")
+        return
+    print(
+        "PRELIMINARY: two reviewers on a small sample; report counts, not a "
+        "single score."
+    )
+    for run_dir in run_dirs:
+        path = run_dir / "review_sheet.csv"
+        if not path.exists():
+            print(f"{run_dir.name}: no review sheet yet")
+            continue
+        manifest_path = run_dir / "manifest.json"
+        client = "?"
+        if manifest_path.exists():
+            client = json.loads(manifest_path.read_text(encoding="utf-8")).get(
+                "client", "?"
+            )
+        rows = list(csv.DictReader(path.open(encoding="utf-8")))
+        print(f"{run_dir.name} (client {client}):")
+        filled_any = False
+        for kind in ("question", "consolidation", "ready", "advice", "description"):
+            kind_rows = [row for row in rows if row.get("kind") == kind]
+            if not kind_rows:
+                continue
+            items = SHEET_ITEMS[kind]
+            filled = [
+                row
+                for row in kind_rows
+                if any((row.get(item) or "").strip() for item in items)
+            ]
+            passes = [row for row in filled if _row_passes(kind, row)]
+            tallies = []
+            for item in items:
+                yes = sum(
+                    1 for row in kind_rows if (row.get(item) or "").strip().lower() == "yes"
+                )
+                no = sum(
+                    1 for row in kind_rows if (row.get(item) or "").strip().lower() == "no"
+                )
+                tallies.append(f"{item} {yes}/{no}")
+            print(
+                f"  {kind}: {len(kind_rows) // 2} samples x 2 reviewers "
+                f"| reviews filled {len(filled)} | pass {len(passes)} "
+                f"| Yes/No per item: {' '.join(tallies)}"
+            )
+            filled_any = filled_any or bool(filled)
+        if not filled_any:
+            print("  no reviews filled yet: nothing is reported before it exists")
 
 
 # ---------------------------------------------------------------- the run
@@ -1107,7 +1522,17 @@ def run_invocation(
         if source == "synthetic"
         else _load_real_corpus(db or "", emails=emails, user_ids=user_ids)
     )
-    plan = build_plan(role, corpus, target=target, profile_mode=profile_mode)
+    offline = fake or client is not None
+    embedder_key = _embedder_key(offline) if role == "advisor" else None
+    embedder_version = _embedder_version(offline) if role == "advisor" else None
+    # A dry run lists the plan without loading the embedding model, so its
+    # similar-decision lists are empty; the run id is the same either way.
+    embedder = (
+        _build_embedder(offline) if role == "advisor" and not dry_run else None
+    )
+    plan = build_plan(
+        role, corpus, target=target, profile_mode=profile_mode, embedder=embedder
+    )
     if not plan:
         print(
             f"No {role} samples can be built from the {source} sessions; "
@@ -1130,15 +1555,14 @@ def run_invocation(
 
     fingerprint = _sha256(
         _json_bytes(
-            {
-                "role": role,
-                "source": source,
-                "elicitation_profile": profile_mode,
-                "target": target,
-                "samples": [
-                    {"sample_id": item.sample_id, "input": item.payload} for item in plan
-                ],
-            }
+            _plan_key(
+                plan,
+                role=role,
+                source=source,
+                profile_mode=profile_mode,
+                target=target,
+                embedder=embedder_key,
+            )
         )
     )
     run_id = (
@@ -1146,6 +1570,8 @@ def run_invocation(
         + ("__fake" if client_kind == "fake" else "")
     )
     manifest = _make_manifest(
+        embedder=embedder_key,
+        embedder_version=embedder_version,
         run_id=run_id,
         role=role,
         source=source,
@@ -1397,6 +1823,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--delay", type=float, help="seconds between model calls")
     parser.add_argument("--status", action="store_true")
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="tally the filled review sheets (preliminary counts only)",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--new-run", action="store_true")
     parser.add_argument(
@@ -1411,6 +1842,9 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.status:
         _status()
+        return 0
+    if args.summary:
+        _summary()
         return 0
     roles = ROLES if args.role == "all" else (args.role,)
     sources = SOURCES if args.source == "all" else (args.source,)
