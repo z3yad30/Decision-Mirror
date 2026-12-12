@@ -3,7 +3,12 @@
 F3 is the human evaluation of the three advisory roles: **Elicitation (C4)**,
 **Advisor (C5)** and **Describer (C6)**. The build plan asks for 15 to 20
 outputs per role, generated with the real model from synthetic and real
-sessions, in batches that resume where they stopped because of the Groq limit.
+sessions, in batches that resume where they stopped because of the Groq limit,
+then rated by two reviewers per sample with checklists: question openness for
+Elicitation, verdict language and ranking consistency for the Advisor, number
+fidelity for the Describer. Results are reported as preliminary, and the
+prompts are frozen only after this, with their hashes recorded.
+
 Ahmed and Abdelhakam only evaluate the samples; generating them is this
 folder's job.
 
@@ -11,13 +16,29 @@ folder's job.
 
 | Role | One sample | The input recorded with it |
 |---|---|---|
-| Elicitation | one question turn, or one consolidation | the context paragraph, the options and the chat before the question |
-| Advisor | one ranking of the session's options | the context, the options, the profile and the T06 evidence it was sent |
+| Elicitation | one question turn, one ready signal, or one consolidation | the context paragraph, the options and the chat before the question |
+| Advisor | one ranking of the session's options | the context, the options, the profile, the T06 states, and the similar past decisions with their similarity |
 | Describer | one description of one profile | the scores and confidences it was sent |
 
+The Advisor gets **two samples per session**: one with the user's real evidence
+(profile, T06 and the similar decisions C3 returns), and one with no history at
+all, because the limited-history wording is exactly what the rubric asks the
+reviewers to check. The Describer gets one sample per profile: a user's full
+history, the same user at one and two decisions, and (for a real database) the
+quiz-only state.
+
+Similar past decisions follow C3's own rule: the shared embedding text, the
+embedding model from `DM_EMBEDDING_MODEL` (or the Day 1 default), the threshold
+`MIN_SIMILARITY = 0.45` from
+[`retrieval_threshold.md`](../../docs/tasks/task-6-roles/retrieval_threshold.md),
+highest similarity first, at most three, approved decisions only. They are
+computed over the history the corpus holds rather than the
+`decision_embeddings` table, because a synthetic session has no database; the
+real source uses the same embedder and threshold.
+
 A sample record holds the input, the output, the prompt version and SHA-256, the
-model, the temperature, the attempt count and the latency, so a reviewer can
-judge the output without re-running anything.
+model, the embedder, the temperature, the attempt count and the latency, so a
+reviewer can judge the output without re-running anything.
 
 ## What is here
 
@@ -27,9 +48,9 @@ judge the output without re-running anything.
   history it carries, so no profile number is invented here. Everything is
   labelled `SYNTHETIC_TEST_DATA_NOT_MEASURED` and the loader refuses anything
   that is not.
-- `runs/<run_id>/` - one directory per role and source:
-  - `manifest.json`: role, source, client, model, settings, prompt inputs hash,
-    planned sample count, and where the inputs came from.
+- `runs/<run_id>/` - one directory per role, source and embedder:
+  - `manifest.json`: role, source, client, model, embedder, settings, inputs
+    hash, planned sample count, and where the inputs came from.
   - `samples.jsonl`: one line per sample, written as soon as it is produced.
   - `attempts.log.jsonl`: model-call failures, so a resume knows what is left.
   - `review_sheet.csv`: the rating grid (see below).
@@ -61,7 +82,7 @@ python scripts/generate_role_samples.py --source real --db /tmp/dm-demo/demo.sql
 
 `--source real` reads the account named by `--email` (default: the demo account
 `omar@example.com`) or by `--user`, pulls that user's sessions, saved chat and
-stored observations, and computes the profile from them. A missing database is
+stored observations, and computes each profile from them. A missing database is
 an error; the script never creates an empty one.
 
 Offline, without a key:
@@ -70,9 +91,10 @@ Offline, without a key:
 python scripts/generate_role_samples.py --role all --source synthetic --fake --batch-size 10
 ```
 
-`--fake` uses the project's fake client, so the pipeline can be exercised with
-no API call. Those runs are marked `"client": "fake"` in the manifest and
-`__fake` in the run id: they are a smoke test, never evidence for the report.
+`--fake` uses the project's fake client and the fake embedder, so the pipeline
+can be exercised with no API call. Those runs are marked `"client": "fake"` in
+the manifest and `__fake` in the run id: they are a smoke test, never evidence
+for the report.
 
 The Elicitation plan runs with the profile summary on, which is the current
 design. To produce the chat-only comparison the checklist asks for, run with
@@ -80,42 +102,67 @@ design. To produce the chat-only comparison the checklist asks for, run with
 
 ## Reviewing
 
+The three checklists are in `docs/tasks/task-6-roles/`:
+[`question_style_checklist.md`](../../docs/tasks/task-6-roles/question_style_checklist.md),
+[`advisor_rubric.md`](../../docs/tasks/task-6-roles/advisor_rubric.md) and
+[`describer_rubric.md`](../../docs/tasks/task-6-roles/describer_rubric.md).
+
 `review_sheet.csv` has two rows per sample, one for each reviewer
 (`reviewer_slot` = `reviewer_1`, `reviewer_2`), so the two reviews are
-independent. Fill `reviewer_name`, `verdict` and `comments`, and set
+independent. The item columns are the ones that apply to that row's kind:
+
+| `kind` | Items | Passes when |
+|---|---|---|
+| `question` | `item_1` to `item_10` | items 1 to 8 are all `Yes` (9 and 10 are recorded only) |
+| `consolidation` | `item_C1` to `item_C4` | all four are `Yes` |
+| `ready` | `item_R1`, `item_R2` | both are `Yes` |
+| `advice` | `item_A1` to `item_A6` | all six are `Yes` |
+| `description` | `item_D1` to `item_D6` | all six are `Yes` |
+
+Fill `reviewer_name`, the item columns, `verdict` and `comments`, and set
 `review_status` when you are done. The sample text itself is in `samples.jsonl`
 under the same `sample_id`; a sample the role's own validator rejected has
 `status` = `rejected` and the reason in `validator_errors`.
 
-For Elicitation, `item_1` to `item_10` are the ten items of
-[`question_style_checklist.md`](../../docs/tasks/task-6-roles/question_style_checklist.md):
-a question passes only when items 1 to 8 are all `Yes`. Write `Yes` or `No` in
-each item column. The consolidation samples are judged with items C1 to C4 of
-the same checklist; put that verdict in `verdict` and the item-by-item answers
-in `comments`.
+Tally what has been filled with:
 
-**Open item:** the Advisor and Describer rubrics the build plan mentions ("rubric
-rating by two reviewers") are not written yet. Until they are, use `verdict`
-(`PASS` / `FAIL` / `UNCLEAR`) and explain the reason in `comments`.
+```bash
+python scripts/generate_role_samples.py --summary
+```
 
-Report every count and rate as preliminary: these are two reviewers on 15 to 20
-samples per role, not a measurement.
+It prints per-run, per-kind counts (reviews filled, passes, Yes/No per item)
+and marks everything preliminary. Before any review exists it prints that
+nothing is reported before it exists, rather than a zero that could be quoted.
+
+## Freezing the prompts after the review
+
+The prompts are drafts (`v0.1`) and are frozen only after this review:
+
+```bash
+python scripts/freeze_role_prompts.py --check
+python scripts/freeze_role_prompts.py --role advisor --dry-run
+python scripts/freeze_role_prompts.py --role all
+```
+
+`freeze_role_prompts.py` refuses while any review row for that role is still
+unfilled, computes the SHA-256 from the prompt file itself, writes it into the
+registry with the status `frozen`, records the runs the review came from and the
+date, and adds a line to that role's `CHANGELOG.md`. It never rewrites a frozen
+hash. `--force` exists for a review the lead accepts as incomplete and says so
+in the registry entry (`"review_complete": false`).
 
 ## Limits to keep in mind
 
-- **No similar past decisions.** Advisor samples are generated with an empty
-  similar-decision list (`similar_decisions: []`), so C3 retrieval is not
-  exercised and the Advisor's "no similar decisions" sentence is always part of
-  its required text. Wiring C3's embedder into the generator is the next step
-  if that path needs review.
-- **Draft prompts.** All three prompts are `v0.1` drafts; the samples evaluate
-  the drafts, and freezing waits for this review.
+- **Draft prompts.** All three are `v0.1` drafts; the samples evaluate the
+  drafts, and freezing waits for this review.
 - **Real runs hold the person's own words.** Sample inputs quote what the person
   wrote. Only commit a `--source real` run made against the synthetic demo
   account. The samples carry a pseudonym (`real-user-1`), never an account or a
   user id, but the manifest records the database path and the account flags so
   the run can be reproduced.
-- **Counts per source.** The synthetic corpus gives 20 Elicitation samples (10
-  questions, 10 consolidations), 16 Advisor samples and 20 Describer samples.
-  A real database gives as many as its sessions support and prints a warning
-  when that is fewer than 15.
+- **Counts.** The synthetic corpus gives 20 samples for each role. A real
+  database adds as many as its users' histories support (the demo database adds
+  20 Elicitation, 20 Advisor and 14 Describer samples); a single source that
+  cannot reach 15 prints a warning instead of pretending.
+- **Two reviewers, small samples.** Every count is preliminary; nothing here is
+  a measurement of the roles.
