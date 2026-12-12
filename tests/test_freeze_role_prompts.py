@@ -68,11 +68,13 @@ def prompts_root(tmp_path):
     return root
 
 
-def write_run(runs_dir: Path, role: str, *, filled: bool) -> Path:
+def write_run(
+    runs_dir: Path, role: str, *, filled: bool, client: str = "groq"
+) -> Path:
     run_dir = runs_dir / f"f3-{role}__fake-client__synthetic__abcd1234__fake"
     run_dir.mkdir(parents=True)
     (run_dir / "manifest.json").write_text(
-        json.dumps({"role": role, "client": "fake", "planned": 2}), encoding="utf-8"
+        json.dumps({"role": role, "client": client, "planned": 2}), encoding="utf-8"
     )
     columns = [
         "sample_id",
@@ -84,6 +86,12 @@ def write_run(runs_dir: Path, role: str, *, filled: bool) -> Path:
         "reviewer_name",
         "item_1",
         "item_2",
+        "item_3",
+        "item_4",
+        "item_5",
+        "item_6",
+        "item_7",
+        "item_8",
         "verdict",
         "review_status",
     ]
@@ -102,6 +110,12 @@ def write_run(runs_dir: Path, role: str, *, filled: bool) -> Path:
                     "reviewer_name": "Reviewer" if filled else "",
                     "item_1": "Yes" if filled else "",
                     "item_2": "Yes" if filled else "",
+                    "item_3": "Yes" if filled else "",
+                    "item_4": "Yes" if filled else "",
+                    "item_5": "Yes" if filled else "",
+                    "item_6": "Yes" if filled else "",
+                    "item_7": "Yes" if filled else "",
+                    "item_8": "Yes" if filled else "",
                     "verdict": "PASS" if filled else "",
                     "review_status": "DONE" if filled else "PENDING",
                 }
@@ -120,6 +134,36 @@ def test_freezing_is_refused_while_a_review_is_unfilled(freezer, prompts_root, t
         freezer.freeze("advisor", prompts_root=prompts_root, runs_dir=runs_dir)
     entry = read_registry(prompts_root, "advisor")["prompts"][0]
     assert entry["status"] == "draft"
+
+
+def test_a_half_filled_row_does_not_count_as_reviewed(freezer, prompts_root, tmp_path):
+    """Every deciding item must be answered, not just one of them."""
+    runs_dir = tmp_path / "runs"
+    run_dir = write_run(runs_dir, "advisor", filled=True)
+    path = run_dir / "review_sheet.csv"
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    for row in rows:
+        row["item_8"] = ""
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    with pytest.raises(PromptRegistryError, match="still unfilled"):
+        freezer.freeze("advisor", prompts_root=prompts_root, runs_dir=runs_dir)
+
+
+def test_the_deciding_items_match_the_generator(freezer):
+    """The freeze step and the sheet must agree on what decides pass."""
+    spec = importlib.util.spec_from_file_location(
+        "generate_role_samples_for_freeze",
+        SCRIPT.parent / "generate_role_samples.py",
+    )
+    generator = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = generator
+    spec.loader.exec_module(generator)
+    assert {
+        kind: tuple(items) for kind, items in generator.DECIDING_ITEMS.items()
+    } == freezer.DECIDING_ITEMS
 
 
 def test_no_review_sheet_means_no_freeze(freezer, prompts_root, tmp_path):
@@ -194,3 +238,12 @@ def test_check_reports_a_changed_draft_file(freezer, prompts_root, capsys):
     assert freezer.check(prompts_root) == 1
     out = capsys.readouterr().out
     assert "HASH MISMATCH" in out
+
+
+def test_a_fake_run_cannot_freeze_a_prompt(freezer, prompts_root, tmp_path):
+    """A --fake run is a smoke test; its sheet is not the F3 review."""
+    runs_dir = tmp_path / "runs"
+    write_run(runs_dir, "advisor", filled=True, client="fake")
+    with pytest.raises(PromptRegistryError, match="real run"):
+        freezer.freeze("advisor", prompts_root=prompts_root, runs_dir=runs_dir)
+    assert read_registry(prompts_root, "advisor")["prompts"][0]["status"] == "draft"
