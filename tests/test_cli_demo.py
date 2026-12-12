@@ -77,3 +77,37 @@ def test_checkpoint_resumes(tmp_path, monkeypatch):
     cp.mark("register", user_id="u1")
     again = cli.Checkpoint(tmp_path / "cp.json", enabled=True)
     assert again.done("register") and again.data["ids"]["user_id"] == "u1"
+
+
+def test_resume_belongs_to_a_real_run(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    cli = _load()
+    with pytest.raises(SystemExit):
+        cli.main(["--resume", "--db", str(tmp_path / "demo.db")])
+
+
+def test_real_mode_without_a_key_stops_before_any_database(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    cli = _load()
+    assert cli.main(["--real", "--db", str(tmp_path / "demo.db")]) == 2
+    assert not (tmp_path / "demo.db").exists()
+
+
+def test_paths_keep_a_real_run_resumable(tmp_path):
+    cli = _load()
+    given = tmp_path / "demo.db"
+
+    db, checkpoint = cli._paths(type("Args", (), {"db": str(given), "real": True})())
+    assert db == str(given)
+    assert checkpoint == tmp_path / "demo.checkpoint.json"
+
+    # No --db and --real: a stable pair, so --resume finds the same database.
+    db, checkpoint = cli._paths(type("Args", (), {"db": None, "real": True})())
+    assert checkpoint is not None and checkpoint.name == "demo.checkpoint.json"
+    assert db.endswith("/dm-cli-demo/demo.sqlite3")
+    assert checkpoint.parent.name == "dm-cli-demo"
+
+    # A fake run always starts fresh and has nothing to resume.
+    db, checkpoint = cli._paths(type("Args", (), {"db": None, "real": False})())
+    assert checkpoint is None and "dm-cli-demo-" in db
