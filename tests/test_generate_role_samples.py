@@ -468,3 +468,122 @@ def test_status_lists_each_run(gen, runs_dir, capsys):
     out = capsys.readouterr().out
     assert "5/20 final" in out
     assert "client fake" in out
+
+
+# ---------------------------------------------------------------- retrieval
+def test_advisor_plan_samples_both_evidence_states(gen):
+    plan = gen.build_plan(
+        "advisor", gen._load_synthetic_corpus(), embedder=gen.FakeEmbedder(dim=64)
+    )
+    ids = [item.sample_id for item in plan]
+    assert len(plan) == 20
+    assert any(item.endswith("-evidence") for item in ids)
+    assert any(item.endswith("-nohistory") for item in ids)
+    no_history = [item for item in plan if item.sample_id.endswith("-nohistory")]
+    assert all(item.payload["similar_decisions"] == [] for item in no_history)
+    assert all(item.payload["profile"]["T01"]["score"] is None for item in no_history)
+
+
+def test_similar_decisions_follow_the_c3_rule(gen):
+    corpus = gen._load_synthetic_corpus()
+    card = next(item for item in corpus.cards if item.user_ref == "SYN_OMAR")
+    similar = gen._similar_decisions(card, gen.FakeEmbedder(dim=64))
+    assert 0 < len(similar) <= gen.ADVISOR_SIMILAR_K
+    assert all(item.similarity >= gen.MIN_SIMILARITY for item in similar)
+    assert [item.similarity for item in similar] == sorted(
+        [item.similarity for item in similar], reverse=True
+    )
+    assert {item.decision_id for item in similar} <= {
+        past["decision_id"] for past in card.past_decisions
+    }
+
+
+def test_similar_decisions_drop_below_the_threshold(gen):
+    corpus = gen._load_synthetic_corpus()
+    card = next(item for item in corpus.cards if item.user_ref == "SYN_OMAR")
+    assert gen._similar_decisions(card, gen.FakeEmbedder(dim=64), threshold=1.01) == []
+
+
+def test_advisor_run_records_the_similar_decisions_it_sent(gen, runs_dir):
+    assert fake(gen, role="advisor", batch_size=6, runs_dir=runs_dir) == 0
+    rows = samples_of(only_run_dir(runs_dir))
+    assert any(row["input"]["similar_decisions"] for row in rows)
+    for row in rows:
+        for item in row["input"]["similar_decisions"]:
+            assert item["similarity"] >= gen.MIN_SIMILARITY
+            assert item["decision_id"]
+
+
+# ---------------------------------------------------------------- sheets
+def test_sheet_carries_each_kind_s_own_items(gen, runs_dir):
+    for role in ("advisor", "describer", "elicitation"):
+        assert fake(gen, role=role, batch_size=10, runs_dir=runs_dir) == 0
+        assert fake(gen, role=role, batch_size=10, runs_dir=runs_dir) == 0
+    runs = sorted(path for path in runs_dir.iterdir() if path.is_dir())
+    assert len(runs) == 3
+    for run_dir in runs:
+        rows = list(csv.DictReader((run_dir / "review_sheet.csv").open(encoding="utf-8")))
+        for row in rows:
+            kind = row["kind"]
+            expected = {
+                "question": [f"item_{index}" for index in range(1, 11)],
+                "consolidation": ["item_C1", "item_C2", "item_C3", "item_C4"],
+                "advice": [f"item_A{index}" for index in range(1, 7)],
+                "description": [f"item_D{index}" for index in range(1, 7)],
+            }.get(kind)
+            assert expected, kind
+            assert row["pass_rule"]
+            for item in expected:
+                assert item in row
+        assert "item_A1" in rows[0] and "item_D1" in rows[0]
+
+
+def test_summary_reports_nothing_before_a_review_exists(gen, runs_dir, capsys):
+    assert fake(gen, batch_size=4, runs_dir=runs_dir) == 0
+    capsys.readouterr()
+    gen._summary(runs_dir)
+    out = capsys.readouterr().out
+    assert "PRELIMINARY" in out
+    assert "nothing is reported before it exists" in out
+
+
+def test_summary_counts_filled_reviews(gen, runs_dir, capsys):
+    assert fake(gen, batch_size=4, runs_dir=runs_dir) == 0
+    run_dir = only_run_dir(runs_dir)
+    path = run_dir / "review_sheet.csv"
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    items = [f"item_{index}" for index in range(1, 11)]
+    for index, row in enumerate(rows):
+        for item in items:
+            row[item] = "Yes" if index % 2 == 0 else "No"
+        row["review_status"] = "DONE"
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    capsys.readouterr()
+    gen._summary(runs_dir)
+    out = capsys.readouterr().out
+    assert "reviews filled 8" in out
+    assert "pass 4" in out
+    assert "item_1 4/4" in out
+
+
+# ---------------------------------------------------------------- real floors
+def test_the_two_sources_together_meet_the_f3_floor(gen, demo_db):
+    """15 to 20 samples per role from synthetic and real sessions.
+
+    One real database holds as many distinct profiles as its users have
+    histories, so the floor is checked on the two sources together, which is
+    what the task asks for.
+    """
+    synthetic = gen._load_synthetic_corpus()
+    real = gen._load_real_corpus(str(demo_db))
+    for role in gen.ROLES:
+        embedder = gen.FakeEmbedder(dim=64) if role == "advisor" else None
+        combined = len(gen.build_plan(role, synthetic, embedder=embedder)) + len(
+            gen.build_plan(role, real, embedder=embedder)
+        )
+        assert combined >= 15, (role, combined)
+        # The real source alone still has to be usable, not one sample.
+        assert len(gen.build_plan(role, real, embedder=embedder)) >= 12, role
