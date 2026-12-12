@@ -17,7 +17,12 @@ command until it prints `RUN COMPLETE`.
 The Advisor gets two samples per session, one with the user's real evidence
 (profile, T06 and the similar decisions C3 returns at `MIN_SIMILARITY = 0.45`)
 and one with no history; the Describer gets one sample per profile, including a
-user's history at one and two decisions and the quiz-only state.
+user's history at one and two decisions, the quiz-only state, and one profile
+where a trait has no evidence at all (D6 asks how that is worded).
+
+A sample from a real session is **retrospective**: that decision has already
+been made, so its profile leaves the decision out and the ranking is judged as
+"defensible given the history before it", not as a forecast.
 
 ## What the reviewers do
 
@@ -46,11 +51,22 @@ python scripts/freeze_role_prompts.py --role all --dry-run
 python scripts/freeze_role_prompts.py --role all
 ```
 
-It refuses while a role's review rows are still unfilled, records the hash it
-computed from the file, and never rewrites a frozen hash.
+It refuses unless at least 15 finished samples of that role came from real runs
+and every one of them was made from the very prompt file being frozen (its
+recorded hash has to match the file), refuses again while any review row is
+still unfilled, records the hash it computed from the file, and never rewrites a
+frozen hash.
 
 ## Known limits
 
 All three prompts are `v0.1` drafts and freezing waits for this review. Only a
 run made against the synthetic demo account should be committed. Two reviewers
 on 15 to 20 samples per role is a preliminary result, not a measurement.
+
+The two reviewer slots are not enforced: one person can fill both. `--summary`
+flags a sample whose two slots carry the same name, but independent reviews have
+to be arranged and checked by hand.
+
+Running the whole test suite rewrites three tracked files under
+`evaluation/results/` (`tests/test_supplementary.py` does it on `main` too), so
+put them back with `git checkout -- evaluation/results/` before committing.
