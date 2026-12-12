@@ -129,18 +129,36 @@ def test_database_directory_is_created(tmp_path, monkeypatch, capsys):
     assert database.exists()
 
 
+def _section(output: str, title: str) -> str:
+    """The text of one printed section, so a value can be read back as JSON."""
+    header = f"=== {title} ==="
+    start = output.index(header) + len(header)
+    end = output.find("\n=== ", start)
+    return output[start:] if end == -1 else output[start:end]
+
+
+HISTORY_TITLE = "History (T01-T05 over every approved decision)"
+
+
 def test_second_run_on_the_same_database(tmp_path, monkeypatch, capsys):
-    """Running twice on one database must not register the same email twice."""
+    """Running twice on one database must not register again or add a decision."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DM_DATABASE_PATH", str(tmp_path / "unused.db"))
     cli = _load()
     database = str(tmp_path / "demo.db")
 
     assert cli.main(["--db", database]) == 0
-    capsys.readouterr()
+    first = capsys.readouterr().out
+    first_decisions = json.loads(_section(first, HISTORY_TITLE))["decisions"]
 
     assert cli.main(["--db", database]) == 0
     out = capsys.readouterr().out
     assert "Signed in to the existing demo account" in out
     assert "Quiz already submitted for this account" in out
+    assert "Skipped the Omar session" in out
     assert "Demo finished OK" in out
+
+    # T06 must keep counting the same decisions instead of gaining one per run.
+    second_decisions = json.loads(_section(out, HISTORY_TITLE))["decisions"]
+    assert second_decisions == first_decisions
+    assert second_decisions == len(cli.SYNTHETIC_HISTORY) + 1
