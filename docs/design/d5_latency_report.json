@@ -1,0 +1,101 @@
+{
+  "measured": true,
+  "measured_at": "2026-12-12 01:25 UTC",
+  "model": "openai/gpt-oss-120b",
+  "runs": 5,
+  "python": "3.12.0rc1",
+  "simulated_rate_limit": false,
+  "retry_policy": {
+    "max_attempts": 4,
+    "base_delay_seconds": 0.5,
+    "max_delay_seconds": 8.0,
+    "jitter_ratio": 0.25,
+    "max_retry_after_seconds": 30.0
+  },
+  "roles": {
+    "elicitation.next_turn": {
+      "ok": 5,
+      "failed": 0,
+      "retries": 0,
+      "timings_ms": [
+        5802.9,
+        5457.7,
+        3848.5,
+        6960.1,
+        6049.8
+      ],
+      "summary": {
+        "count": 5,
+        "min_ms": 3848.5,
+        "p50_ms": 5802.9,
+        "p95_ms": 6960.1,
+        "max_ms": 6960.1,
+        "mean_ms": 5623.8
+      },
+      "failure_types": []
+    },
+    "elicitation.consolidate": {
+      "ok": 5,
+      "failed": 0,
+      "retries": 0,
+      "timings_ms": [
+        7186.4,
+        4616.5,
+        4713.2,
+        4702.8,
+        5411.4
+      ],
+      "summary": {
+        "count": 5,
+        "min_ms": 4616.5,
+        "p50_ms": 4713.2,
+        "p95_ms": 7186.4,
+        "max_ms": 7186.4,
+        "mean_ms": 5326.1
+      },
+      "failure_types": []
+    },
+    "advisor.advise": {
+      "ok": 5,
+      "failed": 0,
+      "retries": 0,
+      "timings_ms": [
+        8984.0,
+        9873.8,
+        18736.8,
+        26159.4,
+        19756.1
+      ],
+      "summary": {
+        "count": 5,
+        "min_ms": 8984.0,
+        "p50_ms": 18736.8,
+        "p95_ms": 26159.4,
+        "max_ms": 26159.4,
+        "mean_ms": 16702.0
+      },
+      "failure_types": []
+    },
+    "extraction.decision": {
+      "ok": 5,
+      "failed": 0,
+      "retries": 0,
+      "timings_ms": [
+        33718.5,
+        29269.7,
+        29305.5,
+        3556.2,
+        2624.5
+      ],
+      "summary": {
+        "count": 5,
+        "min_ms": 2624.5,
+        "p50_ms": 29269.7,
+        "p95_ms": 33718.5,
+        "max_ms": 33718.5,
+        "mean_ms": 19694.9
+      },
+      "failure_types": []
+    }
+  }
+}

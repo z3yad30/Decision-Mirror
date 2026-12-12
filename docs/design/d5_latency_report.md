@@ -21,14 +21,44 @@ Until the run happens the block stays a placeholder on purpose: no number in
 this file is estimated.
 
 <!-- d5:table:start -->
-**Status:** built and tested; waiting for one measured run.
+**Status:** Measured against the real model. These are the numbers the report cites.
+
+| Field | Value |
+|---|---|
+| Measured at | 2026-12-12 01:25 UTC |
+| Model | `openai/gpt-oss-120b` |
+| Runs per role | 5 |
+| Python | 3.12.0rc1 |
+| Retry policy | up to 4 attempts, 0.5s base delay, 8s ceiling, jitter 0.25 |
+| Simulated rate limit | no |
+| Extraction prompt | `v2.0` |
+
+## Timing per role
+
+Wall-clock time for one call, in milliseconds, including any retry.
 
 | Role | Calls ok | Failed | min | p50 | p95 | max | mean | Retries |
 |---|---|---|---|---|---|---|---|---|
-| `elicitation.next_turn` | — | — | — | — | — | — | — | — |
-| `elicitation.consolidate` | — | — | — | — | — | — | — | — |
-| `advisor.advise` | — | — | — | — | — | — | — | — |
-| `extraction.decision` | — | — | — | — | — | — | — | — |
+| `elicitation.next_turn` | 5 | 0 | 3848.5 | 5802.9 | 6960.1 | 6960.1 | 5623.8 | 0 |
+| `elicitation.consolidate` | 5 | 0 | 4616.5 | 4713.2 | 7186.4 | 7186.4 | 5326.1 | 0 |
+| `advisor.advise` | 5 | 0 | 8984.0 | 18736.8 | 26159.4 | 26159.4 | 16702.0 | 0 |
+| `extraction.decision` | 5 | 0 | 2624.5 | 29269.7 | 33718.5 | 33718.5 | 19694.9 | 0 |
+
+## Failures
+
+None: every call succeeded within the retry budget.
+
+## How these numbers were produced
+
+```
+python scripts/measure_latency.py
+```
+
+- One sample is one full role call: the same code path the API uses, with the real client and the D5 retry wrapper around it.
+- The sample decision text is written by the script. No real person's words are sent or recorded.
+- The report holds durations, attempt counts and exception types only. Prompts, decision text and model replies are never written to it.
+- The Groq SDK retries some failures on its own before D5's wrapper sees them, so a measured call can be longer than one HTTP round trip.
+
 <!-- d5:table:end -->
 
 ## What was added
