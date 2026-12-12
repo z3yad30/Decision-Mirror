@@ -129,7 +129,8 @@ def _ok_samples(run_dirs: list[Path]) -> list[dict[str, Any]]:
     """The samples from these runs that finished ``ok``, one row per sample.
 
     A sample that never produced a usable output was not rated by anyone, so it
-    cannot count towards the review a freeze rests on.
+    cannot count towards the review a freeze rests on, and neither can one the
+    role answered without calling the model.
     """
     seen: dict[str, dict[str, Any]] = {}
     for run_dir in run_dirs:
@@ -141,6 +142,10 @@ def _ok_samples(run_dirs: list[Path]) -> list[dict[str, Any]]:
                 continue
             record = json.loads(line)
             if (record.get("status") or "").strip() != "ok":
+                continue
+            # A sample the role answered without calling the model is not model
+            # output, so it cannot make up the floor of 15.
+            if record.get("model_called") is False:
                 continue
             sample_id = record.get("sample_id") or ""
             seen.setdefault(sample_id, record)
