@@ -66,6 +66,9 @@ python scripts/generate_role_samples.py --role all --source synthetic --dry-run
 python scripts/generate_role_samples.py --role all --source synthetic --batch-size 5
 ```
 
+`--role` and `--source` default to `all`. With no `--db`, `--source all` skips
+the real source and says so, so the bare command still works.
+
 Repeat the last command until each run prints `RUN COMPLETE`. Every sample is on
 disk before the next one is requested, so a quota stop costs nothing:
 
@@ -145,10 +148,11 @@ python scripts/freeze_role_prompts.py --role all
 ```
 
 `freeze_role_prompts.py` refuses while any review row for that role is still
-unfilled, computes the SHA-256 from the prompt file itself, writes it into the
-registry with the status `frozen`, records the runs the review came from and the
-date, and adds a line to that role's `CHANGELOG.md`. It never rewrites a frozen
-hash. `--force` exists for a review the lead accepts as incomplete and says so
+unfilled, and a `--fake` run's sheet never counts: only samples from the real
+model can freeze a prompt. It computes the SHA-256 from the prompt file itself,
+writes it into the registry with the status `frozen`, records the runs the
+review came from and the date, and adds a line to that role's `CHANGELOG.md`. It
+never rewrites a frozen hash. `--force` exists for a review the lead accepts as incomplete and says so
 in the registry entry (`"review_complete": false`).
 
 ## Limits to keep in mind
