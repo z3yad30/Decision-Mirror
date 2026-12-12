@@ -271,6 +271,24 @@ Task 5 settings are proposed overrides from environment variables:
 `DM_CONFIDENCE_K`, `DM_RECENCY_HALF_LIFE_DAYS`, `DM_SHIFT_WINDOW`,
 and `DM_SHIFT_THRESHOLD`. `.env.example` lists these names without secrets.
 
+## Role samples (F3)
+
+F3 is the human evaluation of the Elicitation, Advisor and Describer roles:
+15 to 20 outputs per role, generated with the real model from synthetic and
+real sessions, in batches that resume where the Groq limit stopped them.
+
+```powershell
+python scripts/generate_role_samples.py --status
+python scripts/generate_role_samples.py --role all --source synthetic --dry-run
+python scripts/generate_role_samples.py --role all --source synthetic --batch-size 5
+```
+
+Repeat the last command until each run prints `RUN COMPLETE`; a quota stop
+exits with code 3 and the same command continues. Real sessions are read from a
+database the app wrote (`--source real --db <path>`), and `--fake` runs the
+whole pipeline offline with no key. What a sample is, the review sheet, and the
+known limits are in [`evaluation/roles/README.md`](./evaluation/roles/README.md).
+
 ## Data
 
 - `data/gold/` contains the supplied 125-record quiz gold file (unchanged), the
