@@ -616,7 +616,6 @@ def _load_real_corpus(
         # answers included, so the samples have to start from that same list.
         observations = store.list_user_observations(user_id)
         profile = compute_profile(observations, _SETTINGS)
-        t06 = compute_t06(sessions, _SETTINGS)
         past = tuple(_past_decision(item) for item in approved)
 
         # The profile at one and two decisions, then at the full history and
