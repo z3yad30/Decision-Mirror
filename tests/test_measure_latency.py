@@ -64,8 +64,8 @@ def test_a_dry_run_is_marked_and_never_touches_the_measured_report(
         harness.main(["--dry-run", "--runs", "2", "--out", str(measured_path)]) == 0
     )
 
-    dry_markdown = tmp_path / "d5_latency_report-dry-run.md"
-    dry_json = tmp_path / "d5_latency_report-dry-run.json"
+    dry_markdown = tmp_path / "latency_table-dry-run.md"
+    dry_json = tmp_path / "latency_table-dry-run.json"
     assert dry_markdown.exists() and dry_json.exists()
     assert not measured_path.exists()
     text = dry_markdown.read_text(encoding="utf-8")
