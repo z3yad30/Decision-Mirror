@@ -92,6 +92,8 @@ Decision-Mirror/
 |   |   |   |-- task5_brief.md.pdf
 |   |   |   `-- task5_schedule.md.pdf
 |   |   `-- task-6-roles/
+|   |       |-- advisor_rubric.md
+|   |       |-- describer_rubric.md
 |   |       |-- f3_role_samples.md
 |   |       |-- question_style_checklist.md
 |   |       |-- retrieval_model_choice.md
@@ -261,6 +263,7 @@ Decision-Mirror/
 |   |-- evaluate_run.py
 |   |-- evaluate_supplementary.py
 |   |-- export_openapi.py
+|   |-- freeze_role_prompts.py
 |   |-- generate_role_samples.py
 |   |-- make_synthetic_users.py
 |   |-- measure_latency.py
@@ -342,6 +345,7 @@ Decision-Mirror/
 |   |-- test_eval_set.py
 |   |-- test_evaluate_run_cli.py
 |   |-- test_evaluation.py
+|   |-- test_freeze_role_prompts.py
 |   |-- test_gate1_profile_engine.py
 |   |-- test_generate_role_samples.py
 |   |-- test_get_profile.py
