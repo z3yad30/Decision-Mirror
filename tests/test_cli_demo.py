@@ -1,6 +1,11 @@
 """C7 test: the Omar scenario completes end to end with the fake client.
-No real API call is made (team rule 6)."""
+
+No real API call is made (team rule 6): the demo builds its own runtime from the
+project's fake chat client, fake embedder and mock extraction client, and the
+autouse fixture below turns any socket connection into a failure.
+"""
 import importlib.util
+import json
 import socket
 from pathlib import Path
 
@@ -23,15 +28,46 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", blocked)
 
 
-def test_omar_journey_with_fake_client(tmp_path, capsys, monkeypatch):
+@pytest.fixture
+def demo(tmp_path, monkeypatch, capsys):
+    """Run the demo in a temporary directory and return (code, printed output)."""
     monkeypatch.chdir(tmp_path)
+    # The demo points DM_DATABASE_PATH at its own database; monkeypatch puts the
+    # original value back afterwards so other tests are unaffected.
+    monkeypatch.setenv("DM_DATABASE_PATH", str(tmp_path / "unused.db"))
     cli = _load()
     code = cli.main(["--db", str(tmp_path / "demo.db")])
-    out = capsys.readouterr().out
+    return code, capsys.readouterr().out
+
+
+def test_omar_journey_with_fake_client(demo):
+    code, out = demo
     assert code == 0
     for marker in ("Registered", "Quiz submitted", "Advice",
-                   "Approved: extraction ran", "Updated profile", "Demo finished OK"):
+                   "Approved: extraction ran", "Updated profile",
+                   "Demo finished OK"):
         assert marker in out
+
+
+def test_chat_reaches_the_ready_signal(demo):
+    _, out = demo
+    assert "you> The bank pays well and my family likes it." in out
+    assert "Thank you. I have what I need." in out
+
+
+def test_advice_ranks_every_option(demo):
+    _, out = demo
+    advice = out.split("=== Advice ===", 1)[1].split("=== Approved", 1)[0]
+    ranked = json.loads(advice)["ranked_options"]
+    assert [entry["rank"] for entry in ranked] == [1, 2]
+    assert {entry["option"] for entry in ranked} == {"Bank job", "Startup job"}
+
+
+def test_t06_has_a_long_history_to_work_on(demo):
+    """T06 needs 8 usable decisions for the strong tier; the demo approves 12."""
+    _, out = demo
+    t06 = out.split("=== T06 self-consistency", 1)[1].split("=== History", 1)[0]
+    assert '"tier": "strong"' in t06
 
 
 def test_checkpoint_resumes(tmp_path, monkeypatch):
