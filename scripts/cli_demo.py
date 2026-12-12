@@ -168,7 +168,10 @@ def build_backend(use_real: bool, db_path: str):
     from decision_mirror.app.runtime import Runtime, runtime_from_env
 
     # Registration and the services must share one database: auth opens the
-    # store from DM_DATABASE_PATH, the way the API does.
+    # store from DM_DATABASE_PATH, the way the API does. SQLite will not create
+    # a missing directory, so make the parent first or a real run dies with
+    # "unable to open database file" before any model call.
+    Path(db_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
     os.environ["DM_DATABASE_PATH"] = db_path
     auth.clear_store_cache()
     store = auth.get_store()
@@ -318,11 +321,25 @@ def _paths(args) -> tuple[str, Path | None]:
     return str(Path(tempfile.mkdtemp(prefix="dm-cli-demo-")) / "demo.db"), None
 
 
+def sign_in_or_register(svc) -> tuple[object, bool]:
+    """Reuse the demo account when this database already has it.
+
+    A second run against the same database must not try to register the same
+    email again; the email is unique, so that would fail before the journey
+    starts.
+    """
+    try:
+        return svc.login(DEMO_EMAIL, DEMO_PASSWORD), False
+    except PermissionError:  # no such account yet in this database
+        return svc.register(DEMO_EMAIL, DEMO_PASSWORD, True), True
+
+
 def run(args) -> int:
     from decision_mirror.app.schemas import (
         ApproveRequest,
         OpenSessionRequest,
     )
+    from decision_mirror.app.services import ConflictError
 
     db_path, checkpoint_path = _paths(args)
     resumable = args.real and checkpoint_path is not None
@@ -334,19 +351,28 @@ def run(args) -> int:
     ids = cp.data["ids"]
 
     if not cp.done("register"):
-        auth = svc.register(DEMO_EMAIL, DEMO_PASSWORD, True)
+        auth, created = sign_in_or_register(svc)
         ids["user_id"] = auth.user_id
         cp.mark("register", user_id=ids["user_id"])
-        say("Registered", {"user_id": ids["user_id"]})
+        say(
+            "Registered" if created else "Signed in to the existing demo account",
+            {"user_id": ids["user_id"]},
+        )
     user_id = ids["user_id"]
 
     if not cp.done("quiz"):
-        run_quiz(svc, user_id)
+        try:
+            run_quiz(svc, user_id)
+        except ConflictError:
+            say("Quiz already submitted for this account; keeping the stored answers")
         cp.mark("quiz")
     say("Initial profile (quiz only)", svc.get_profile(user_id))
 
     if not cp.done("history"):
-        approve_history(svc, user_id)
+        if store.list_sessions(user_id):
+            say("Past decisions already approved for this account")
+        else:
+            approve_history(svc, user_id)
         cp.mark("history")
 
     if not cp.done("session"):
