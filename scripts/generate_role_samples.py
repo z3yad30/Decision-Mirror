@@ -803,13 +803,17 @@ def _plan_advisor(
     no similar decision was found, and that limited-history wording is exactly
     what the rubric asks the reviewers to check, so both states are sampled.
     """
-    evidence: list[Candidate] = []
-    no_history: list[Candidate] = []
-    for card in cards:
+    # Every other session first, so the plan spreads across the corpus, and
+    # each chosen session gets both of its samples: a session that appears with
+    # its real evidence also appears with no history, which is what makes the
+    # pair comparable in the review.
+    spread = list(cards[0::2]) + list(cards[1::2])
+    pairs: list[Candidate] = []
+    for card in spread:
         if not card.options:
             continue
         similar = _similar_decisions(card, embedder)
-        evidence.append(
+        pairs.append(
             Candidate(
                 sample_id=f"f3-advisor-{card.session_id}-evidence".lower(),
                 role="advisor",
@@ -827,12 +831,17 @@ def _plan_advisor(
                 },
                 summary=_one_line(
                     f"{card.label} | rank {len(card.options)} option(s) with the "
-                    f"profile and {len(similar)} similar decision(s): "
-                    f"{', '.join(card.options)}"
+                    + (
+                        f"profile and {len(similar)} similar decision(s): "
+                        if embedder is not None
+                        else "profile and the similar decisions the embedder "
+                        "returns: "
+                    )
+                    + f"{', '.join(card.options)}"
                 ),
             )
         )
-        no_history.append(
+        pairs.append(
             Candidate(
                 sample_id=f"f3-advisor-{card.session_id}-nohistory".lower(),
                 role="advisor",
@@ -854,7 +863,7 @@ def _plan_advisor(
                 ),
             )
         )
-    return _interleave(evidence, no_history, ratio=2)
+    return pairs
 
 
 def _plan_describer(profiles: Sequence[ProfileCard]) -> list[Candidate]:
