@@ -21,8 +21,17 @@ user's history at one and two decisions, the quiz-only state, and one profile
 where a trait has no evidence at all (D6 asks how that is worded).
 
 A sample from a real session is **retrospective**: that decision has already
-been made, so its profile leaves the decision out and the ranking is judged as
-"defensible given the history before it", not as a forecast.
+been made, so its profile and T06 leave that decision's observations out and the
+ranking is judged as "defensible given the history before it", not as a
+forecast. The profile still holds everything else the app would use, quiz
+answers included. The context paragraph of a stored session can itself state the
+outcome, so this is not a blind prediction.
+
+The Advisor samples come in pairs, so an odd `--target` is rounded down to an
+even number (a target of 15 gives 14 Advisor samples). The Elicitation "ready"
+sample that the role answers without calling the model records
+`"model_called": false` and does not count towards the 15 samples a freeze
+needs.
 
 ## What the reviewers do
 
