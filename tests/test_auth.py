@@ -39,6 +39,16 @@ def _database_bytes(connection: sqlite3.Connection) -> bytes:
         return copy_path.read_bytes()
 
 
+def _parse_stored_utc(text: str) -> datetime:
+    """Parse a UTC timestamp as the store writes it, which ends in "Z".
+
+    Python 3.10's datetime.fromisoformat rejects the trailing "Z"; 3.11+ accepts it.
+    """
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    return datetime.fromisoformat(text)
+
+
 @pytest.fixture(autouse=True)
 def auth_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("DM_DATABASE_PATH", str(tmp_path / "auth.sqlite3"))
@@ -78,7 +88,7 @@ def test_registration_login_hash_passwords_and_persist_only_token_hashes(caplog)
     assert created.access_token not in session_row["token_hash"]
     assert created.access_token.encode() not in _database_bytes(store.connection)
     assert timedelta(days=364, hours=23) < (
-        datetime.fromisoformat(session_row["expires_at"])
+        _parse_stored_utc(session_row["expires_at"])
         - datetime.now(timezone.utc)
     ) < timedelta(days=365, minutes=1)
 
