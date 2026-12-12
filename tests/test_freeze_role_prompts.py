@@ -81,6 +81,7 @@ def write_run(
     client: str = "groq",
     samples: int = 16,
     failed: int = 0,
+    without_model: int = 0,
     prompt_sha256: str | None = None,
     prompts_root: Path | None = None,
     sheet: bool = True,
@@ -106,6 +107,7 @@ def write_run(
             "status": "ok",
             "prompt_version": "v0.1",
             "prompt_sha256": sha,
+            "model_called": index >= without_model,
         }
         for index in range(samples)
     ] + [
@@ -251,6 +253,21 @@ def test_failed_samples_do_not_count_towards_the_fifteen(
         prompts_root=prompts_root,
         samples=14,
         failed=4,
+    )
+    with pytest.raises(PromptRegistryError, match="only 14 finished"):
+        freezer.freeze("advisor", prompts_root=prompts_root, runs_dir=runs_dir)
+
+
+def test_a_sample_the_model_never_answered_does_not_count(freezer, prompts_root, tmp_path):
+    """A ready signal answered without a model call is not model output."""
+    runs_dir = tmp_path / "runs"
+    write_run(
+        runs_dir,
+        "advisor",
+        filled=True,
+        prompts_root=prompts_root,
+        samples=15,
+        without_model=1,
     )
     with pytest.raises(PromptRegistryError, match="only 14 finished"):
         freezer.freeze("advisor", prompts_root=prompts_root, runs_dir=runs_dir)
