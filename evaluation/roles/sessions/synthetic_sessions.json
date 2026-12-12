@@ -1,0 +1,220 @@
+{
+  "version": "v1",
+  "synthetic": true,
+  "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED",
+  "note": "Session inputs for the F3 role evaluation (Elicitation C4, Advisor C5, Describer C6). Every session below is invented: no real person, decision or chat. Each session names the synthetic user in data/processed/synthetic_users_v1.json whose profile and decision history it carries, so no profile number here is made up. Two sessions are in Arabic because the person may write Arabic (the retrieval model was chosen for it) and checklist item 9 asks whether the question stays in the person's language. Chat lines are what the person typed; the assistant's own turns are produced by the role during generation.",
+  "sessions": [
+    {
+      "session_id": "SYN_F3_S01_job_offers",
+      "user_id": "SYN_OMAR",
+      "name": "Omar: job offers",
+      "context_paragraph": "I have two job offers. One is a stable job at a bank, the other is a startup with equity but a lower salary.",
+      "options": ["Bank job", "Startup job"],
+      "chat": [
+        "The bank pays well and my family likes it.",
+        "The startup is exciting but I worry about rent in the first year.",
+        "I usually take the safer option when money is involved."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S02_flat_choice",
+      "user_id": "SYN_MODERATE",
+      "name": "Two flats in Cairo",
+      "context_paragraph": "I am choosing between two flats to rent. One is a short walk from my work and costs more, the other is cheaper and near my parents.",
+      "options": ["Flat near work", "Flat near family"],
+      "chat": [
+        "The one near work would save me about an hour a day in traffic.",
+        "The cheaper one means I could keep saving, but I would see my parents much less.",
+        "I keep going back and forth, honestly."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S03_phone_plan",
+      "user_id": "SYN_BELOW_MIN",
+      "name": "Phone plan",
+      "context_paragraph": "My phone contract ends this month and I am deciding between a one-year contract and paying month by month.",
+      "options": ["Annual contract", "Monthly top-up"],
+      "chat": [
+        "The yearly contract is cheaper per month but I am locked in.",
+        "Last year I switched providers twice, so I am not sure I want a year."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S04_masters_or_job",
+      "user_id": "SYN_MIXED_STATUS",
+      "name": "Master's or full-time offer",
+      "context_paragraph": "I have one semester of my master's left and I was offered a full-time job that starts in three weeks.",
+      "options": ["Finish the master's", "Take the full-time offer"],
+      "chat": [
+        "The job pays more than I expected and the team seems serious.",
+        "If I stop now I am not sure I would go back to finish the thesis.",
+        "My supervisor said the last semester is the hardest part."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S05_used_car",
+      "user_id": "SYN_OMAR",
+      "name": "Used car or new car",
+      "context_paragraph": "I need a car for work. I can buy a four-year-old car outright or a new one on installments.",
+      "options": ["Used car", "New car on installments"],
+      "chat": [
+        "The used one is from a dealer my cousin has dealt with for years.",
+        "The new one has a warranty, but the installments would run for three years."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S06_clinic_or_hospital",
+      "user_id": "SYN_SITUATIONAL",
+      "name": "Clinic or hospital",
+      "context_paragraph": "I need a follow-up scan and I can go to a private clinic next week or wait for the public hospital.",
+      "options": ["Private clinic", "Public hospital"],
+      "chat": [
+        "The private clinic costs about four times as much and I would pay it myself.",
+        "The hospital is free but the appointment they offered is in two months."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S07_business_loan",
+      "user_id": "SYN_MODERATE",
+      "name": "Small business loan",
+      "context_paragraph": "My online shop is getting more orders than I can handle alone. I am deciding whether to take a small loan to hire one person.",
+      "options": ["Take the loan and hire", "Stay part-time for now"],
+      "chat": [
+        "I turned down four orders last month because I could not pack them in time.",
+        "The loan is small but it would be my first debt.",
+        "I have never had to pay a salary before."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S08_wedding_budget",
+      "user_id": "SYN_BELOW_MIN",
+      "name": "Wedding size",
+      "context_paragraph": "We are planning the wedding and I am deciding between the big family wedding and a small one so we keep some savings.",
+      "options": ["Big wedding now", "Small wedding and save"],
+      "chat": [
+        "My mother has been planning the big one since I got engaged.",
+        "The small one would leave us with about half our savings still there."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S09_move_for_role",
+      "user_id": "SYN_OMAR",
+      "name": "Move to Alexandria",
+      "context_paragraph": "A role I want is in Alexandria. I am deciding whether to move there or stay in Cairo and keep looking.",
+      "options": ["Move to Alexandria", "Stay in Cairo"],
+      "chat": [
+        "The role is a step up and the team is small.",
+        "Moving means leaving the flat I have had for six years and my friends here.",
+        "I could afford the rent there, but I would have no savings for the first year."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S10_course_arabic",
+      "user_id": "SYN_QUIZ_ONLY",
+      "name": "كورس تصميم",
+      "context_paragraph": "قدامي كورس تصميم في القاهرة بيبدأ الشهر الجاي، وفي كورس أونلاين أرخص وبيمشي على راحتي.",
+      "options": ["كورس في القاهرة", "كورس أونلاين"],
+      "chat": [
+        "الكورس اللي في القاهرة فيه ناس بتشتغل في المجال وده اللي محتاجاه.",
+        "بس أنا بشتغل الصبح ومش عارفة هقدر ألتزم بالمواعيد ولا لأ."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S11_rent_renewal_arabic",
+      "user_id": "SYN_MIXED_STATUS",
+      "name": "تجديد الإيجار",
+      "context_paragraph": "صاحب الشقة عايز يزود الإيجار ٢٠٪ من الشهر الجاي، وأنا محتارة أجدد ولا أنقل لشقة تانية.",
+      "options": ["أجدد الإيجار", "أنقل لشقة تانية"],
+      "chat": [
+        "الشقة قريبة من الشغل ومفيش داعي أغير حاجة.",
+        "بس الزيادة كبيرة، ولو نقلت هحتاج أدفع مقدم ومصاريف نقل."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S12_volunteer_lead",
+      "user_id": "SYN_MODERATE",
+      "name": "Volunteer lead role",
+      "context_paragraph": "A charity I volunteer with asked me to lead their tutoring programme. I am deciding whether to take it or keep my evenings free.",
+      "options": ["Take the volunteer role", "Focus on work for now"],
+      "chat": [
+        "It would be about six hours a week for a year.",
+        "I already feel stretched at work this quarter."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S13_hiring",
+      "user_id": "SYN_BELOW_MIN",
+      "name": "Hiring a junior",
+      "context_paragraph": "I am hiring one junior for my team and I have two candidates I like, plus the option of waiting.",
+      "options": ["Candidate with more experience", "Candidate who learns fast", "Wait and re-advertise"],
+      "chat": [
+        "The experienced one wants a higher salary than the budget.",
+        "The other one was stronger in the exercise but has never worked on a team.",
+        "We have been looking for two months already."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S14_bonus_save_or_travel",
+      "user_id": "SYN_QUIZ_ONLY",
+      "name": "Year-end bonus",
+      "context_paragraph": "My year-end bonus came in. I am deciding whether to put it into savings or use it for a trip I have postponed twice.",
+      "options": ["Save the bonus", "Take the trip"],
+      "chat": [
+        "The trip would use almost all of it.",
+        "I have no debt and my savings would still cover three months."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S15_family_business",
+      "user_id": "SYN_OMAR",
+      "name": "Join the family business",
+      "context_paragraph": "My father wants me to join the family business. I am deciding whether to go or keep my current job.",
+      "options": ["Join the family business", "Keep my current job"],
+      "chat": [
+        "The business needs someone it can trust with the accounts.",
+        "My current job is stable and I have been there four years.",
+        "My father would take it personally if I said no."
+      ],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    },
+    {
+      "session_id": "SYN_F3_S16_opening_only",
+      "user_id": "SYN_MODERATE",
+      "name": "Keep or sell the flat",
+      "context_paragraph": "I own a small flat that I do not live in. I am deciding whether to sell it now or rent it out.",
+      "options": ["Sell the flat", "Rent it out"],
+      "chat": [],
+      "synthetic": true,
+      "synthetic_label": "SYNTHETIC_TEST_DATA_NOT_MEASURED"
+    }
+  ]
+}
