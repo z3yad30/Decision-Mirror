@@ -111,3 +111,36 @@ def test_paths_keep_a_real_run_resumable(tmp_path):
     # A fake run always starts fresh and has nothing to resume.
     db, checkpoint = cli._paths(type("Args", (), {"db": None, "real": False})())
     assert checkpoint is None and "dm-cli-demo-" in db
+
+
+def test_database_directory_is_created(tmp_path, monkeypatch, capsys):
+    """A --real run points at $TMPDIR/dm-cli-demo, which may not exist yet.
+
+    SQLite will not create the directory, so without an explicit mkdir the run
+    dies with "unable to open database file" before any model call.
+    """
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DM_DATABASE_PATH", str(tmp_path / "unused.db"))
+    cli = _load()
+    database = tmp_path / "nested" / "deeper" / "demo.db"
+    assert not database.parent.exists()
+
+    assert cli.main(["--db", str(database)]) == 0
+    assert database.exists()
+
+
+def test_second_run_on_the_same_database(tmp_path, monkeypatch, capsys):
+    """Running twice on one database must not register the same email twice."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("DM_DATABASE_PATH", str(tmp_path / "unused.db"))
+    cli = _load()
+    database = str(tmp_path / "demo.db")
+
+    assert cli.main(["--db", database]) == 0
+    capsys.readouterr()
+
+    assert cli.main(["--db", database]) == 0
+    out = capsys.readouterr().out
+    assert "Signed in to the existing demo account" in out
+    assert "Quiz already submitted for this account" in out
+    assert "Demo finished OK" in out
