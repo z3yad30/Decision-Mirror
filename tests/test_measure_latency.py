@@ -58,7 +58,7 @@ def test_summary_reports_the_usual_columns(harness):
 def test_a_dry_run_is_marked_and_never_touches_the_measured_report(
     harness, tmp_path, capsys
 ):
-    measured_path = tmp_path / "d5_latency_report.md"
+    measured_path = tmp_path / "latency_table.md"
 
     assert (
         harness.main(["--dry-run", "--runs", "2", "--out", str(measured_path)]) == 0
@@ -149,7 +149,7 @@ def test_a_measured_run_fills_the_block_and_keeps_the_document(
         return results
 
     monkeypatch.setattr(harness, "measure", fake_measure)
-    out = tmp_path / "d5_latency_report.md"
+    out = tmp_path / "latency_table.md"
     out.write_text(
         "# D5\n\nintro\n\n"
         f"{harness.TABLE_START}\nplaceholder\n{harness.TABLE_END}\n\n"
@@ -164,6 +164,6 @@ def test_a_measured_run_fills_the_block_and_keeps_the_document(
     assert "placeholder" not in text
     assert "## What was added" in text and "keep me" in text
     assert "| `elicitation.next_turn` | 1 | 0 | 1234.5" in text
-    data = json.loads((tmp_path / "d5_latency_report.json").read_text(encoding="utf-8"))
+    data = json.loads((tmp_path / "latency_table.json").read_text(encoding="utf-8"))
     assert data["measured"] is True
     assert data["roles"]["advisor.advise"]["summary"]["p50_ms"] == 1234.5
