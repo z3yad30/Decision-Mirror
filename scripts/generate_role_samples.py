@@ -385,9 +385,10 @@ def _partial_profile(
     profile = compute_profile(observations, _SETTINGS)
     if any(state.score is None for state in profile.values()):
         return profile, None
-    counts: dict[TraitId, int] = {}
+    counts: dict[TraitId, int] = {trait: 0 for trait in profile}
     for observation in observations:
-        counts[observation.trait_id] = counts.get(observation.trait_id, 0) + 1
+        if observation.trait_id in counts:
+            counts[observation.trait_id] += 1
     thinnest = min(counts, key=lambda trait: (counts[trait], trait.value))
     kept = [item for item in observations if item.trait_id != thinnest]
     return compute_profile(kept, _SETTINGS), thinnest.value
@@ -405,14 +406,16 @@ def _synthetic_turns(session: dict[str, Any]) -> list[dict[str, str]]:
         if isinstance(line, dict):
             role = line.get("role")
             text = str(line.get("text") or "").strip()
-            if role not in {"user", "system"}:
+            if role not in {"user", "system", "assistant"}:
                 raise ValueError(
-                    f"{session.get('session_id')}: chat turn role must be user or "
-                    f"system, not {role!r}"
+                    f"{session.get('session_id')}: chat turn role must be user, "
+                    f"system or assistant, not {role!r}"
                 )
             if not text:
                 raise ValueError(f"{session.get('session_id')}: empty chat turn")
-            turns.append({"role": role, "text": text})
+            turns.append(
+                {"role": "user" if role == "user" else "system", "text": text}
+            )
             continue
         text = str(line).strip()
         if text:
@@ -541,6 +544,24 @@ def _load_synthetic_corpus(
     )
 
 
+def _without(
+    observations: Sequence[TraitObservation], removed: Sequence[TraitObservation]
+) -> list[TraitObservation]:
+    """``observations`` with one copy of each of ``removed`` taken out.
+
+    Observations carry no id, so a decision's own observations are removed by
+    value. That keeps the rest of the person's history - quiz answers included -
+    which is what the app's own profile is built from.
+    """
+    remaining = list(observations)
+    for item in removed:
+        for index, candidate in enumerate(remaining):
+            if candidate == item:
+                del remaining[index]
+                break
+    return remaining
+
+
 def _past_decision(item: Any) -> dict[str, Any]:
     """One approved decision as the retrieval step needs it."""
     return {
@@ -591,7 +612,10 @@ def _load_real_corpus(
         user_ref = f"real-user-{index}"
         sessions = store.list_sessions(user_id)
         approved = [item for item in sessions if item.status == SessionStatus.APPROVED]
-        profile = compute_profile(store.list_user_observations(user_id), _SETTINGS)
+        # The app builds a profile from every observation the person has, quiz
+        # answers included, so the samples have to start from that same list.
+        observations = store.list_user_observations(user_id)
+        profile = compute_profile(observations, _SETTINGS)
         t06 = compute_t06(sessions, _SETTINGS)
         past = tuple(_past_decision(item) for item in approved)
 
@@ -600,17 +624,24 @@ def _load_real_corpus(
         # supports 15 to 20 Describer samples instead of one.
         slices: list[ProfileCard] = []
         for count in _describer_slice_order(len(approved)):
-            observations = [
-                observation
-                for item in approved[:count]
-                for observation in item.observations
-            ]
+            # The person's quiz answers are there from the start; each slice adds
+            # one more decision, so a slice is the state the app would show.
             slices.append(
                 ProfileCard(
                     user_ref,
                     f"{user_ref}: first {count} decision(s)",
                     f"n{count}",
-                    compute_profile(observations, _SETTINGS),
+                    compute_profile(
+                        _without(
+                            observations,
+                            [
+                                observation
+                                for item in approved[count:]
+                                for observation in item.observations
+                            ],
+                        ),
+                        _SETTINGS,
+                    ),
                 )
             )
         slices.append(
@@ -622,7 +653,7 @@ def _load_real_corpus(
         quiz_profile = compute_profile(
             [
                 observation
-                for observation in store.list_user_observations(user_id)
+                for observation in observations
                 if observation.source == Source.QUIZ
             ],
             _SETTINGS,
@@ -630,14 +661,7 @@ def _load_real_corpus(
         slices.append(
             ProfileCard(user_ref, f"{user_ref}: quiz only", "quiz", quiz_profile)
         )
-        partial, dropped = _partial_profile(
-            [
-                observation
-                for item in approved
-                for observation in item.observations
-            ]
-            or list(store.list_user_observations(user_id))
-        )
+        partial, dropped = _partial_profile(observations)
         slices.append(
             ProfileCard(
                 user_ref,
@@ -676,20 +700,18 @@ def _load_real_corpus(
                     options=tuple(session.options or ()),
                     chat=chat,
                     profile=compute_profile(
+                        _without(observations, session.observations), _SETTINGS
+                    ),
+                    # T06 is computed the way the live call does it: over the
+                    # history before this session, never including it.
+                    t06=compute_t06(
                         [
-                            observation
-                            for item in approved
+                            item
+                            for item in sessions
                             if item.decision_id != session.decision_id
-                            for observation in item.observations
-                        ]
-                        or [
-                            observation
-                            for observation in store.list_user_observations(user_id)
-                            if observation.source == Source.QUIZ
                         ],
                         _SETTINGS,
                     ),
-                    t06=t06,
                     past_decisions=tuple(
                         item
                         for item in past
@@ -717,6 +739,22 @@ def _load_real_corpus(
 
 
 # ---------------------------------------------------------------- the plan
+def _model_chat(chat: Sequence[dict[str, str]]) -> list[dict[str, str]]:
+    """A chat as the model is shown it: the assistant's side is ``assistant``.
+
+    The session file says ``system`` (the app's own name for that side), and the
+    role converts it before sending. The recorded input uses the sent names, so
+    a sample that answers without a model call looks like every other one.
+    """
+    return [
+        {
+            "role": "user" if turn["role"] == "user" else "assistant",
+            "text": turn["text"],
+        }
+        for turn in chat
+    ]
+
+
 def _prefix(chat: Sequence[dict[str, str]], depth: int) -> list[dict[str, str]] | None:
     """The chat up to and including the depth-th message from the person."""
     if depth == 0:
@@ -773,7 +811,7 @@ def _plan_questions(cards: Sequence[Card], *, profile_mode: str) -> list[Candida
             payload: dict[str, Any] = {
                 "context_paragraph": card.context_paragraph,
                 "options": list(card.options),
-                "chat": chat,
+                "chat": _model_chat(chat),
                 "lines_before_question": sum(1 for t in chat if t["role"] == "user"),
                 "profile_summary": (
                     _profile_view(card.profile) if profile_mode == "on" else None
@@ -828,7 +866,7 @@ def _plan_question_guard(
                 payload={
                     "context_paragraph": card.context_paragraph,
                     "options": list(card.options),
-                    "chat": [dict(turn) for turn in card.chat],
+                    "chat": _model_chat(card.chat),
                     "lines_before_question": card.user_turns,
                     "profile_summary": (
                         _profile_view(card.profile) if profile_mode == "on" else None
@@ -851,7 +889,7 @@ def _plan_consolidations(cards: Sequence[Card]) -> list[Candidate]:
         payload = {
             "context_paragraph": card.context_paragraph,
             "options": list(card.options),
-            "chat": [dict(turn) for turn in card.chat],
+            "chat": _model_chat(card.chat),
         }
         candidates.append(
             Candidate(
@@ -1987,6 +2025,9 @@ def run_invocation(
         # model (an empty profile), the planned input stands in.
         if tracked.last_payload is not None:
             record["input"] = tracked.last_payload
+        # A sample the role answered without asking the model (it had already
+        # used up its questions) is real output, but it is not a model output.
+        record["model_called"] = tracked.last_payload is not None
         record["latency_ms"] = round((time.monotonic() - started) * 1000)
         _append_jsonl(samples_path, record)
         written.append(record)
