@@ -1421,6 +1421,14 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
     raise ValueError(f"unknown sample kind {candidate.kind!r}")
 
 
+def _prompt_identity_for(role: str) -> tuple[str | None, str | None]:
+    """The prompt file this role runs on now, read from the registry."""
+    from decision_mirror.advisory.prompt_registry import load_prompt
+
+    loaded = load_prompt(role)
+    return loaded.version, loaded.sha256
+
+
 def _prompt_identity(candidate: Candidate) -> tuple[str | None, str | None]:
     """The prompt a sample came from, read from the registry, not guessed."""
     from decision_mirror.advisory.prompt_registry import load_prompt
@@ -1458,6 +1466,7 @@ def _make_manifest(
     batch_size: int,
     profile_mode: str,
     inputs_sha256: str,
+    prompt_sha256: str,
     planned: int,
     provenance: dict[str, Any],
 ) -> dict[str, Any]:
@@ -1475,6 +1484,7 @@ def _make_manifest(
         "batch_size": batch_size,
         "elicitation_profile": profile_mode,
         "inputs_sha256": inputs_sha256,
+        "prompt_sha256": prompt_sha256,
         "planned": planned,
         "inputs": provenance,
         "created_at": _utc_now(),
@@ -1493,6 +1503,7 @@ def _check_manifest(existing: dict[str, Any], requested: dict[str, Any]) -> None
         "target",
         "elicitation_profile",
         "inputs_sha256",
+        "prompt_sha256",
         "planned",
     )
     changed = [field for field in fields if existing.get(field) != requested[field]]
@@ -1771,6 +1782,122 @@ def _summary(runs_dir: Path = RUNS_DIR) -> None:
 
 
 # ---------------------------------------------------------------- the run
+
+def retry_rejected(
+    *,
+    role: str,
+    source: str,
+    db: str | None = None,
+    emails: Sequence[str] = (DEMO_EMAIL,),
+    user_ids: Sequence[str] = (),
+    model: str | None = None,
+    delay: float | None = None,
+    client: Any | None = None,
+    sessions_path: Path = SESSIONS_PATH,
+    users_path: Path = USERS_PATH,
+    runs_dir: Path = RUNS_DIR,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Run each rejected sample once more, without losing the original reject.
+
+    A reject is evidence: the reply the role's own validator refused, with the
+    reason. So the retry is a new record next to it, with ``retry_of`` naming the
+    sample it repeats, and the original line is left exactly as it was. One
+    retry per sample: if the same complaint comes back, that is a finding about
+    the prompt, not something to keep hammering.
+    """
+    if role not in ROLES:
+        raise ValueError(f"--role must be one of {', '.join(ROLES)}")
+    if source not in SOURCES:
+        raise ValueError(f"--source must be one of {', '.join(SOURCES)}")
+    load_dotenv()
+    corpus = (
+        _load_synthetic_corpus(sessions_path, users_path)
+        if source == "synthetic"
+        else _load_real_corpus(db or "", emails=emails, user_ids=user_ids)
+    )
+    offline = client is not None
+    embedder = _build_embedder(offline) if role == "advisor" else None
+    plan = {
+        candidate.sample_id: candidate
+        for candidate in build_plan(role, corpus, embedder=embedder)
+    }
+    if offline:
+        chat_client = client
+    else:
+        model_name = model or os.getenv("GROQ_MODEL") or DEFAULT_MODEL
+        chat_client = RetryingChatClient(
+            GroqChatClient(model=model_name), policy=retry_policy_from_env()
+        )
+    request_delay = (
+        float(os.getenv("REQUEST_DELAY_SECONDS", "3")) if delay is None else float(delay)
+    )
+
+    run_dirs = sorted(
+        path for path in runs_dir.iterdir() if path.is_dir()
+    ) if runs_dir.exists() else []
+    retried = 0
+    for run_dir in run_dirs:
+        manifest_path = run_dir / "manifest.json"
+        if not manifest_path.exists():
+            continue
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("role") != role or manifest.get("source") != source:
+            continue
+        samples_path = run_dir / "samples.jsonl"
+        rows = _read_jsonl(samples_path)
+        already = {row.get("retry_of") for row in rows}
+        for original in rows:
+            if (original.get("status") or "").strip() == "ok":
+                continue
+            sample_id = original.get("sample_id") or ""
+            if sample_id in already:
+                continue
+            candidate = plan.get(sample_id)
+            if candidate is None:
+                print(f"{sample_id}: no longer in the plan, skipped")
+                continue
+            tracked = _TrackedClient(chat_client)
+            tracked.reset()
+            record = dict(original)
+            record.update(
+                {
+                    "sample_id": f"{sample_id}-retry1",
+                    "retry_of": sample_id,
+                    "created_at": _utc_now(),
+                    "attempts": 0,
+                    "errors": [],
+                }
+            )
+            started = time.monotonic()
+            try:
+                record["output"] = _call_role(candidate, tracked)
+                record["status"] = "ok"
+            except _ROLE_OUTPUT_ERRORS as error:
+                messages = getattr(error, "errors", None) or [str(error)]
+                record["status"] = "rejected"
+                record["errors"] = list(messages)
+                record["output"] = {}
+            except _TRANSIENT_ERRORS as error:
+                print(f"{sample_id}: model call failed ({type(error).__name__}), left for a later run")
+                continue
+            record["attempts"] = tracked.last_attempts
+            if tracked.last_payload is not None:
+                record["input"] = tracked.last_payload
+            record["model_called"] = tracked.last_payload is not None
+            record["latency_ms"] = round((time.monotonic() - started) * 1000)
+            _append_jsonl(samples_path, record)
+            retried += 1
+            verdict = record["status"]
+            print(f"{sample_id}: retry {verdict}" + (f" - {'; '.join(record['errors'])}" if record["errors"] else ""))
+            if request_delay > 0:
+                sleep(request_delay)
+        _write_review_sheet(run_dir, _read_jsonl(samples_path))
+    if not retried:
+        print("Nothing to retry: no rejected sample without a retry in these runs.")
+    return 0
+
+
 def run_invocation(
     *,
     role: str,
@@ -1856,8 +1983,13 @@ def run_invocation(
             )
         )
     )
+    # The prompt's hash is part of the run id: after a prompt change the
+    # samples of the new text land in their own directory, and the old run is
+    # kept as the superseded one instead of being mixed with it.
+    prompt_version, prompt_sha256 = _prompt_identity_for(role)
     run_id = (
         f"f3-{role}__{_model_slug(model)}__{source}__{fingerprint[:8]}"
+        f"__{prompt_sha256[:6]}"
         + ("__fake" if client_kind == "fake" else "")
     )
     manifest = _make_manifest(
@@ -1874,6 +2006,7 @@ def run_invocation(
         batch_size=batch_size,
         profile_mode=profile_mode,
         inputs_sha256=fingerprint,
+        prompt_sha256=prompt_sha256,
         planned=len(plan),
         provenance=corpus.provenance,
     )
@@ -2132,6 +2265,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--new-run", action="store_true")
     parser.add_argument(
+        "--retry-rejected",
+        action="store_true",
+        help="run each rejected sample once more, next to the original reject",
+    )
+    parser.add_argument(
         "--fake",
         action="store_true",
         help="use the fake client: no API call, no key, samples marked client=fake",
@@ -2146,6 +2284,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.summary:
         _summary()
+        return 0
+    if args.retry_rejected:
+        roles = ROLES if args.role == "all" else (args.role,)
+        sources = SOURCES if args.source == "all" else (args.source,)
+        try:
+            for role in roles:
+                for source in sources:
+                    if source == "real" and not args.db:
+                        continue
+                    retry_rejected(
+                        role=role,
+                        source=source,
+                        db=args.db,
+                        emails=tuple(args.emails or (DEMO_EMAIL,)),
+                        user_ids=tuple(args.user_ids or ()),
+                        model=args.model,
+                        delay=args.delay,
+                        runs_dir=RUNS_DIR,
+                    )
+        except (RuntimeError, ValueError) as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 2
         return 0
     roles = ROLES if args.role == "all" else (args.role,)
     sources = SOURCES if args.source == "all" else (args.source,)
