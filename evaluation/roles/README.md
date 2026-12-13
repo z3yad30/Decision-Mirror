@@ -174,8 +174,25 @@ is not rated. The eleven rejects and their reasons:
 - 2 describer: the description ran to six sentences.
 - 1 describer: the description ran past 600 characters.
 
-Reviewers fill the two reviewer rows of each `review_sheet.csv`. The samples
-they are rating are the `status` = `ok` rows of the matching `samples.jsonl`.
+Two things the review should say plainly rather than leave to be discovered:
+
+- **The synthetic Advisor half is mostly a no-retrieval test.** With the real
+  embedder at `MIN_SIMILARITY = 0.45`, only 1 of the 10 synthetic evidence
+  samples is given a similar past decision; the demo database gives 5 of 10. So
+  A2 (grounded in the similar decisions) and A6 (ranking consistency against
+  them) will be thin on the synthetic half and are better judged on the
+  `__real__` run.
+- **10 of the 35 Describer samples were rejected by the role's own validator**,
+  and the reasons cluster on exactly what D5 and D6 ask about: a low-confidence
+  trait described without tentative wording, a trait with no score described as
+  a tendency, and two runs past the length limit. Report the reject count and
+  those reasons next to the accepted samples; the accepted-only view would
+  overstate the role.
+
+Reviewers fill the two reviewer rows of each `review_sheet.csv`. The sheet has
+rows only for the samples that produced a reply (`status` = `ok` in the matching
+`samples.jsonl`): a rejected reply has nothing to rate, so it gets no row, and
+`freeze_role_prompts.py` ignores any row whose sample is not `ok`.
 
 ## Reviewing
 
