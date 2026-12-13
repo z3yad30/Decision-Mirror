@@ -729,10 +729,12 @@ def _load_real_corpus(
         source="real",
         cards=tuple(cards),
         profiles=tuple(profiles),
+        # A manifest travels with the samples, so it says what kind of database
+        # this was, not where it sits on one machine or whose account it holds.
         provenance={
-            "database": str(path),
-            "accounts": list(emails),
-            "user_ids": list(user_ids),
+            "database": "demo fixture database (scripts/cli_demo.py --db)",
+            "accounts": ["demo fixture account"],
+            "user_ids": [],
         },
     )
 
@@ -1616,8 +1618,12 @@ def _write_review_sheet(run_dir: Path, samples: Sequence[dict[str, Any]]) -> Pat
             for row in csv.DictReader(stream):
                 answered[(row.get("sample_id"), row.get("reviewer_slot"))] = dict(row)
 
+    # A rejected reply is kept in samples.jsonl with the validator's reason, but
+    # nobody can rate a reply that does not exist, so it gets no sheet row.
     rows: list[dict[str, Any]] = []
     for sample in sorted(samples, key=lambda row: row["sample_id"]):
+        if (sample.get("status") or "").strip() != "ok":
+            continue
         kind = _sheet_kind(sample)
         for slot in ("reviewer_1", "reviewer_2"):
             previous = answered.get((sample["sample_id"], slot), {})
@@ -1708,8 +1714,20 @@ def _summary(runs_dir: Path = RUNS_DIR) -> None:
         if client == "fake":
             skipped_fake += 1
             continue
-        rows = list(csv.DictReader(path.open(encoding="utf-8")))
+        ok_ids = {
+            row.get("sample_id")
+            for row in _read_jsonl(run_dir / "samples.jsonl")
+            if (row.get("status") or "").strip() == "ok"
+        }
+        all_rows = list(csv.DictReader(path.open(encoding="utf-8")))
+        rows = [row for row in all_rows if row.get("sample_id") in ok_ids]
+        skipped_rows = len(all_rows) - len(rows)
         print(f"{run_dir.name} (client {client}):")
+        if skipped_rows:
+            print(
+                f"  {skipped_rows} row(s) for rejected samples skipped: nobody can "
+                "rate a reply that was never produced"
+            )
         filled_any = False
         for kind in ("question", "consolidation", "ready", "advice", "description"):
             kind_rows = [row for row in rows if row.get("kind") == kind]
