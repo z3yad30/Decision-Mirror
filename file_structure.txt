@@ -134,6 +134,31 @@ Decision-Mirror/
 |   |       |-- supplementary_metrics.json
 |   |       `-- tables.md
 |   |-- roles/
+|   |   |-- runs/
+|   |   |   |-- f3-advisor__openai-gpt-oss-120b__real__85500727/
+|   |   |   |   |-- manifest.json
+|   |   |   |   |-- review_sheet.csv
+|   |   |   |   `-- samples.jsonl
+|   |   |   |-- f3-advisor__openai-gpt-oss-120b__synthetic__e79e76b8/
+|   |   |   |   |-- manifest.json
+|   |   |   |   |-- review_sheet.csv
+|   |   |   |   `-- samples.jsonl
+|   |   |   |-- f3-describer__openai-gpt-oss-120b__real__b299d01a/
+|   |   |   |   |-- manifest.json
+|   |   |   |   |-- review_sheet.csv
+|   |   |   |   `-- samples.jsonl
+|   |   |   |-- f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04/
+|   |   |   |   |-- manifest.json
+|   |   |   |   |-- review_sheet.csv
+|   |   |   |   `-- samples.jsonl
+|   |   |   |-- f3-elicitation__openai-gpt-oss-120b__real__bcf544b4/
+|   |   |   |   |-- manifest.json
+|   |   |   |   |-- review_sheet.csv
+|   |   |   |   `-- samples.jsonl
+|   |   |   `-- f3-elicitation__openai-gpt-oss-120b__synthetic__0f0d667d/
+|   |   |       |-- manifest.json
+|   |   |       |-- review_sheet.csv
+|   |   |       `-- samples.jsonl
 |   |   |-- sessions/
 |   |   |   `-- synthetic_sessions.json
 |   |   `-- README.md
@@ -377,6 +402,7 @@ Decision-Mirror/
 |   |-- test_supplementary.py
 |   |-- test_synthetic.py
 |   `-- test_user_isolation.py
+|-- .env
 |-- .env.example
 |-- .gitattributes
 |-- .gitignore
