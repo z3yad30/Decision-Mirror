@@ -972,3 +972,19 @@ def test_the_review_sheet_has_no_rows_for_a_rejected_reply(gen, tmp_path):
     gen._write_review_sheet(tmp_path, samples)
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
     assert {row["sample_id"] for row in rows} == {"f3-elicitation-ok-1"}
+
+
+def test_a_prompt_change_gets_its_own_run_directory(gen, runs_dir):
+    """After a prompt change the new samples must not join the old run."""
+    from decision_mirror.advisory.prompt_registry import load_prompt
+
+    loaded = load_prompt("describer")
+    assert fake(gen, role="describer", batch_size=2, runs_dir=runs_dir) == 0
+    run_dir = only_run_dir(runs_dir)
+    assert loaded.sha256[:6] in run_dir.name
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["prompt_sha256"] == loaded.sha256
+
+    # A resume under a different prompt hash is refused, not silently mixed in.
+    with pytest.raises(RuntimeError, match="prompt_sha256"):
+        gen._check_manifest(manifest, {**manifest, "prompt_sha256": "0" * 64})
