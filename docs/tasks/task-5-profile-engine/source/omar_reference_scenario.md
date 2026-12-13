@@ -118,9 +118,9 @@ Using the final policy (`shift_window = 3`, `shift_threshold = 0.15`, `t06_min_u
 
 ## End-to-end scenario for Task 6 (F1, proposed)
 
-Proposed by Ahmed in F1 and **to be agreed with Zeyad**, who wrote this scenario in
-Task 5. Nothing above or in the machine-readable block below changes. This section only
-says how the same nine decisions are used by the Task 6 tests.
+Proposed by Ahmed in F1, on the scenario Zeyad wrote in Task 5. Nothing above or in the
+machine-readable block below changes. This section only says how the same nine decisions
+are used by the Task 6 tests.
 
 The nine decisions are not all stored history. `SYN_OMAR_01` to `SYN_OMAR_08` are stored
 as approved synthetic history (their ids start with `SYN_`, so the chart labels them
