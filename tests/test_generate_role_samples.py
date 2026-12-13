@@ -988,3 +988,77 @@ def test_a_prompt_change_gets_its_own_run_directory(gen, runs_dir):
     # A resume under a different prompt hash is refused, not silently mixed in.
     with pytest.raises(RuntimeError, match="prompt_sha256"):
         gen._check_manifest(manifest, {**manifest, "prompt_sha256": "0" * 64})
+
+
+# ---------------------------------------------------------------- redraws
+def _redraw_fixture(gen, runs_dir: Path):
+    """A run with one slot drawn twice and still rejected, one settled by its
+    first redraw, and one accepted at the first draw."""
+    plan = gen.build_plan("describer", gen._load_synthetic_corpus())
+    twice, settled, first = (item.sample_id for item in plan[:3])
+    run_dir = runs_dir / "f3-describer__openai-gpt-oss-120b__synthetic__redraw01"
+    run_dir.mkdir(parents=True)
+    (run_dir / "manifest.json").write_text(
+        json.dumps({"role": "describer", "source": "synthetic"}), encoding="utf-8"
+    )
+    base = {"role": "describer", "source": "synthetic", "session_id": "s", "kind": "description"}
+    rows = [
+        {**base, "sample_id": twice, "status": "rejected", "errors": ["x"], "output": {}},
+        {**base, "sample_id": settled, "status": "rejected", "errors": ["x"], "output": {}},
+        {**base, "sample_id": first, "status": "ok", "errors": [], "output": {"description": "ok"}},
+        {**base, "sample_id": f"{twice}-retry1", "retry_of": twice, "status": "rejected", "errors": ["x"], "output": {}},
+        {**base, "sample_id": f"{settled}-retry1", "retry_of": settled, "status": "ok", "errors": [], "output": {"description": "ok"}},
+    ]
+    (run_dir / "samples.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    return run_dir, twice, settled, first
+
+
+def test_a_redraw_numbers_itself_and_leaves_settled_samples_alone(gen, runs_dir):
+    run_dir, twice, settled, first = _redraw_fixture(gen, runs_dir)
+    before = (run_dir / "samples.jsonl").read_text(encoding="utf-8")
+
+    gen.retry_rejected(
+        role="describer",
+        source="synthetic",
+        client=gen.FakeChatClient([gen.OfflineReplies()], cycle=True),
+        delay=0,
+        runs_dir=runs_dir,
+    )
+
+    # Every earlier line is byte-identical: a reject is evidence.
+    assert (run_dir / "samples.jsonl").read_text(encoding="utf-8").startswith(before)
+    rows = samples_of(run_dir)
+    added = rows[5:]
+    assert [row["sample_id"] for row in added] == [f"{twice}-retry2"]
+    assert added[0]["retry_of"] == f"{twice}-retry1"
+    assert added[0]["status"] in {"ok", "rejected"}
+    # The settled slot and the first-draw slot were not drawn again.
+    assert not any(row["sample_id"].startswith(settled) and row["sample_id"] not in {settled, f"{settled}-retry1"} for row in rows)
+    assert not any(row["sample_id"].startswith(first) and row["sample_id"] != first for row in rows)
+
+    # The sheet covers exactly the accepted samples, two reviewer rows each.
+    sheet = list(csv.DictReader((run_dir / "review_sheet.csv").open(encoding="utf-8")))
+    accepted = {row["sample_id"] for row in rows if row["status"] == "ok"}
+    assert {row["sample_id"] for row in sheet} == accepted
+    assert len(sheet) == 2 * len(accepted)
+
+
+def test_nothing_is_redrawn_when_every_sample_is_accepted(gen, runs_dir):
+    run_dir, twice, settled, first = _redraw_fixture(gen, runs_dir)
+    rows = samples_of(run_dir)
+    for row in rows:
+        row["status"] = "ok"
+    (run_dir / "samples.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    before = (run_dir / "samples.jsonl").read_text(encoding="utf-8")
+
+    def refuse(*args, **kwargs):  # a redraw here would be a bug
+        raise AssertionError("the model was called for a settled run")
+
+    gen.retry_rejected(
+        role="describer", source="synthetic", client=refuse, delay=0, runs_dir=runs_dir
+    )
+    assert (run_dir / "samples.jsonl").read_text(encoding="utf-8") == before
