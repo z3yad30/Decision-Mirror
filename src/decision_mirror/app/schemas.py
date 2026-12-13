@@ -207,9 +207,23 @@ ProfileTrait = Annotated[
 ]
 
 
+class ProfileEvidence(BaseModel):
+    trait_id: TraitId
+    score: float | None = Field(default=None, ge=0.0, le=1.0)
+    confidence: float = Field(ge=0.0, le=1.0)
+    evidence: list[str]
+
+
+class ProfileEvidenceSource(BaseModel):
+    source: Literal["quiz", "decision"]
+    text: str
+    observations: list[ProfileEvidence]
+
+
 class ProfileResponse(BaseModel):
     traits: list[ProfileTrait]
     description: str
+    evidence_sources: list[ProfileEvidenceSource]
 
     @model_validator(mode="after")
     def validate_trait_order(self) -> ProfileResponse:

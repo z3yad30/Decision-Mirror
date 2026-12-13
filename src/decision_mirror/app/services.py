@@ -10,6 +10,7 @@ from decision_mirror.advisory import describer as describer_role
 from decision_mirror.common.config import Settings
 from decision_mirror.common.models import (
     DecisionRecord,
+    Source,
     SessionStatus,
     TraitId,
     TraitObservation,
@@ -27,6 +28,8 @@ from decision_mirror.app.schemas import (
     HistoryResponse,
     LoginRequest,
     OpenSessionRequest,
+    ProfileEvidence,
+    ProfileEvidenceSource,
     ProfileResponse,
     QuizResponse,
     QuizSubmissionRequest,
@@ -66,6 +69,8 @@ class _ProfileStore(Protocol):
         self,
         user_id: str,
     ) -> list[TraitObservation]: ...
+
+    def list_sessions(self, user_id: str) -> list[DecisionRecord]: ...
 
 
 _profile_store: _ProfileStore | None = None
@@ -544,8 +549,9 @@ def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
 
 
 def get_profile(user_id: str) -> ProfileResponse:
-    """Return profile scores from this user's stored observations."""
-    observations = _configured_store().list_user_observations(user_id)
+    """Return this user's profile and evidence snippets for the dashboard."""
+    store = _configured_store()
+    observations = store.list_user_observations(user_id)
     profile = _compute_profile(observations, Settings())
 
     traits = [
@@ -584,7 +590,66 @@ def get_profile(user_id: str) -> ProfileResponse:
             ],
         )
     )
-    return ProfileResponse(traits=traits, description=description)
+    evidence_sources: list[ProfileEvidenceSource] = []
+    for session in store.list_sessions(user_id):
+        if session.status != SessionStatus.APPROVED:
+            continue
+        decision_observations = [
+            observation
+            for observation in session.observations
+            if observation.source == Source.DECISION and observation.evidence
+        ]
+        if decision_observations:
+            evidence_sources.append(
+                ProfileEvidenceSource(
+                    source="decision",
+                    text=session.decision_text,
+                    observations=[
+                        ProfileEvidence(
+                            trait_id=observation.trait_id,
+                            score=observation.score,
+                            confidence=observation.confidence,
+                            evidence=observation.evidence,
+                        )
+                        for observation in decision_observations
+                    ],
+                )
+            )
+
+    quiz_observations = [
+        observation
+        for observation in observations
+        if observation.source == Source.QUIZ and observation.evidence
+    ]
+    # Each distinct quote once, on its own line, so the answers read separately.
+    quiz_quotes: list[str] = []
+    for observation in quiz_observations:
+        for quote in observation.evidence:
+            if quote not in quiz_quotes:
+                quiz_quotes.append(quote)
+    quiz_text = "\n".join(quiz_quotes)
+    if quiz_text:
+        evidence_sources.append(
+            ProfileEvidenceSource(
+                source="quiz",
+                text=quiz_text,
+                observations=[
+                    ProfileEvidence(
+                        trait_id=observation.trait_id,
+                        score=observation.score,
+                        confidence=observation.confidence,
+                        evidence=observation.evidence,
+                    )
+                    for observation in quiz_observations
+                ],
+            )
+        )
+
+    return ProfileResponse(
+        traits=traits,
+        description=description,
+        evidence_sources=evidence_sources,
+    )
 
 
 def get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse:

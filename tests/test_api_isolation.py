@@ -12,13 +12,16 @@ from decision_mirror.app import api, schemas
 from decision_mirror.app.api import app
 from decision_mirror.app.auth import clear_store_cache, get_store, register_user
 from decision_mirror.app.deps import get_current_user
+from decision_mirror.app.runtime import Runtime
 
 
 @pytest.fixture
 def auth_store(tmp_path, monkeypatch):
     monkeypatch.setenv("DM_DATABASE_PATH", str(tmp_path / "api-isolation.db"))
     clear_store_cache()
+    api.set_runtime(Runtime())
     yield get_store()
+    api.set_runtime(None)
     get_store().close()
     clear_store_cache()
 
@@ -208,6 +211,12 @@ def test_authenticated_http_routes_isolate_two_real_accounts(auth_store):
             trait.get("n_observations_used", trait.get("usable_count", 0)) == 0
             for trait in other_profile["traits"]
         )
+        assert owner_profile["evidence_sources"]
+        assert all(
+            source["source"] == "quiz"
+            for source in owner_profile["evidence_sources"]
+        )
+        assert other_profile["evidence_sources"] == []
         assert client.get("/profile/history", headers=other_headers).json()["entries"] == []
 
         identical_text = "'; DROP TABLE users; --"
