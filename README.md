@@ -83,8 +83,9 @@ the `ahmedosamaahmed2005-hash/b5-b6-approval-profile` branch.
 T01–T05 profile scores and confidence are computed from stored observations
 using the configured aggregation policy. For traits with no decision
 observations, the score is retained and the API returns null confidence so the
-UI can show “Not enough decisions yet”. T06 remains hidden until its
-per-trait history states have a single mapping in the response schema.
+UI can show “Not enough decisions yet”. T06 is returned as one state per trait,
+for T01 to T05, computed from the stored history as `docs/design/t06_policy.md`
+defines it.
 
 Export or check the OpenAPI contract from the repository root:
 

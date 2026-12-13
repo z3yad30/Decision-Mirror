@@ -167,17 +167,36 @@ class TraitProfile(BaseModel):
     n_observations_used: int | None = Field(default=None, ge=0)
 
 
-class T06Profile(BaseModel):
-    trait_id: Literal["T06"]
-    score: float | None = Field(default=None, ge=0.0, le=1.0)
-    confidence: float | None = Field(
+class T06State(BaseModel):
+    """Self-consistency state of one trait, computed from the stored history."""
+
+    trait_id: Literal["T01", "T02", "T03", "T04", "T05"]
+    value: float | None = Field(
+        default=None,
         ge=0.0,
         le=1.0,
-        description=_PROFILE_CONFIDENCE_DESCRIPTION,
+        description=(
+            "1 - 2 * population standard deviation of the usable scores. Null below "
+            "t06_min_usable usable decisions."
+        ),
     )
     tier: Literal["hidden", "moderate", "strong"]
     usable_count: int = Field(ge=0)
     shift_flag: bool
+
+
+class T06Profile(BaseModel):
+    """One T06 state per trait, as docs/design/t06_policy.md defines them."""
+
+    trait_id: Literal["T06"]
+    states: list[T06State]
+
+    @model_validator(mode="after")
+    def validate_states(self) -> T06Profile:
+        expected = [trait.value for trait in TraitId if trait is not TraitId.T06]
+        if [state.trait_id for state in self.states] != expected:
+            raise ValueError("T06 states must be exactly T01-T05 in order")
+        return self
 
 
 ProfileTrait = Annotated[

@@ -7,7 +7,9 @@ export type HistoryEntry = components["schemas"]["HistoryEntry"];
 export type HistoryPeriod = components["schemas"]["HistoryResponse"]["period"];
 export type TraitId = components["schemas"]["TraitId"];
 
-const ALL_TRAITS: TraitId[] = ["T01", "T02", "T03", "T04", "T05", "T06"];
+// T06 is a per-trait state computed from history, not a score per decision, so
+// it is not plotted here. See the T06 card on the dashboard.
+const ALL_TRAITS: TraitId[] = ["T01", "T02", "T03", "T04", "T05"];
 const MIN_DATES_FOR_TREND = 3;
 
 const PERIOD_OPTIONS: Array<{ value: HistoryPeriod; label: string }> = [
@@ -62,11 +64,9 @@ const SYNTHETIC_PREVIEW_ENTRIES: HistoryEntry[] = [
   { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T01", score: 0.65, confidence: 0.64 },
   { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T02", score: 0.57, confidence: 0.58 },
   { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T04", score: 0.71, confidence: 0.63 },
-  { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T06", score: 0.76, confidence: 0.55 },
   { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T01", score: 0.68, confidence: 0.7 },
   { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T02", score: 0.54, confidence: 0.6 },
   { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T04", score: 0.73, confidence: 0.7 },
-  { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T06", score: 0.82, confidence: 0.6 },
 ];
 
 const CHART_WIDTH = 760;

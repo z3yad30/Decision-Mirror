@@ -3,6 +3,7 @@ import type { components } from "../api/schema";
 
 export type TraitProfile = components["schemas"]["TraitProfile"];
 export type T06Profile = components["schemas"]["T06Profile"];
+export type T06State = components["schemas"]["T06State"];
 export type ProfileTrait = TraitProfile | T06Profile;
 
 function isT06(trait: ProfileTrait): trait is T06Profile {
@@ -13,7 +14,7 @@ function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value * 100)));
 }
 
-function tierBadgeClasses(tier: T06Profile["tier"]): string {
+function tierBadgeClasses(tier: T06State["tier"]): string {
   switch (tier) {
     case "strong":
       return "border-indigo-200 bg-indigo-100 text-indigo-800";
@@ -31,13 +32,6 @@ interface TraitCardProps {
 
 export function TraitCard({ trait, children }: TraitCardProps) {
   if (isT06(trait)) {
-    const isHiddenOrInsufficient =
-      trait.tier === "hidden" || trait.confidence === null;
-    const scorePct =
-      typeof trait.score === "number" ? clampPercent(trait.score) : null;
-    const confidencePct =
-      trait.confidence !== null ? clampPercent(trait.confidence) : null;
-
     return (
       <article
         data-trait-id={trait.trait_id}
@@ -48,70 +42,50 @@ export function TraitCard({ trait, children }: TraitCardProps) {
             <h3 className="text-base font-semibold text-slate-900">
               {trait.trait_id}
             </h3>
-            <div className="flex items-center gap-1.5">
-              {!isHiddenOrInsufficient && (
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${tierBadgeClasses(trait.tier)}`}
-                >
-                  {trait.tier}
-                </span>
-              )}
-              {trait.shift_flag && (
-                <span className="rounded-full border border-amber-200 bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                  Shift detected
-                </span>
-              )}
-            </div>
+            <span className="text-xs text-slate-400">
+              Self-consistency per trait
+            </span>
           </div>
 
-          {isHiddenOrInsufficient ? (
-            <div className="mt-4 rounded-md border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center">
-              <p className="text-sm font-medium text-slate-600">
-                Not enough decisions yet
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                {trait.usable_count} usable{" "}
-                {trait.usable_count === 1 ? "observation" : "observations"}
-              </p>
-            </div>
-          ) : (
-            <div className="mt-4 space-y-3">
-              <div>
-                <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
-                    Score
-                  </span>
-                  <span className="text-lg font-bold text-slate-900">
-                    {scorePct !== null ? `${scorePct}%` : "—"}
-                    {typeof trait.score === "number" && (
-                      <span className="ml-1.5 text-xs font-normal text-slate-400">
-                        ({trait.score.toFixed(2)})
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-indigo-600 transition-all"
-                    style={{ width: `${scorePct ?? 0}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600">
-                <span>
-                  Confidence:{" "}
-                  <strong className="font-semibold text-slate-900">
-                    {confidencePct !== null ? `${confidencePct}%` : "—"}
-                  </strong>
+          <ul className="mt-4 divide-y divide-slate-100">
+            {trait.states.map((state) => (
+              <li
+                key={state.trait_id}
+                data-t06-trait={state.trait_id}
+                className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2"
+              >
+                <span className="text-sm font-medium text-slate-700">
+                  {state.trait_id}
                 </span>
-                <span className="text-slate-400">
-                  {trait.usable_count} usable{" "}
-                  {trait.usable_count === 1 ? "decision" : "decisions"}
+                <span className="flex flex-wrap items-center justify-end gap-1.5">
+                  {typeof state.value === "number" && (
+                    <span className="text-sm font-semibold text-slate-900">
+                      {state.value.toFixed(2)}
+                    </span>
+                  )}
+                  {state.tier === "hidden" ? (
+                    <span className="whitespace-nowrap text-xs text-slate-400">
+                      Not enough decisions yet
+                    </span>
+                  ) : (
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize ${tierBadgeClasses(state.tier)}`}
+                    >
+                      {state.tier}
+                    </span>
+                  )}
+                  <span className="whitespace-nowrap text-xs text-slate-400">
+                    {state.usable_count} usable
+                  </span>
+                  {state.shift_flag && (
+                    <span className="whitespace-nowrap rounded-full border border-amber-200 bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                      Shift
+                    </span>
+                  )}
                 </span>
-              </div>
-            </div>
-          )}
+              </li>
+            ))}
+          </ul>
         </div>
 
         {children && <div className="mt-4 border-t border-slate-100 pt-3">{children}</div>}
