@@ -4,12 +4,12 @@
     {
       "version": "v0.1",
       "file": "v0.1.md",
-      "sha256": "532282a3d4f182e274c330fea1b08c1ff7f8931acfe2402e6ed655511a5d5f8c",
+      "sha256": "65764db7c7e7fe5d3bc0d74e4a60aa4ff5095809d61f3b4cc6a462d69d1d8002",
       "status": "draft",
       "parent": null,
       "created": "2026-12-06",
       "placeholder": false,
-      "summary": "Draft describer prompt (C6): restates only the supplied scores and confidences, tentative wording for low confidence, no new numbers, traits or judgments, replies as JSON {\"description\": ...}."
+      "summary": "Draft, tightened after the F3 rejects: a low-confidence trait's sentence must contain \"tentatively\", a trait with no score gets one sentence with no direction words, and no opening or closing sentence."
     }
   ]
 }
