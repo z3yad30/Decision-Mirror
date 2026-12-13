@@ -142,6 +142,41 @@ The Elicitation plan runs with the profile summary on, which is the current
 design. To produce the chat-only comparison the checklist asks for, run with
 `--elicitation-profile off`; that is a separate run directory.
 
+## The runs committed here
+
+`runs/` holds the real-model runs the reviewers rate. Each directory is one
+role and source, with `samples.jsonl`, `review_sheet.csv` and `manifest.json`;
+`attempts.log.jsonl` is written when a model call fails and is not committed
+while it is empty. The client in every manifest is `groq` (model
+`openai/gpt-oss-120b`); no `--fake` run is committed.
+
+| Run | Samples | Accepted | Rejected |
+|---|---|---|---|
+| `f3-elicitation__openai-gpt-oss-120b__synthetic__0f0d667d` | 20 | 20 | 0 |
+| `f3-elicitation__openai-gpt-oss-120b__real__bcf544b4` | 20 | 20 | 0 |
+| `f3-advisor__openai-gpt-oss-120b__synthetic__e79e76b8` | 20 | 19 | 1 |
+| `f3-advisor__openai-gpt-oss-120b__real__85500727` | 20 | 20 | 0 |
+| `f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04` | 20 | 14 | 6 |
+| `f3-describer__openai-gpt-oss-120b__real__b299d01a` | 15 | 11 | 4 |
+
+The `__real__` runs read the demo database the app writes itself
+(`scripts/cli_demo.py --db`), which is invented data for a synthetic account;
+no real person's session was sent to the model.
+
+A rejected sample is one the role's own validator refused. It stays in
+`samples.jsonl` with `status` = `rejected` and the reason in `errors`, and it
+is not rated. The eleven rejects and their reasons:
+
+- 1 advisor, no-history variant: the justification cited past decisions that
+  this sample was deliberately not given.
+- 4 describer: a trait with no score was described as a tendency.
+- 3 describer: a low-confidence trait was not described as tentative.
+- 2 describer: the description ran to six sentences.
+- 1 describer: the description ran past 600 characters.
+
+Reviewers fill the two reviewer rows of each `review_sheet.csv`. The samples
+they are rating are the `status` = `ok` rows of the matching `samples.jsonl`.
+
 ## Reviewing
 
 The three checklists are in `docs/tasks/task-6-roles/`:
