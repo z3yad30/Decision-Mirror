@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
+import { EvidenceHighlight } from "../components/EvidenceHighlight";
 import { TraitCard } from "../components/TraitCard";
 import { TraitTimeline } from "../components/TraitTimeline";
 import { Button } from "../components/ui/button";
@@ -128,6 +129,44 @@ export function Dashboard() {
               Trait History
             </h2>
             <TraitTimeline />
+          </section>
+
+          <section aria-labelledby="evidence-heading">
+            <div className="mb-3">
+              <h2
+                className="text-xs font-semibold uppercase tracking-wider text-slate-500"
+                id="evidence-heading"
+              >
+                Evidence
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                Select a highlighted quote to see its trait, score, and confidence.
+              </p>
+            </div>
+            {profile.evidence_sources.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+                No evidence available yet.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {profile.evidence_sources.map((source, index) => (
+                  <article
+                    className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
+                    key={`${source.source}-${index}`}
+                  >
+                    <h3 className="mb-3 text-sm font-semibold text-slate-800">
+                      {source.source === "quiz"
+                        ? "Initial quiz responses"
+                        : `Decision ${index + 1}`}
+                    </h3>
+                    <EvidenceHighlight
+                      evidence={source.observations}
+                      text={source.text}
+                    />
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
         </div>
       )}

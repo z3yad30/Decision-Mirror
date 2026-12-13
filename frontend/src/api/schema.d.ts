@@ -341,10 +341,31 @@ export interface components {
             /** Options */
             options: string[];
         };
+        /** ProfileEvidence */
+        ProfileEvidence: {
+            /** Confidence */
+            confidence: number;
+            /** Evidence */
+            evidence: string[];
+            /** Score */
+            score?: number | null;
+            trait_id: components["schemas"]["TraitId"];
+        };
+        /** ProfileEvidenceSource */
+        ProfileEvidenceSource: {
+            /** Observations */
+            observations: components["schemas"]["ProfileEvidence"][];
+            /** Source */
+            source: "quiz" | "decision";
+            /** Text */
+            text: string;
+        };
         /** ProfileResponse */
         ProfileResponse: {
             /** Description */
             description: string;
+            /** Evidence Sources */
+            evidence_sources: components["schemas"]["ProfileEvidenceSource"][];
             /** Traits */
             traits: (components["schemas"]["TraitProfile"] | components["schemas"]["T06Profile"])[];
         };

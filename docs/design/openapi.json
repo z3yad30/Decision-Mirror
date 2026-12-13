@@ -288,11 +288,88 @@
         "title": "OpenSessionRequest",
         "type": "object"
       },
+      "ProfileEvidence": {
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "trait_id": {
+            "$ref": "#/components/schemas/TraitId"
+          }
+        },
+        "required": [
+          "trait_id",
+          "confidence",
+          "evidence"
+        ],
+        "title": "ProfileEvidence",
+        "type": "object"
+      },
+      "ProfileEvidenceSource": {
+        "properties": {
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileEvidence"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "quiz",
+              "decision"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "text",
+          "observations"
+        ],
+        "title": "ProfileEvidenceSource",
+        "type": "object"
+      },
       "ProfileResponse": {
         "properties": {
           "description": {
             "title": "Description",
             "type": "string"
+          },
+          "evidence_sources": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileEvidenceSource"
+            },
+            "title": "Evidence Sources",
+            "type": "array"
           },
           "traits": {
             "items": {
@@ -322,7 +399,8 @@
         },
         "required": [
           "traits",
-          "description"
+          "description",
+          "evidence_sources"
         ],
         "title": "ProfileResponse",
         "type": "object"

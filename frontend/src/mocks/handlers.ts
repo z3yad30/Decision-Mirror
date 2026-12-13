@@ -65,6 +65,26 @@ const profile = {
     },
   ],
   description: "A developing profile shaped by a small number of recorded decisions.",
+  evidence_sources: [
+    {
+      source: "decision",
+      text: "I compared the long-term risk and chose the option that feels right.",
+      observations: [
+        {
+          trait_id: "T01",
+          score: 0.68,
+          confidence: 0.7,
+          evidence: ["the option that feels right"],
+        },
+        {
+          trait_id: "T02",
+          score: 0.54,
+          confidence: 0.6,
+          evidence: ["long-term risk"],
+        },
+      ],
+    },
+  ],
 } satisfies components["schemas"]["ProfileResponse"];
 
 const quizSubmissionResponse = {

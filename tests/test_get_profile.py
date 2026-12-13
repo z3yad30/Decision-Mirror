@@ -148,9 +148,19 @@ def _trait(response, trait_id):
 
 def test_quiz_only_profile_keeps_score_and_marks_no_decisions(synthetic_store):
     response = services.get_profile("SYN_QUIZ_ONLY")
+    quiz_sources = [
+        source for source in response.evidence_sources if source.source == "quiz"
+    ]
     expected = compute_profile(
         synthetic_store.list_user_observations("SYN_QUIZ_ONLY"),
         Settings(),
+    )
+
+    assert len(quiz_sources) == 1
+    assert quiz_sources[0].text
+    assert all(
+        observation.evidence
+        for observation in quiz_sources[0].observations
     )
 
     for trait_id in (TraitId.T01, TraitId.T02):
@@ -178,6 +188,40 @@ def test_decision_confidence_matches_aggregation_exactly(synthetic_store):
         assert isinstance(profile_trait, TraitProfile)
         assert aggregate.n_decision > 0
         assert profile_trait.confidence == aggregate.confidence
+
+
+def test_profile_evidence_uses_each_approved_decision_text(synthetic_store):
+    user_id = "SYN_OMAR"
+    response = services.get_profile(user_id)
+    expected_sessions = [
+        session
+        for session in synthetic_store.list_sessions(user_id)
+        if session.status.value == "approved"
+        and any(
+            observation.source == Source.DECISION and observation.evidence
+            for observation in session.observations
+        )
+    ]
+    decision_sources = [
+        source
+        for source in response.evidence_sources
+        if source.source == "decision"
+    ]
+
+    assert len(decision_sources) == len(expected_sessions)
+    for source, session in zip(decision_sources, expected_sessions, strict=True):
+        expected_observations = [
+            observation
+            for observation in session.observations
+            if observation.source == Source.DECISION and observation.evidence
+        ]
+        assert source.text == session.decision_text
+        assert [observation.trait_id for observation in source.observations] == [
+            observation.trait_id for observation in expected_observations
+        ]
+        assert [observation.evidence for observation in source.observations] == [
+            observation.evidence for observation in expected_observations
+        ]
 
 
 def test_nine_decision_profile_carries_one_t06_state_per_trait(

@@ -7,6 +7,7 @@ from uuid import uuid4
 from decision_mirror.common.config import Settings
 from decision_mirror.common.models import (
     DecisionRecord,
+    Source,
     SessionStatus,
     TraitId,
     TraitObservation,
@@ -24,6 +25,8 @@ from decision_mirror.app.schemas import (
     HistoryResponse,
     LoginRequest,
     OpenSessionRequest,
+    ProfileEvidence,
+    ProfileEvidenceSource,
     ProfileResponse,
     QuizResponse,
     QuizSubmissionRequest,
@@ -62,6 +65,8 @@ class _ProfileStore(Protocol):
         self,
         user_id: str,
     ) -> list[TraitObservation]: ...
+
+    def list_sessions(self, user_id: str) -> list[DecisionRecord]: ...
 
 
 _profile_store: _ProfileStore | None = None
@@ -441,8 +446,9 @@ def get_session(user_id: str, session_id: str) -> SessionDetailResponse:
 
 
 def get_profile(user_id: str) -> ProfileResponse:
-    """Return profile scores from this user's stored observations."""
-    observations = _configured_store().list_user_observations(user_id)
+    """Return this user's profile and evidence snippets for the dashboard."""
+    store = _configured_store()
+    observations = store.list_user_observations(user_id)
     profile = _compute_profile(observations, Settings())
 
     traits = [
@@ -480,9 +486,64 @@ def get_profile(user_id: str) -> ProfileResponse:
             ],
         )
     )
+
+    evidence_sources: list[ProfileEvidenceSource] = []
+    for session in store.list_sessions(user_id):
+        if session.status != SessionStatus.APPROVED:
+            continue
+        decision_observations = [
+            observation
+            for observation in session.observations
+            if observation.source == Source.DECISION and observation.evidence
+        ]
+        if decision_observations:
+            evidence_sources.append(
+                ProfileEvidenceSource(
+                    source="decision",
+                    text=session.decision_text,
+                    observations=[
+                        ProfileEvidence(
+                            trait_id=observation.trait_id,
+                            score=observation.score,
+                            confidence=observation.confidence,
+                            evidence=observation.evidence,
+                        )
+                        for observation in decision_observations
+                    ],
+                )
+            )
+
+    quiz_observations = [
+        observation
+        for observation in observations
+        if observation.source == Source.QUIZ and observation.evidence
+    ]
+    quiz_text = " ".join(
+        quote
+        for observation in quiz_observations
+        for quote in observation.evidence
+    )
+    if quiz_text:
+        evidence_sources.append(
+            ProfileEvidenceSource(
+                source="quiz",
+                text=quiz_text,
+                observations=[
+                    ProfileEvidence(
+                        trait_id=observation.trait_id,
+                        score=observation.score,
+                        confidence=observation.confidence,
+                        evidence=observation.evidence,
+                    )
+                    for observation in quiz_observations
+                ],
+            )
+        )
+
     return ProfileResponse(
         traits=traits,
         description="Scores are computed from this user's saved observations.",
+        evidence_sources=evidence_sources,
     )
 
 
