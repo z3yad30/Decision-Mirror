@@ -1,0 +1,21 @@
+{
+  "run_id": "f3-elicitation__openai-gpt-oss-120b__synthetic__0f0d667d",
+  "role": "elicitation",
+  "source": "synthetic",
+  "client": "groq",
+  "model": "openai/gpt-oss-120b",
+  "embedder": null,
+  "embedder_version": null,
+  "max_tokens": 4096,
+  "reasoning_effort": "medium",
+  "target": 20,
+  "batch_size": 5,
+  "elicitation_profile": "on",
+  "inputs_sha256": "0f0d667d23438fb283e05e021f2d3665400b712f76b2ae52472ecf8d07296a04",
+  "planned": 20,
+  "inputs": {
+    "sessions_file": "evaluation/roles/sessions/synthetic_sessions.json",
+    "users_file": "data/processed/synthetic_users_v1.json"
+  },
+  "created_at": "2026-12-12T21:49:37.783276+00:00"
+}
