@@ -4,12 +4,12 @@
     {
       "version": "v0.1",
       "file": "v0.1.md",
-      "sha256": "532282a3d4f182e274c330fea1b08c1ff7f8931acfe2402e6ed655511a5d5f8c",
+      "sha256": "59fbc2152bdc38225cf0ffb585e185a72bd3f4f37b202b4cd7f7c1e6660eb210",
       "status": "draft",
       "parent": null,
       "created": "2026-12-06",
       "placeholder": false,
-      "summary": "Draft, restored after two tightenings were measured. The F3 rejects point at the validator's two edge rules against a paragraph, not at the wording: see the CHANGELOG."
+      "summary": "Draft, with one sentence per trait in the profile's trait order. The F3 rejects were the validator's edge rules against a free paragraph, so the shape is fixed instead of the wording: one sentence per trait, id first, tentative wording for low confidence, id only for a trait with no score. See the CHANGELOG."
     }
   ]
 }
