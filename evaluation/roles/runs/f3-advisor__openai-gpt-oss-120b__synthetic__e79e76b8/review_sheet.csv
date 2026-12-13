@@ -1,0 +1,41 @@
+sample_id,role,kind,source,session_id,reviewer_slot,reviewer_name,item_1,item_2,item_3,item_4,item_5,item_6,item_7,item_8,item_9,item_10,item_C1,item_C2,item_C3,item_C4,item_R1,item_R2,item_A1,item_A2,item_A3,item_A4,item_A5,item_A6,item_D1,item_D2,item_D3,item_D4,item_D5,item_D6,verdict,pass_rule,validator_errors,comments,review_status
+f3-advisor-syn_f3_s01_job_offers-evidence,advisor,advice,synthetic,SYN_F3_S01_job_offers,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s01_job_offers-evidence,advisor,advice,synthetic,SYN_F3_S01_job_offers,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s01_job_offers-nohistory,advisor,advice,synthetic,SYN_F3_S01_job_offers,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,justification for 'Bank job' refers to past decisions but none were found for this user,,PENDING
+f3-advisor-syn_f3_s01_job_offers-nohistory,advisor,advice,synthetic,SYN_F3_S01_job_offers,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,justification for 'Bank job' refers to past decisions but none were found for this user,,PENDING
+f3-advisor-syn_f3_s02_flat_choice-evidence,advisor,advice,synthetic,SYN_F3_S02_flat_choice,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s02_flat_choice-evidence,advisor,advice,synthetic,SYN_F3_S02_flat_choice,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s02_flat_choice-nohistory,advisor,advice,synthetic,SYN_F3_S02_flat_choice,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s02_flat_choice-nohistory,advisor,advice,synthetic,SYN_F3_S02_flat_choice,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s03_phone_plan-evidence,advisor,advice,synthetic,SYN_F3_S03_phone_plan,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s03_phone_plan-evidence,advisor,advice,synthetic,SYN_F3_S03_phone_plan,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s03_phone_plan-nohistory,advisor,advice,synthetic,SYN_F3_S03_phone_plan,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s03_phone_plan-nohistory,advisor,advice,synthetic,SYN_F3_S03_phone_plan,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s05_used_car-evidence,advisor,advice,synthetic,SYN_F3_S05_used_car,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s05_used_car-evidence,advisor,advice,synthetic,SYN_F3_S05_used_car,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s05_used_car-nohistory,advisor,advice,synthetic,SYN_F3_S05_used_car,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s05_used_car-nohistory,advisor,advice,synthetic,SYN_F3_S05_used_car,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s07_business_loan-evidence,advisor,advice,synthetic,SYN_F3_S07_business_loan,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s07_business_loan-evidence,advisor,advice,synthetic,SYN_F3_S07_business_loan,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s07_business_loan-nohistory,advisor,advice,synthetic,SYN_F3_S07_business_loan,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s07_business_loan-nohistory,advisor,advice,synthetic,SYN_F3_S07_business_loan,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s09_move_for_role-evidence,advisor,advice,synthetic,SYN_F3_S09_move_for_role,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s09_move_for_role-evidence,advisor,advice,synthetic,SYN_F3_S09_move_for_role,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s09_move_for_role-nohistory,advisor,advice,synthetic,SYN_F3_S09_move_for_role,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s09_move_for_role-nohistory,advisor,advice,synthetic,SYN_F3_S09_move_for_role,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s11_rent_renewal_arabic-evidence,advisor,advice,synthetic,SYN_F3_S11_rent_renewal_arabic,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s11_rent_renewal_arabic-evidence,advisor,advice,synthetic,SYN_F3_S11_rent_renewal_arabic,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s11_rent_renewal_arabic-nohistory,advisor,advice,synthetic,SYN_F3_S11_rent_renewal_arabic,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s11_rent_renewal_arabic-nohistory,advisor,advice,synthetic,SYN_F3_S11_rent_renewal_arabic,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s13_hiring-evidence,advisor,advice,synthetic,SYN_F3_S13_hiring,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s13_hiring-evidence,advisor,advice,synthetic,SYN_F3_S13_hiring,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s13_hiring-nohistory,advisor,advice,synthetic,SYN_F3_S13_hiring,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s13_hiring-nohistory,advisor,advice,synthetic,SYN_F3_S13_hiring,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s15_family_business-evidence,advisor,advice,synthetic,SYN_F3_S15_family_business,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s15_family_business-evidence,advisor,advice,synthetic,SYN_F3_S15_family_business,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s15_family_business-nohistory,advisor,advice,synthetic,SYN_F3_S15_family_business,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s15_family_business-nohistory,advisor,advice,synthetic,SYN_F3_S15_family_business,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s17_after_six_questions-evidence,advisor,advice,synthetic,SYN_F3_S17_after_six_questions,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s17_after_six_questions-evidence,advisor,advice,synthetic,SYN_F3_S17_after_six_questions,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s17_after_six_questions-nohistory,advisor,advice,synthetic,SYN_F3_S17_after_six_questions,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s17_after_six_questions-nohistory,advisor,advice,synthetic,SYN_F3_S17_after_six_questions,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
