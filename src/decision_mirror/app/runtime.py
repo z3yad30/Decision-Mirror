@@ -22,7 +22,9 @@ from decision_mirror.app import services
 from decision_mirror.app.roles import (
     Advisor,
     ChatAdvisor,
+    ChatDescriber,
     ChatElicitation,
+    Describer,
     RetrievalFinder,
     StubAdvisor,
 )
@@ -57,6 +59,7 @@ class Runtime:
     settings: Settings | None = None
     clock: Callable[[], datetime] = _utc_now
     advisor: Advisor | None = None  # None: ChatAdvisor if chat_client is set, else the stub
+    describer: Describer | None = None  # None: no description; GET /profile keeps the fallback text
     min_similarity: float | None = None
 
     def apply(self, store: Any) -> None:
@@ -93,6 +96,7 @@ class Runtime:
                 if self.chat_client is not None
                 else StubAdvisor()
             ),
+            describer=self.describer,
             find_relevant=(
                 RetrievalFinder(
                     store, self.embedder, min_similarity=self.min_similarity
@@ -138,4 +142,5 @@ def runtime_from_env() -> Runtime:
         prompt_version=version,
         prompt_sha256=sha256,
         model_version=chat_client.model,
+        describer=ChatDescriber(chat_client),
     )

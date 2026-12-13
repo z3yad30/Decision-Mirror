@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Protocol
 from uuid import uuid4
 
+from decision_mirror.advisory import describer as describer_role
 from decision_mirror.common.config import Settings
 from decision_mirror.common.models import (
     DecisionRecord,
@@ -45,6 +47,7 @@ from decision_mirror.profiling.self_consistency import compute_t06
 from decision_mirror.app.auth import authenticate, register_user
 from decision_mirror.app.roles import (
     Advisor,
+    Describer,
     Elicitation,
     FindRelevant,
     StubAdvisor,
@@ -106,6 +109,27 @@ _advisor: Advisor = StubAdvisor()
 _clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 _settings: Settings = Settings()
 _find_relevant: FindRelevant | None = None
+_describer: Describer | None = None
+
+logger = logging.getLogger(__name__)
+
+# The current sentence, used whenever no description can be produced.
+_PROFILE_DESCRIPTION_FALLBACK = (
+    "Scores are computed from this user's saved observations."
+)
+
+# GET /profile is read on every dashboard load, so the same profile must not pay
+# for a model call twice. The cache is keyed by the user and by the exact scores
+# and confidences that are sent, holds successful descriptions only, and lives
+# at module level on purpose: configure_services runs on every request and must
+# not empty it.
+_DESCRIPTION_CACHE_LIMIT = 128
+_description_cache: dict[tuple[Any, ...], str] = {}
+
+
+def _clear_description_cache() -> None:
+    """Forget the cached descriptions (tests, and after a prompt change)."""
+    _description_cache.clear()
 
 
 def _default_find_relevant(
@@ -142,6 +166,7 @@ def configure_services(
     approval_pipeline: ApprovalPipeline | None = None,
     elicitation: Elicitation | None = None,
     advisor: Advisor | None = None,
+    describer: Describer | None = None,
     find_relevant: FindRelevant | None = None,
     clock: Callable[[], datetime] | None = None,
     settings: Settings | None = None,
@@ -149,16 +174,19 @@ def configure_services(
     """Wire the collaborators the services need; omitted ones reset to defaults.
 
     Call ``configure_store`` as well. ``approval_pipeline`` must be built on the
-    same store. The real roles and C3 ``find_relevant`` plug in here.
+    same store. The real roles and C3 ``find_relevant`` plug in here. A
+    ``describer`` left out means no model description: ``get_profile`` returns
+    the fallback sentence and the scores are unaffected.
     """
     global _approval_pipeline, _elicitation, _advisor, _find_relevant
-    global _clock, _settings
+    global _clock, _settings, _describer
     _approval_pipeline = approval_pipeline
     _elicitation = elicitation or StubElicitation()
     _advisor = advisor or StubAdvisor()
     _find_relevant = find_relevant
     _clock = clock or (lambda: datetime.now(timezone.utc))
     _settings = settings or Settings()
+    _describer = describer
 
 
 def _service_store() -> Any:
@@ -440,6 +468,50 @@ def get_session(user_id: str, session_id: str) -> SessionDetailResponse:
     return _detail(_find_session(user_id, session_id), _clock())
 
 
+def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
+    """Describe the trait scores, or return a neutral sentence instead.
+
+    Only the supplied scores and confidences reach the model. A missing
+    describer, a failing client and a rejected reply all leave the request at
+    200 with the scores and the fallback sentence; nothing but the error type
+    is logged. A profile with no score at all is answered with the Describer's
+    own empty-profile sentence and no model call.
+    """
+    try:
+        described = describer_role.prepare_traits(traits)
+    except (TypeError, ValueError):
+        logger.warning("Profile description skipped: unusable trait values")
+        return _PROFILE_DESCRIPTION_FALLBACK
+    if not describer_role.has_scores(described):
+        return describer_role.EMPTY_PROFILE_TEXT
+
+    key = (
+        user_id,
+        tuple(
+            (item.trait_id.value, item.score, item.confidence)
+            for item in described
+        ),
+    )
+    cached = _description_cache.get(key)
+    if cached is not None:
+        return cached
+    if _describer is None:
+        return _PROFILE_DESCRIPTION_FALLBACK
+
+    try:
+        text = _describer.describe(traits)
+    except Exception as error:  # the scores must still be returned
+        logger.warning(
+            "Profile description failed: %s", type(error).__name__
+        )
+        return _PROFILE_DESCRIPTION_FALLBACK
+
+    if len(_description_cache) >= _DESCRIPTION_CACHE_LIMIT:
+        _description_cache.clear()
+    _description_cache[key] = text
+    return text
+
+
 def get_profile(user_id: str) -> ProfileResponse:
     """Return profile scores from this user's stored observations."""
     observations = _configured_store().list_user_observations(user_id)
@@ -459,6 +531,7 @@ def get_profile(user_id: str) -> ProfileResponse:
         )
         for trait_id, state in profile.items()
     ]
+    description = _profile_description(user_id, traits)
 
     # T06 is per trait, from the stored history (docs/design/t06_policy.md).
     t06_states = compute_t06(
@@ -480,10 +553,7 @@ def get_profile(user_id: str) -> ProfileResponse:
             ],
         )
     )
-    return ProfileResponse(
-        traits=traits,
-        description="Scores are computed from this user's saved observations.",
-    )
+    return ProfileResponse(traits=traits, description=description)
 
 
 def get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse:

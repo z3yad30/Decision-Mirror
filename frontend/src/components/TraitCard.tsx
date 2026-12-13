@@ -93,12 +93,17 @@ export function TraitCard({ trait, children }: TraitCardProps) {
     );
   }
 
-  const isInsufficient =
-    trait.confidence === null || trait.status === "insufficient";
+  // The card decides from the score and the confidence only. A quiz-only trait
+  // has a score and no confidence: it is shown as an initial value.
+  const hasScore = typeof trait.score === "number";
+  const hasConfidence = typeof trait.confidence === "number";
+  const isQuizOnly = hasScore && !hasConfidence;
   const scorePct =
     typeof trait.score === "number" ? clampPercent(trait.score) : null;
   const confidencePct =
-    trait.confidence !== null ? clampPercent(trait.confidence) : null;
+    typeof trait.confidence === "number"
+      ? clampPercent(trait.confidence)
+      : null;
   const obsCount =
     typeof trait.n_observations_used === "number"
       ? trait.n_observations_used
@@ -127,7 +132,7 @@ export function TraitCard({ trait, children }: TraitCardProps) {
           )}
         </div>
 
-        {isInsufficient ? (
+        {!hasScore ? (
           <div className="mt-4 rounded-md border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center">
             <p className="text-sm font-medium text-slate-600">
               Not enough decisions yet
@@ -161,13 +166,20 @@ export function TraitCard({ trait, children }: TraitCardProps) {
                   style={{ width: `${scorePct ?? 0}%` }}
                 />
               </div>
+              {isQuizOnly && (
+                <p className="mt-2 text-xs text-slate-500">
+                  Initial value from the quiz
+                </p>
+              )}
             </div>
 
             <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600">
               <span>
                 Confidence:{" "}
                 <strong className="font-semibold text-slate-900">
-                  {confidencePct !== null ? `${confidencePct}%` : "—"}
+                  {confidencePct !== null
+                    ? `${confidencePct}%`
+                    : "Not enough decisions yet"}
                 </strong>
               </span>
               {obsCount !== null && (
