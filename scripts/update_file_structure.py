@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDED = {".venv", ".git", "__pycache__", ".pytest_cache"}
+EXCLUDED = {".venv", ".git", "__pycache__", ".pytest_cache", ".env"}
 COLLAPSED = {"node_modules", "dist", ".vite"}
 PURPOSES = {
     ".vscode": "Workspace editor settings",
