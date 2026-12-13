@@ -1,8 +1,12 @@
 # F3 role samples (Elicitation, Advisor, Describer)
 
 Status: the generator, the session inputs, the three checklists and the freeze
-step are ready; the samples themselves need one real run with a Groq key. The
-operating guide is [`evaluation/roles/README.md`](../../evaluation/roles/README.md);
+step are ready, and the samples exist - six real-model runs in
+`evaluation/roles/runs/`: 20 Elicitation synthetic and 20 real, 20 Advisor
+synthetic and 20 real, 20 Describer synthetic and 15 real, all on
+`openai/gpt-oss-120b`. What is left is the review itself: every review sheet
+row is still `PENDING`. The operating guide is
+[`evaluation/roles/README.md`](../../evaluation/roles/README.md);
 this note is the short version for the two reviewers.
 
 ## What is generated
