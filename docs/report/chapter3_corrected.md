@@ -28,22 +28,22 @@ FastAPI backend (app/api.py → app/services.py; user scoping in app/deps.py)
 
 > **Figure.** Redraw the architecture figure from the draft PDF (it showed 4 layers and 8 modules) with the stack above. **Not done in this draft.**
 
-Extraction is the Task 4 module and the only one with a frozen contract and measured evidence. The Elicitation, Advisor and Describer roles are implemented on `main`; their quality has not been evaluated yet. The F3 human review will do that and its results will be reported as preliminary. The Describer module is not yet wired into `GET /profile`.
+Extraction is the Task 4 module and the only one with a frozen contract and measured evidence. The Elicitation, Advisor and Describer roles are implemented on `main`; their quality has not been evaluated yet. The F3 human review will do that and its results will be reported as preliminary. The Describer is called from `GET /profile`; when the model is not configured or its reply is rejected, the endpoint still returns the scores with a neutral fallback sentence.
 
 ## 3.2 Modules and responsibilities
 
 The four LLM roles are separate system prompts called through the same LLM client. What each role is allowed to see is a design decision, not a convenience. Role prompts are loaded through a registry that hashes them, marks them draft or frozen, and gives each role only its own prompt (`advisory/prompt_registry.py`).
 
-| Module | Type | Responsibility | What it sees | Requirements | State on `main`, 12 Dec (`7664fd2`) |
+| Module | Type | Responsibility | What it sees | Requirements | State on `main` (13 Dec 2026) |
 |---|---|---|---|---|---|
 | Elicitation | LLM role | Asks open, non-leading questions; consolidates the chat into one decision text and options from the user's words | Profile, relevant past decisions, the current chat | FR-04, FR-05, FR-06 | `advisory/elicitation.py` merged |
 | Advisor | LLM role | Describes pattern and tension, ranks options with a justification; never decides | Profile, retrieved decisions, consolidated context and options | FR-12, FR-13, FR-14 | `advisory/advisor.py` merged; prompt still draft |
 | Extraction | LLM role | Extracts T01–T05 with evidence and situational factor (Task 4) | The user's own words only, through the whitelisted payload | FR-08, FR-09, FR-10 | Frozen, evaluated |
-| Describer | LLM role | Restates trait numbers as a short description, without judging | Trait scores and confidences only | FR-21 | `advisory/describer.py` merged and tested alone; **not called from `app/`**, so `GET /profile` returns a fixed sentence; prompt still draft |
+| Describer | LLM role | Restates trait numbers as a short description, without judging | Trait scores and confidences only | FR-21 | `advisory/describer.py` merged; called from `get_profile` through `roles.ChatDescriber`, with the fallback sentence when the model is off or the reply is rejected; prompt still draft |
 | Quiz | Code | Serves the 25 scenarios; converts answers to initial trait values by fixed lookup (anchors 0.1, 0.3, 0.5, 0.7, 0.9), no LLM | Quiz content and the user's answers | FR-02, FR-03 | Merged |
 | Retrieval | Code | Finds relevant approved past decisions of one user by embedding similarity | Approved decisions and their vectors | FR-11 | Merged (`retrieval/retrieval.py`) |
 | Session manager | Code | Stores sessions and chats; runs pending, approved, rejected and the 7-day reminder; on approval runs extraction and the embedding step | Sessions and chat messages | FR-07, FR-10, FR-15, FR-16, FR-17, FR-24 | Merged (`sessions/state.py`, `sessions/approval.py`) |
-| Scores and T06 | Code | Computes current trait scores, confidence and T06 from the append-only history | Approved decisions' observations | FR-18, FR-19, FR-20 | Engine merged (`profiling/`). `get_profile` in `src/decision_mirror/app/services.py` returns T06 hard-coded as hidden |
+| Scores and T06 | Code | Computes current trait scores, confidence and T06 from the append-only history | Approved decisions' observations | FR-18, FR-19, FR-20 | Engine merged (`profiling/`). `get_profile` in `src/decision_mirror/app/services.py` returns one T06 state per trait (T01 to T05) from the engine |
 | Accounts | Code | Registers users with an accepted privacy notice, hashes passwords (Argon2), issues and checks bearer tokens | Account rows | FR-01, FR-25 | Merged (`app/auth.py`, `app/deps.py`) |
 
 The dashboard is part of the web app and reads from Scores and T06, the history and the Describer; it holds no logic of its own (FR-22, FR-23).
@@ -90,7 +90,7 @@ Each module exposes one function behind a documented input and output. The Extra
 | Advisor | Trait scores with confidences, T06, retrieved decisions, context, options | Strict JSON: pattern, tension, ranking of every option exactly once with justification citing only supplied trait or decision ids; validator rejects skipped options, unknown citations and judgment words | Implemented |
 | Session manager | Events: create, close, approve, reject, remind | Status and the dates | Implemented, tested |
 | Scores and T06 | `user_id` | Score and confidence per trait; T06 per trait with usable count, tier and shift flag | Implemented |
-| Describer | Trait scores and confidences only | Short description; validator rejects any number or trait not supplied, judgment words and long text, and forces low-confidence traits to be described as tentative | Module implemented; not wired into `GET /profile` |
+| Describer | Trait scores and confidences only | Short description; validator rejects any number or trait not supplied, judgment words and long text, and forces low-confidence traits to be described as tentative | Module implemented; called from `GET /profile` |
 | Quiz | The user's answers | Initial observations with `source = quiz`, confidence 0.30 | Implemented |
 
 **API surface (14 routes in `app/api.py`, contract in `docs/design/openapi.json`).** Every route except register and login requires a bearer token and is scoped to that user by one shared dependency.

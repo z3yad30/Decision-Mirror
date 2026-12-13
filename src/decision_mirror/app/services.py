@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Protocol
 from uuid import uuid4
 
+from decision_mirror.advisory import describer as describer_role
 from decision_mirror.common.config import Settings
 from decision_mirror.common.models import (
     DecisionRecord,
@@ -48,6 +51,7 @@ from decision_mirror.profiling.self_consistency import compute_t06
 from decision_mirror.app.auth import authenticate, register_user
 from decision_mirror.app.roles import (
     Advisor,
+    Describer,
     Elicitation,
     FindRelevant,
     StubAdvisor,
@@ -111,6 +115,52 @@ _advisor: Advisor = StubAdvisor()
 _clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 _settings: Settings = Settings()
 _find_relevant: FindRelevant | None = None
+_describer: Describer | None = None
+
+logger = logging.getLogger(__name__)
+
+# The current sentence, used whenever no description can be produced.
+_PROFILE_DESCRIPTION_FALLBACK = (
+    "Scores are computed from this user's saved observations."
+)
+
+# GET /profile is read on every dashboard load, so the same profile must not pay
+# for a model call twice, and a failing model must not be called again on every
+# request: the service holds one global lock while it waits. Both caches are
+# keyed by the user and by the exact scores and confidences that are sent, are
+# small, and live at module level on purpose: configure_services runs on every
+# request and must not empty them.
+_DESCRIPTION_CACHE_LIMIT = 128
+_description_cache: dict[tuple[Any, ...], str] = {}
+# A failure is remembered for a short while, then the model is tried again.
+_FAILURE_CACHE_SECONDS = 30.0
+_failure_cache: dict[tuple[Any, ...], float] = {}
+
+# Module level so a test can move time without sleeping.
+_monotonic: Callable[[], float] = time.monotonic
+
+
+def _clear_description_cache() -> None:
+    """Forget the cached descriptions and failures (tests, prompt change)."""
+    _description_cache.clear()
+    _failure_cache.clear()
+
+
+def _failure_is_fresh(key: tuple[Any, ...]) -> bool:
+    """True while a recent failure for this key is still worth remembering."""
+    deadline = _failure_cache.get(key)
+    if deadline is None:
+        return False
+    if _monotonic() >= deadline:
+        _failure_cache.pop(key, None)
+        return False
+    return True
+
+
+def _remember_failure(key: tuple[Any, ...]) -> None:
+    if len(_failure_cache) >= _DESCRIPTION_CACHE_LIMIT:
+        _failure_cache.clear()
+    _failure_cache[key] = _monotonic() + _FAILURE_CACHE_SECONDS
 
 
 def _default_find_relevant(
@@ -147,6 +197,7 @@ def configure_services(
     approval_pipeline: ApprovalPipeline | None = None,
     elicitation: Elicitation | None = None,
     advisor: Advisor | None = None,
+    describer: Describer | None = None,
     find_relevant: FindRelevant | None = None,
     clock: Callable[[], datetime] | None = None,
     settings: Settings | None = None,
@@ -154,16 +205,19 @@ def configure_services(
     """Wire the collaborators the services need; omitted ones reset to defaults.
 
     Call ``configure_store`` as well. ``approval_pipeline`` must be built on the
-    same store. The real roles and C3 ``find_relevant`` plug in here.
+    same store. The real roles and C3 ``find_relevant`` plug in here. A
+    ``describer`` left out means no model description: ``get_profile`` returns
+    the fallback sentence and the scores are unaffected.
     """
     global _approval_pipeline, _elicitation, _advisor, _find_relevant
-    global _clock, _settings
+    global _clock, _settings, _describer
     _approval_pipeline = approval_pipeline
     _elicitation = elicitation or StubElicitation()
     _advisor = advisor or StubAdvisor()
     _find_relevant = find_relevant
     _clock = clock or (lambda: datetime.now(timezone.utc))
     _settings = settings or Settings()
+    _describer = describer
 
 
 def _service_store() -> Any:
@@ -445,6 +499,55 @@ def get_session(user_id: str, session_id: str) -> SessionDetailResponse:
     return _detail(_find_session(user_id, session_id), _clock())
 
 
+def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
+    """Describe the trait scores, or return a neutral sentence instead.
+
+    Only the supplied scores and confidences reach the model. A missing
+    describer, a failing client and a rejected reply all leave the request at
+    200 with the scores and the fallback sentence; nothing but the error type
+    is logged. A profile with no score at all is answered with the Describer's
+    own empty-profile sentence and no model call. A failure is remembered for
+    ``_FAILURE_CACHE_SECONDS`` so the next request does not wait on the model
+    again; a success is remembered until the scores change.
+    """
+    try:
+        described = describer_role.prepare_traits(traits)
+    except (TypeError, ValueError):
+        logger.warning("Profile description skipped: unusable trait values")
+        return _PROFILE_DESCRIPTION_FALLBACK
+    if not describer_role.has_scores(described):
+        return describer_role.EMPTY_PROFILE_TEXT
+
+    key = (
+        user_id,
+        tuple(
+            (item.trait_id.value, item.score, item.confidence)
+            for item in described
+        ),
+    )
+    cached = _description_cache.get(key)
+    if cached is not None:
+        return cached
+    if _failure_is_fresh(key):
+        return _PROFILE_DESCRIPTION_FALLBACK
+    if _describer is None:
+        return _PROFILE_DESCRIPTION_FALLBACK
+
+    try:
+        text = _describer.describe(traits)
+    except Exception as error:  # the scores must still be returned
+        logger.warning(
+            "Profile description failed: %s", type(error).__name__
+        )
+        _remember_failure(key)
+        return _PROFILE_DESCRIPTION_FALLBACK
+
+    if len(_description_cache) >= _DESCRIPTION_CACHE_LIMIT:
+        _description_cache.clear()
+    _description_cache[key] = text
+    return text
+
+
 def get_profile(user_id: str) -> ProfileResponse:
     """Return this user's profile and evidence snippets for the dashboard."""
     store = _configured_store()
@@ -465,6 +568,7 @@ def get_profile(user_id: str) -> ProfileResponse:
         )
         for trait_id, state in profile.items()
     ]
+    description = _profile_description(user_id, traits)
 
     # T06 is per trait, from the stored history (docs/design/t06_policy.md).
     t06_states = compute_t06(
@@ -486,7 +590,6 @@ def get_profile(user_id: str) -> ProfileResponse:
             ],
         )
     )
-
     evidence_sources: list[ProfileEvidenceSource] = []
     for session in store.list_sessions(user_id):
         if session.status != SessionStatus.APPROVED:
@@ -518,11 +621,13 @@ def get_profile(user_id: str) -> ProfileResponse:
         for observation in observations
         if observation.source == Source.QUIZ and observation.evidence
     ]
-    quiz_text = " ".join(
-        quote
-        for observation in quiz_observations
-        for quote in observation.evidence
-    )
+    # Each distinct quote once, on its own line, so the answers read separately.
+    quiz_quotes: list[str] = []
+    for observation in quiz_observations:
+        for quote in observation.evidence:
+            if quote not in quiz_quotes:
+                quiz_quotes.append(quote)
+    quiz_text = "\n".join(quiz_quotes)
     if quiz_text:
         evidence_sources.append(
             ProfileEvidenceSource(
@@ -542,7 +647,7 @@ def get_profile(user_id: str) -> ProfileResponse:
 
     return ProfileResponse(
         traits=traits,
-        description="Scores are computed from this user's saved observations.",
+        description=description,
         evidence_sources=evidence_sources,
     )
 

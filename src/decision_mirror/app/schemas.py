@@ -17,7 +17,10 @@ _PROFILE_CONFIDENCE_DESCRIPTION = (
     "extraction confidence x source_weight x situational_weight, so extraction "
     "confidence is an input to W. Trait confidence is not an average of "
     "extraction confidences. "
-    "n_decision = 0 alone does not imply null confidence. "
+    "This field is null when no decision supports the trait, which is the "
+    "quiz-only case: the aggregation itself yields a positive confidence from "
+    "the quiz answers, but the API returns null until at least one decision "
+    "supports the trait, and a non-null value once it does. "
     "When this API field is null, the UI shows "
     "'Not enough decisions yet'."
 )

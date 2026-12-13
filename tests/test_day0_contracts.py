@@ -38,6 +38,7 @@ def test_service_signatures_are_user_scoped_except_documented_registration():
                 "approval_pipeline",
                 "elicitation",
                 "advisor",
+                "describer",
                 "find_relevant",
                 "clock",
                 "settings",

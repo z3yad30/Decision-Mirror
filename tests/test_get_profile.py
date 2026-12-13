@@ -1,8 +1,14 @@
+import json
+
 import pytest
 
+from decision_mirror.advisory.describer import EMPTY_PROFILE_TEXT
 from decision_mirror.app import services
+from decision_mirror.app.roles import ChatDescriber
+from decision_mirror.app.runtime import Runtime
 from decision_mirror.app.schemas import T06Profile, TraitProfile
 from decision_mirror.common.config import Settings
+from decision_mirror.common.llm import FakeChatClient
 from decision_mirror.common.models import (
     ExtractionResult,
     ExtractionTrait,
@@ -277,3 +283,246 @@ def test_get_profile_requires_a_configured_store(monkeypatch):
 
     with pytest.raises(RuntimeError, match="configure_store"):
         services.get_profile("SYN_QUIZ_ONLY")
+
+
+# --- the Describer inside GET /profile ---------------------------------------
+
+FALLBACK_DESCRIPTION = "Scores are computed from this user's saved observations."
+
+# Two sentences, no numbers, no trait wording, no judgment words: the Describer
+# validator accepts it for any supplied profile.
+DESCRIBER_REPLY = (
+    "This profile is still forming, and more information may sharpen it. "
+    "It is an early picture rather than a settled one."
+)
+
+
+class FailingChatClient:
+    """A chat client whose call fails, the way a provider error arrives."""
+
+    def __init__(self):
+        self.call_count = 0
+
+    def complete(self, messages, *, temperature=None, max_tokens=None):
+        self.call_count += 1
+        raise RuntimeError("the provider is unreachable")
+
+
+@pytest.fixture
+def describer_services(monkeypatch):
+    """Start each Describer test with no describer wired and an empty cache."""
+    monkeypatch.setattr(services, "_describer", None)
+    services._clear_description_cache()
+    yield
+    services._clear_description_cache()
+
+
+def _use_describer(client):
+    services.configure_services(describer=ChatDescriber(client))
+    return client
+
+
+def _add_quiz_observation(store, user_id, observation_id, score):
+    store.save_quiz_response(user_id, observation_id, "Q01", "SYNTHETIC_ANSWER")
+    store.append_observation(
+        user_id,
+        None,
+        observation_id,
+        TraitObservation(
+            trait_id=TraitId.T01,
+            score=score,
+            confidence=0.3,
+            evidence=["Synthetic quiz observation."],
+            situational_factor=None,
+            context_notes="Synthetic quiz data.",
+            source=Source.QUIZ,
+        ),
+        "2026-12-01T10:01:00Z",
+    )
+
+
+def _described_traits(client):
+    payload = json.loads(client.calls[0]["messages"][1]["content"])
+    return [item["trait_id"] for item in payload["traits"]]
+
+
+def test_describer_success_sets_the_profile_description(
+    synthetic_store, describer_services
+):
+    client = _use_describer(FakeChatClient([json.dumps({"description": DESCRIBER_REPLY})]))
+
+    response = services.get_profile("SYN_OMAR")
+
+    assert response.description == DESCRIBER_REPLY
+    assert client.call_count == 1
+    assert _described_traits(client) == ["T01", "T02", "T03", "T04", "T05"]
+    assert _trait(response, "T01").score is not None
+
+
+def test_describer_client_failure_keeps_the_scores_and_uses_the_fallback(
+    synthetic_store, describer_services
+):
+    client = _use_describer(FailingChatClient())
+
+    response = services.get_profile("SYN_OMAR")
+
+    assert response.description == FALLBACK_DESCRIPTION
+    assert client.call_count == 1
+    assert _trait(response, "T02").confidence is not None
+
+
+def test_describer_rejected_output_keeps_the_scores_and_uses_the_fallback(
+    synthetic_store, describer_services
+):
+    rejected = json.dumps({"description": "This profile is good. It is a weak picture."})
+    client = _use_describer(FakeChatClient([rejected, rejected]))
+
+    response = services.get_profile("SYN_OMAR")
+
+    assert response.description == FALLBACK_DESCRIPTION
+    assert client.call_count == 2  # one corrected retry, then the fallback
+    assert _trait(response, "T03").confidence is not None
+
+
+def test_an_empty_profile_is_answered_without_calling_the_model(
+    synthetic_store, describer_services
+):
+    synthetic_store.create_user("SYN_NO_DATA", "2026-12-01T10:00:00Z")
+    client = _use_describer(FakeChatClient([json.dumps({"description": DESCRIBER_REPLY})]))
+
+    response = services.get_profile("SYN_NO_DATA")
+
+    assert response.description == EMPTY_PROFILE_TEXT
+    assert client.call_count == 0
+    assert all(
+        trait.score is None
+        for trait in response.traits
+        if trait.trait_id != "T06"
+    )
+
+
+def test_without_a_describer_the_fallback_description_is_returned(
+    synthetic_store, describer_services
+):
+    services.configure_services()
+
+    response = services.get_profile("SYN_OMAR")
+
+    assert response.description == FALLBACK_DESCRIPTION
+    assert _trait(response, "T04").score is not None
+
+
+def test_an_unchanged_profile_does_not_call_the_model_twice(
+    synthetic_store, describer_services
+):
+    client = _use_describer(FakeChatClient([json.dumps({"description": DESCRIBER_REPLY})]))
+
+    first = services.get_profile("SYN_OMAR")
+    second = services.get_profile("SYN_OMAR")
+
+    assert first.description == second.description == DESCRIBER_REPLY
+    assert client.call_count == 1
+
+
+def test_changed_scores_are_described_again(synthetic_store, describer_services):
+    client = _use_describer(
+        FakeChatClient([json.dumps({"description": DESCRIBER_REPLY})], cycle=True)
+    )
+    services.get_profile("SYN_OMAR")
+
+    _add_quiz_observation(synthetic_store, "SYN_OMAR", "SYN_OMAR_EXTRA", 0.9)
+    response = services.get_profile("SYN_OMAR")
+
+    assert response.description == DESCRIBER_REPLY
+    assert client.call_count == 2
+
+
+def test_a_cached_description_is_not_reused_for_another_user(
+    synthetic_store, describer_services
+):
+    client = _use_describer(
+        FakeChatClient([json.dumps({"description": DESCRIBER_REPLY})], cycle=True)
+    )
+    for user_id in ("SYN_TWIN_A", "SYN_TWIN_B"):
+        synthetic_store.create_user(user_id, "2026-12-01T10:00:00Z")
+        _add_quiz_observation(synthetic_store, user_id, f"Q-{user_id}", 0.7)
+
+    first = services.get_profile("SYN_TWIN_A")
+    second = services.get_profile("SYN_TWIN_B")
+    again = services.get_profile("SYN_TWIN_A")
+
+    assert first.description == second.description == again.description
+    assert client.call_count == 2
+
+
+def test_the_runtime_passes_the_describer_through_to_the_services(
+    synthetic_store, describer_services
+):
+    client = FakeChatClient([json.dumps({"description": DESCRIBER_REPLY})])
+
+    Runtime(describer=ChatDescriber(client)).apply(synthetic_store)
+
+    response = services.get_profile("SYN_OMAR")
+    assert response.description == DESCRIBER_REPLY
+    assert client.call_count == 1
+
+
+def test_a_runtime_without_a_describer_keeps_the_fallback(
+    synthetic_store, describer_services
+):
+    Runtime(chat_client=FakeChatClient(["{}"])).apply(synthetic_store)
+
+    response = services.get_profile("SYN_OMAR")
+    assert response.description == FALLBACK_DESCRIPTION
+
+
+class FakeClock:
+    """A monotonic clock a test can move without sleeping."""
+
+    def __init__(self, now: float = 1000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_failure_is_remembered_instead_of_calling_the_model_again(
+    synthetic_store, describer_services, monkeypatch
+):
+    monkeypatch.setattr(services, "_monotonic", FakeClock())
+    client = _use_describer(FailingChatClient())
+
+    first = services.get_profile("SYN_OMAR")
+    second = services.get_profile("SYN_OMAR")
+
+    assert first.description == second.description == FALLBACK_DESCRIPTION
+    assert client.call_count == 1
+
+
+def test_the_remembered_failure_is_forgotten_after_the_window(
+    synthetic_store, describer_services, monkeypatch
+):
+    clock = FakeClock()
+    monkeypatch.setattr(services, "_monotonic", clock)
+    client = _use_describer(FailingChatClient())
+    services.get_profile("SYN_OMAR")
+
+    clock.now += services._FAILURE_CACHE_SECONDS + 1
+    services.get_profile("SYN_OMAR")
+
+    assert client.call_count == 2
+
+
+def test_a_remembered_failure_is_not_shared_between_users(
+    synthetic_store, describer_services, monkeypatch
+):
+    monkeypatch.setattr(services, "_monotonic", FakeClock())
+    for user_id in ("SYN_TWIN_A", "SYN_TWIN_B"):
+        synthetic_store.create_user(user_id, "2026-12-01T10:00:00Z")
+        _add_quiz_observation(synthetic_store, user_id, f"Q-{user_id}", 0.7)
+    client = _use_describer(FailingChatClient())
+
+    services.get_profile("SYN_TWIN_A")
+    services.get_profile("SYN_TWIN_B")
+
+    assert client.call_count == 2
