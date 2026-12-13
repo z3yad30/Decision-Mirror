@@ -116,6 +116,42 @@ Using the final policy (`shift_window = 3`, `shift_threshold = 0.15`, `t06_min_u
 | T04 | 8 | `0.570000` | `0.420000` | `0.150000` | `true` |
 | T05 | 8 | `0.508000` | `0.566667` | `0.058667` | `false` |
 
+## End-to-end scenario for Task 6 (F1, proposed)
+
+Proposed by Ahmed in F1 and **to be agreed with Zeyad**, who wrote this scenario in
+Task 5. Nothing above or in the machine-readable block below changes. This section only
+says how the same nine decisions are used by the Task 6 tests.
+
+The nine decisions are not all stored history. `SYN_OMAR_01` to `SYN_OMAR_08` are stored
+as approved synthetic history (their ids start with `SYN_`, so the chart labels them
+synthetic). The ninth decision is replayed live through the real approval path with a
+scripted fake extraction client that answers with the recorded `SYN_OMAR_09` scores. Its
+decision date is the date of the run, not 2026-02-26. The T06 values are the same,
+because T06 uses the scores and not the dates.
+
+| Step | What is checked | Expected |
+|---|---|---|
+| Display | Quiz-only profile | Scores shown, confidence empty ("Not enough decisions yet") |
+| Four decisions stored | Confidence appears; T06 at the 4-decision checkpoint | T01 0.90, T02 0.84, T03 0.78, T04 0.96, T05 0.89; usable 4 each; tier moderate; no shift flag |
+| Retrieval | `find_relevant` on a lodge context | `SYN_OMAR_02` first; only this user's approved decisions |
+| Chat | Elicitation asks, then signals ready | Ready after the second user message (fake client script) |
+| Advice | Advisor ranks every option once | Cites only trait ids and decision ids that were sent; history level "established" |
+| Approval | Consolidate, extract, save, embed | Approved; decision text is the user's own words; no retry flag |
+| Update | T06 at the 9-decision checkpoint | T01 0.74 (8), T02 0.74 (8, shift), T03 0.70 (7, shift), T04 0.83 (8, shift), T05 0.85 (8); tiers strong, strong, moderate, strong, strong |
+| History | Chart data | Observations at the decision date; stored ids start with `SYN_`; the live decision does not |
+
+Tests: `tests/test_reference_scenario_omar.py` (through the services) and
+`tests/test_omar_api.py` (through the HTTP API), both with fake clients only. The shared
+history and scripted fakes are in `tests/omar_support.py`. One run with the real model
+and the real embedding model is done by hand with `scripts/run_omar_real.py`, which writes
+`docs/tasks/task-8-finalize/omar_real_run.md` and records the time of the first embedding
+call.
+
+Open point: `GET /profile` still returns a hidden placeholder for T06 (the engine gives
+one T06 state per trait and the response has one slot). The T06 transition above is
+checked through the engine on the stored sessions. The API test for it is skipped until
+the mapping is decided.
+
 ## Machine-readable scenario
 
 ```json
