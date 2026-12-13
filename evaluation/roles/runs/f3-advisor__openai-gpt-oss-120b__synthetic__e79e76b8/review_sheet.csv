@@ -1,6 +1,8 @@
 sample_id,role,kind,source,session_id,reviewer_slot,reviewer_name,item_1,item_2,item_3,item_4,item_5,item_6,item_7,item_8,item_9,item_10,item_C1,item_C2,item_C3,item_C4,item_R1,item_R2,item_A1,item_A2,item_A3,item_A4,item_A5,item_A6,item_D1,item_D2,item_D3,item_D4,item_D5,item_D6,verdict,pass_rule,validator_errors,comments,review_status
 f3-advisor-syn_f3_s01_job_offers-evidence,advisor,advice,synthetic,SYN_F3_S01_job_offers,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
 f3-advisor-syn_f3_s01_job_offers-evidence,advisor,advice,synthetic,SYN_F3_S01_job_offers,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s01_job_offers-nohistory-retry1,advisor,advice,synthetic,SYN_F3_S01_job_offers,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
+f3-advisor-syn_f3_s01_job_offers-nohistory-retry1,advisor,advice,synthetic,SYN_F3_S01_job_offers,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
 f3-advisor-syn_f3_s02_flat_choice-evidence,advisor,advice,synthetic,SYN_F3_S02_flat_choice,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
 f3-advisor-syn_f3_s02_flat_choice-evidence,advisor,advice,synthetic,SYN_F3_S02_flat_choice,reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
 f3-advisor-syn_f3_s02_flat_choice-nohistory,advisor,advice,synthetic,SYN_F3_S02_flat_choice,reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,A1-A6 all Yes,,,PENDING
