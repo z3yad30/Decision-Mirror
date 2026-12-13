@@ -160,15 +160,17 @@ while it is empty. The client in every manifest is `groq` (model
 | `f3-describer__openai-gpt-oss-120b__real__b299d01a__59fbc2` | 15 | 15 | 0 |
 
 The two Describer runs above are the current ones: prompt hash `59fbc215`, one
-sentence per trait, no rejects. The Describer runs from the earlier paragraph
-prompt are superseded and are not for rating; they are kept in
-`evaluation/roles/runs/` under their own prompt hash `532282a4`
-(`...__8d2a1d04`, `...__b299d01a`) and `...__65764d` and `...__19a8e4` are the
-two measured experiments. **Move those four directories out of `runs/` before
-freezing**: the freeze refuses while samples from another prompt hash are in
-the same tree (35 of 45 Describer samples came from `532282a4`), and with them
-moved out all three roles freeze - elicitation `863b04746bee`, advisor
-`c8ac4b33432c`, describer `59fbc2152bdc` - once the `ok` rows are filled.
+sentence per trait, no rejects. The four Describer runs made from the earlier
+paragraph prompt are superseded and are not for rating; they live in
+`evaluation/roles/superseded/`, not in `runs/`, so nothing that reads `runs/`
+sees them. `...__8d2a1d04` and `...__b299d01a` are the original wording (hash
+`532282a3d4f1`; those two manifests predate the hash field and do not record
+it), and `...__65764d` and `...__19a8e4` are the two measured tightenings
+(`65764db7`, `19a8e4c198`). With the four out of `runs/`, all three roles
+freeze - elicitation `863b04746bee`, advisor `c8ac4b33432c`, describer
+`59fbc2152bdc` - once the `ok` rows are filled. Running
+`python scripts/freeze_role_prompts.py --check` confirms all three hashes match
+today.
 
 The `__real__` runs read the demo database the app writes itself
 (`scripts/cli_demo.py --db`), which is invented data for a synthetic account;
@@ -176,7 +178,9 @@ no real person's session was sent to the model.
 
 A rejected sample is one the role's own validator refused. It stays in
 `samples.jsonl` with `status` = `rejected` and the reason in `errors`, and it
-is not rated. The eleven rejects and their reasons:
+is not rated. The eleven rejects from the paragraph prompt and their reasons -
+ten of them belong to the superseded Describer runs, so `runs/` holds one
+rejected sample today, the Advisor one:
 
 - 1 advisor, no-history variant: the justification cited past decisions that
   this sample was deliberately not given.
@@ -208,11 +212,12 @@ on the same 20 synthetic samples rather than assumed to help:
 | second tightening: the two edge rules give the sentence shape literally ("<trait>: not enough information yet.", "<trait> tentatively ...") | 9 |
 
 Tightening made it worse, twice, and the failures stayed on the same two rules.
-So the prompt text is back to v0.1 as written (hash `532282a3d4f1`, the one the
-committed Describer samples already record) and the experiment is recorded in
-`prompts/describer/CHANGELOG.md`. The two experimental runs are kept in
-`evaluation/roles/runs/` under their own prompt hash, `...__65764d` and
-`...__19a8e4`, and are not for rating.
+So the text went back to v0.1 as written (hash `532282a3d4f1`) for one more run,
+and the experiment is recorded in `prompts/describer/CHANGELOG.md`. The two
+experimental runs are in `evaluation/roles/superseded/` under their own prompt
+hash, `...__65764d` and `...__19a8e4`, and are not for rating. What was done
+after this is the shape change in the next section: the current prompt is
+`59fbc215`, and it is the one the committed Describer samples record.
 
 What the evidence says, and what is left for her to decide: the two rules the
 model keeps breaking are the ones D5 and D6 are judged on, and they are checked
@@ -252,6 +257,12 @@ untouched, so a sample count can be met by drawing again under the same prompt
 instead of by changing what is measured.
 
 ### What the eleven rejects say about the prompts
+
+This was written against the paragraph prompt, before the shape change above,
+and is kept as the record of why the shape changed. Groups A, B and C were
+closed by that change - one sentence per trait, the score and the pole named in
+the sentence, "versus" spelled out - and both Describer runs now come back with
+0 rejected. Group D is the only finding still open.
 
 The rejects are not noise to be swept up before the review: they are the first
 evidence about the drafts, and they point at the same two places. Each group
