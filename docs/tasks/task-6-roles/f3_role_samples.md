@@ -36,8 +36,10 @@ needs.
 ## What the reviewers do
 
 Two reviewers rate every sample independently. The rating grid is
-`review_sheet.csv` in each run directory, with one row per sample per reviewer
-and only the item columns that apply to that row's kind.
+`review_sheet.csv` in each run directory, with one row per rated sample per
+reviewer and only the item columns that apply to that row's kind. A reply the
+role's own validator rejected has no row: it stays in `samples.jsonl` with
+`status` = `rejected` and the reason in `errors`.
 
 | Role | What to judge | Where the criteria are |
 |---|---|---|
