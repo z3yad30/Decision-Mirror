@@ -402,7 +402,6 @@ Decision-Mirror/
 |   |-- test_supplementary.py
 |   |-- test_synthetic.py
 |   `-- test_user_isolation.py
-|-- .env
 |-- .env.example
 |-- .gitattributes
 |-- .gitignore
