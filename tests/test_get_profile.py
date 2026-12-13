@@ -430,3 +430,55 @@ def test_a_runtime_without_a_describer_keeps_the_fallback(
 
     response = services.get_profile("SYN_OMAR")
     assert response.description == FALLBACK_DESCRIPTION
+
+
+class FakeClock:
+    """A monotonic clock a test can move without sleeping."""
+
+    def __init__(self, now: float = 1000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_failure_is_remembered_instead_of_calling_the_model_again(
+    synthetic_store, describer_services, monkeypatch
+):
+    monkeypatch.setattr(services, "_monotonic", FakeClock())
+    client = _use_describer(FailingChatClient())
+
+    first = services.get_profile("SYN_OMAR")
+    second = services.get_profile("SYN_OMAR")
+
+    assert first.description == second.description == FALLBACK_DESCRIPTION
+    assert client.call_count == 1
+
+
+def test_the_remembered_failure_is_forgotten_after_the_window(
+    synthetic_store, describer_services, monkeypatch
+):
+    clock = FakeClock()
+    monkeypatch.setattr(services, "_monotonic", clock)
+    client = _use_describer(FailingChatClient())
+    services.get_profile("SYN_OMAR")
+
+    clock.now += services._FAILURE_CACHE_SECONDS + 1
+    services.get_profile("SYN_OMAR")
+
+    assert client.call_count == 2
+
+
+def test_a_remembered_failure_is_not_shared_between_users(
+    synthetic_store, describer_services, monkeypatch
+):
+    monkeypatch.setattr(services, "_monotonic", FakeClock())
+    for user_id in ("SYN_TWIN_A", "SYN_TWIN_B"):
+        synthetic_store.create_user(user_id, "2026-12-01T10:00:00Z")
+        _add_quiz_observation(synthetic_store, user_id, f"Q-{user_id}", 0.7)
+    client = _use_describer(FailingChatClient())
+
+    services.get_profile("SYN_TWIN_A")
+    services.get_profile("SYN_TWIN_B")
+
+    assert client.call_count == 2

@@ -34,7 +34,7 @@ Extraction is the Task 4 module and the only one with a frozen contract and meas
 
 The four LLM roles are separate system prompts called through the same LLM client. What each role is allowed to see is a design decision, not a convenience. Role prompts are loaded through a registry that hashes them, marks them draft or frozen, and gives each role only its own prompt (`advisory/prompt_registry.py`).
 
-| Module | Type | Responsibility | What it sees | Requirements | State on `main`, 12 Dec (`7664fd2`) |
+| Module | Type | Responsibility | What it sees | Requirements | State on `main` (13 Dec 2026) |
 |---|---|---|---|---|---|
 | Elicitation | LLM role | Asks open, non-leading questions; consolidates the chat into one decision text and options from the user's words | Profile, relevant past decisions, the current chat | FR-04, FR-05, FR-06 | `advisory/elicitation.py` merged |
 | Advisor | LLM role | Describes pattern and tension, ranks options with a justification; never decides | Profile, retrieved decisions, consolidated context and options | FR-12, FR-13, FR-14 | `advisory/advisor.py` merged; prompt still draft |

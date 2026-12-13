@@ -131,7 +131,8 @@ def runtime_from_env() -> Runtime:
     # D5: every model call is retried with backoff on a rate limit, a timeout
     # or a transient server error, and fails cleanly when the retries run out.
     policy = retry_policy_from_env()
-    chat_client = RetryingChatClient(GroqChatClient(), policy=policy)
+    base_chat_client = GroqChatClient()
+    chat_client = RetryingChatClient(base_chat_client, policy=policy)
     return Runtime(
         extraction_client=RetryingExtractionClient(
             GroqClient(model=chat_client.model), policy=policy
@@ -142,5 +143,8 @@ def runtime_from_env() -> Runtime:
         prompt_version=version,
         prompt_sha256=sha256,
         model_version=chat_client.model,
-        describer=ChatDescriber(chat_client),
+        # The Describer gets one attempt per call, without the retry wrapper: a
+        # dashboard load must not be able to spend the whole retry budget, and
+        # get_profile already answers with the fallback when the call fails.
+        describer=ChatDescriber(base_chat_client),
     )

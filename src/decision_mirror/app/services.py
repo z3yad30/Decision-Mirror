@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Protocol
 from uuid import uuid4
@@ -119,17 +120,42 @@ _PROFILE_DESCRIPTION_FALLBACK = (
 )
 
 # GET /profile is read on every dashboard load, so the same profile must not pay
-# for a model call twice. The cache is keyed by the user and by the exact scores
-# and confidences that are sent, holds successful descriptions only, and lives
-# at module level on purpose: configure_services runs on every request and must
-# not empty it.
+# for a model call twice, and a failing model must not be called again on every
+# request: the service holds one global lock while it waits. Both caches are
+# keyed by the user and by the exact scores and confidences that are sent, are
+# small, and live at module level on purpose: configure_services runs on every
+# request and must not empty them.
 _DESCRIPTION_CACHE_LIMIT = 128
 _description_cache: dict[tuple[Any, ...], str] = {}
+# A failure is remembered for a short while, then the model is tried again.
+_FAILURE_CACHE_SECONDS = 30.0
+_failure_cache: dict[tuple[Any, ...], float] = {}
+
+# Module level so a test can move time without sleeping.
+_monotonic: Callable[[], float] = time.monotonic
 
 
 def _clear_description_cache() -> None:
-    """Forget the cached descriptions (tests, and after a prompt change)."""
+    """Forget the cached descriptions and failures (tests, prompt change)."""
     _description_cache.clear()
+    _failure_cache.clear()
+
+
+def _failure_is_fresh(key: tuple[Any, ...]) -> bool:
+    """True while a recent failure for this key is still worth remembering."""
+    deadline = _failure_cache.get(key)
+    if deadline is None:
+        return False
+    if _monotonic() >= deadline:
+        _failure_cache.pop(key, None)
+        return False
+    return True
+
+
+def _remember_failure(key: tuple[Any, ...]) -> None:
+    if len(_failure_cache) >= _DESCRIPTION_CACHE_LIMIT:
+        _failure_cache.clear()
+    _failure_cache[key] = _monotonic() + _FAILURE_CACHE_SECONDS
 
 
 def _default_find_relevant(
@@ -475,7 +501,9 @@ def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
     describer, a failing client and a rejected reply all leave the request at
     200 with the scores and the fallback sentence; nothing but the error type
     is logged. A profile with no score at all is answered with the Describer's
-    own empty-profile sentence and no model call.
+    own empty-profile sentence and no model call. A failure is remembered for
+    ``_FAILURE_CACHE_SECONDS`` so the next request does not wait on the model
+    again; a success is remembered until the scores change.
     """
     try:
         described = describer_role.prepare_traits(traits)
@@ -495,6 +523,8 @@ def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
     cached = _description_cache.get(key)
     if cached is not None:
         return cached
+    if _failure_is_fresh(key):
+        return _PROFILE_DESCRIPTION_FALLBACK
     if _describer is None:
         return _PROFILE_DESCRIPTION_FALLBACK
 
@@ -504,6 +534,7 @@ def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
         logger.warning(
             "Profile description failed: %s", type(error).__name__
         )
+        _remember_failure(key)
         return _PROFILE_DESCRIPTION_FALLBACK
 
     if len(_description_cache) >= _DESCRIPTION_CACHE_LIMIT:
