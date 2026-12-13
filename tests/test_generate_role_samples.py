@@ -399,7 +399,11 @@ def test_real_sessions_come_from_the_app_database(gen, runs_dir, demo_db):
     text = (run_dir / "samples.jsonl").read_text(encoding="utf-8")
     assert "omar@example.com" not in text
     manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["inputs"]["database"] == str(demo_db)
+    # The manifest travels with the samples, so it names the kind of database
+    # rather than a path on one machine or whose account it holds.
+    assert manifest["inputs"]["database"] == "demo fixture database (scripts/cli_demo.py --db)"
+    assert manifest["inputs"]["accounts"] == ["demo fixture account"]
+    assert str(demo_db) not in (run_dir / "manifest.json").read_text(encoding="utf-8")
 
 
 def test_real_elicitation_samples_use_the_saved_chat(gen, runs_dir, demo_db):
@@ -930,3 +934,41 @@ def test_the_question_guard_sample_records_that_no_model_was_called(gen, runs_di
         for row in rows
         if not row["sample_id"].endswith("-qfull")
     )
+
+
+def test_the_review_sheet_has_no_rows_for_a_rejected_reply(gen, tmp_path):
+    """Nobody can rate a reply that was never produced."""
+    samples = [
+        {
+            "sample_id": "f3-elicitation-ok-1",
+            "role": "elicitation",
+            "kind": "question",
+            "source": "synthetic",
+            "session_id": "SYN_1",
+            "status": "ok",
+            "errors": [],
+        },
+        {
+            "sample_id": "f3-elicitation-rejected-1",
+            "role": "elicitation",
+            "kind": "question",
+            "source": "synthetic",
+            "session_id": "SYN_2",
+            "status": "rejected",
+            "errors": ["a ready reply must be only the action"],
+        },
+    ]
+    path = gen._write_review_sheet(tmp_path, samples)
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    assert {row["sample_id"] for row in rows} == {"f3-elicitation-ok-1"}
+    assert len(rows) == 2  # two reviewer slots
+
+    # A sheet written before this rule loses its stale rows when it is rewritten.
+    stale = dict(rows[0])
+    stale["sample_id"] = "f3-elicitation-rejected-1"
+    with path.open("a", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+        writer.writerow(stale)
+    gen._write_review_sheet(tmp_path, samples)
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    assert {row["sample_id"] for row in rows} == {"f3-elicitation-ok-1"}
