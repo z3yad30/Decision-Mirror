@@ -14,9 +14,9 @@
   "inputs_sha256": "bcf544b429748e6dc61b09b0cee4f0c9662646255f57345bc9ff5289e53510de",
   "planned": 20,
   "inputs": {
-    "database": "/tmp/dm-demo/demo.sqlite3",
+    "database": "demo fixture database (scripts/cli_demo.py --db)",
     "accounts": [
-      "omar@example.com"
+      "demo fixture account"
     ],
     "user_ids": []
   },
