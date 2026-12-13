@@ -143,11 +143,11 @@ Decision-Mirror/
 |   |   |   |   |-- manifest.json
 |   |   |   |   |-- review_sheet.csv
 |   |   |   |   `-- samples.jsonl
-|   |   |   |-- f3-describer__openai-gpt-oss-120b__real__b299d01a/
+|   |   |   |-- f3-describer__openai-gpt-oss-120b__real__b299d01a__59fbc2/
 |   |   |   |   |-- manifest.json
 |   |   |   |   |-- review_sheet.csv
 |   |   |   |   `-- samples.jsonl
-|   |   |   |-- f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04/
+|   |   |   |-- f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04__59fbc2/
 |   |   |   |   |-- manifest.json
 |   |   |   |   |-- review_sheet.csv
 |   |   |   |   `-- samples.jsonl
@@ -161,6 +161,23 @@ Decision-Mirror/
 |   |   |       `-- samples.jsonl
 |   |   |-- sessions/
 |   |   |   `-- synthetic_sessions.json
+|   |   |-- superseded/
+|   |   |   |-- f3-describer__openai-gpt-oss-120b__real__b299d01a/
+|   |   |   |   |-- manifest.json
+|   |   |   |   |-- review_sheet.csv
+|   |   |   |   `-- samples.jsonl
+|   |   |   |-- f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04/
+|   |   |   |   |-- manifest.json
+|   |   |   |   |-- review_sheet.csv
+|   |   |   |   `-- samples.jsonl
+|   |   |   |-- f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04__19a8e4/
+|   |   |   |   |-- manifest.json
+|   |   |   |   |-- review_sheet.csv
+|   |   |   |   `-- samples.jsonl
+|   |   |   `-- f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04__65764d/
+|   |   |       |-- manifest.json
+|   |   |       |-- review_sheet.csv
+|   |   |       `-- samples.jsonl
 |   |   `-- README.md
 |   |-- runs/
 |   |   |-- v2.0__openai-gpt-oss-120b__all-dev__5825600d/
