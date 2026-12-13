@@ -201,9 +201,10 @@ The three checklists are in `docs/tasks/task-6-roles/`:
 [`advisor_rubric.md`](../../docs/tasks/task-6-roles/advisor_rubric.md) and
 [`describer_rubric.md`](../../docs/tasks/task-6-roles/describer_rubric.md).
 
-`review_sheet.csv` has two rows per sample, one for each reviewer
-(`reviewer_slot` = `reviewer_1`, `reviewer_2`), so the two reviews are
-independent. The item columns are the ones that apply to that row's kind:
+`review_sheet.csv` has two rows per sample that produced a reply, one for each
+reviewer (`reviewer_slot` = `reviewer_1`, `reviewer_2`), so the two reviews are
+independent. A sample the role's own validator rejected has no row here: there
+is no reply to rate. The item columns are the ones that apply to that row's kind:
 
 | `kind` | Items | Passes when |
 |---|---|---|
@@ -215,8 +216,9 @@ independent. The item columns are the ones that apply to that row's kind:
 
 Fill `reviewer_name`, the item columns, `verdict` and `comments`, and set
 `review_status` when you are done. The sample text itself is in `samples.jsonl`
-under the same `sample_id`; a sample the role's own validator rejected has
-`status` = `rejected` and the reason in `validator_errors`.
+under the same `sample_id`. A sample the role's own validator rejected is in
+`samples.jsonl` with `status` = `rejected` and the validator's reason in
+`errors`, and it has no row in the sheet.
 
 Tally what has been filled with:
 
