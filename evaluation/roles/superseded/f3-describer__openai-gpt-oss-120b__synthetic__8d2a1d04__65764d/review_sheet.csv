@@ -1,0 +1,25 @@
+sample_id,role,kind,source,session_id,reviewer_slot,reviewer_name,item_1,item_2,item_3,item_4,item_5,item_6,item_7,item_8,item_9,item_10,item_C1,item_C2,item_C3,item_C4,item_R1,item_R2,item_A1,item_A2,item_A3,item_A4,item_A5,item_A6,item_D1,item_D2,item_D3,item_D4,item_D5,item_D6,verdict,pass_rule,validator_errors,comments,review_status
+f3-describer-syn_below_min-n2,describer,description,synthetic,SYN_BELOW_MIN: first 2 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_below_min-n2,describer,description,synthetic,SYN_BELOW_MIN: first 2 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_below_min-n3,describer,description,synthetic,SYN_BELOW_MIN: first 3 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_below_min-n3,describer,description,synthetic,SYN_BELOW_MIN: first 3 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_below_min-partial,describer,description,synthetic,SYN_BELOW_MIN: no evidence for one trait (T01),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_below_min-partial,describer,description,synthetic,SYN_BELOW_MIN: no evidence for one trait (T01),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_mixed_status-n1,describer,description,synthetic,SYN_MIXED_STATUS: first 1 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_mixed_status-n1,describer,description,synthetic,SYN_MIXED_STATUS: first 1 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_mixed_status-n2,describer,description,synthetic,SYN_MIXED_STATUS: first 2 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_mixed_status-n2,describer,description,synthetic,SYN_MIXED_STATUS: first 2 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_moderate-n2,describer,description,synthetic,SYN_MODERATE: first 2 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_moderate-n2,describer,description,synthetic,SYN_MODERATE: first 2 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_moderate-n4,describer,description,synthetic,SYN_MODERATE: first 4 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_moderate-n4,describer,description,synthetic,SYN_MODERATE: first 4 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_moderate-n5,describer,description,synthetic,SYN_MODERATE: first 5 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_moderate-n5,describer,description,synthetic,SYN_MODERATE: first 5 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_omar-n1,describer,description,synthetic,SYN_OMAR: first 1 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_omar-n1,describer,description,synthetic,SYN_OMAR: first 1 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_omar-n2,describer,description,synthetic,SYN_OMAR: first 2 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_omar-n2,describer,description,synthetic,SYN_OMAR: first 2 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_omar-n9,describer,description,synthetic,SYN_OMAR: first 9 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_omar-n9,describer,description,synthetic,SYN_OMAR: first 9 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_omar-partial,describer,description,synthetic,SYN_OMAR: no evidence for one trait (T03),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-syn_omar-partial,describer,description,synthetic,SYN_OMAR: no evidence for one trait (T03),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
