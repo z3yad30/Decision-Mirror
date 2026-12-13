@@ -174,6 +174,56 @@ is not rated. The eleven rejects and their reasons:
 - 2 describer: the description ran to six sentences.
 - 1 describer: the description ran past 600 characters.
 
+### What the eleven rejects say about the prompts
+
+The rejects are not noise to be swept up before the review: they are the first
+evidence about the drafts, and they point at the same two places. Each group
+below names the validator's complaint, the rule behind it, and where the fix
+belongs.
+
+**A. A trait with no score described as a tendency (4 samples).** Three
+synthetic partial profiles and one real one: `Risk Tolerance has no score yet
+but is described as a tendency`. The prompt already says it in section 3 - "when
+`score` is null, say only that there is not enough information about that trait
+yet. Do not describe a tendency for it" - and the validator enforces exactly
+that. The fix belongs in the **prompt**: the rule is right, it is just not
+landing when five traits are described at once, so it needs to be harder to miss
+(a short worked example of a profile with a missing trait, or the two edge rules
+restated as a closing checklist). The validator should not change: this is the
+last clause of D6.
+
+**B. A low-confidence trait not described as tentative (3 samples, two of them
+with other errors too).** `Emotional vs. Analytical Weighting has low confidence
+and must be described as tentative`. Again the prompt says it, with the words to
+use ("tentatively", "early signs", "may", "appears to") and the firm words to
+avoid. The fix belongs in the **prompt**, same treatment as A. This is the one
+D5 is judged on, so it matters more than its count suggests.
+
+**C. Length (3 samples: two at six sentences, one at 602 characters).** The
+sentence rule is in the prompt ("two to five plain sentences") and the model
+overshot when it had five traits to cover, so that half is a prompt-compliance
+problem like A and B. The 600-character cap is different: the validator's own
+`MAX_DESCRIPTION_CHARS` is a provisional limit that the prompt never states, so
+a reply can obey the prompt and still be refused. That one is a **decision for
+her**: either state the cap in the prompt or drop the cap from the validator.
+Leaving it as an unstated rule that silently rejects compliant replies is the
+one option that should not stand.
+
+**D. The no-history Advisor citing past decisions (1 sample).** `justification
+for 'Bank job' refers to past decisions but none were found for this user`. The
+prompt forbids it three times (sections 5 and 7, and the closing rule), the
+sample was given no similar decisions, and the validator caught it. The fix
+belongs in **neither**: it is one slip in twenty samples, and the sample being
+recorded as rejected rather than shipped is the right outcome. If it recurs in
+the next run, the empty-list instruction should move next to the output schema,
+where the model cannot miss it while it writes.
+
+What these findings cannot say: the offending text. A rejected record keeps the
+validator's complaint but not the reply that broke it, so each finding above
+describes the rule that was broken rather than quoting the sentence. Recording
+the raw reply on a reject is a small change to the generator and worth doing
+before the next round; it is left for her to approve.
+
 Two things the review should say plainly rather than leave to be discovered:
 
 - **The synthetic Advisor half is mostly a no-retrieval test.** With the real
