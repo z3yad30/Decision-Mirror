@@ -371,6 +371,113 @@ def test_describer_client_failure_keeps_the_scores_and_uses_the_fallback(
     assert _trait(response, "T02").confidence is not None
 
 
+def test_describer_description_arrives_with_the_evidence_sources(
+    synthetic_store, describer_services
+):
+    client = _use_describer(
+        FakeChatClient([json.dumps({"description": DESCRIBER_REPLY})])
+    )
+
+    response = services.get_profile("SYN_OMAR")
+
+    assert response.description == DESCRIBER_REPLY
+    assert client.call_count == 1
+    assert [source.source for source in response.evidence_sources] == [
+        "decision"
+    ] * len(response.evidence_sources)
+    assert all(
+        observation.evidence
+        for source in response.evidence_sources
+        for observation in source.observations
+    )
+
+    quiz_client = _use_describer(
+        FakeChatClient([json.dumps({"description": DESCRIBER_REPLY})])
+    )
+
+    quiz_response = services.get_profile("SYN_QUIZ_ONLY")
+
+    assert quiz_response.description == DESCRIBER_REPLY
+    assert quiz_client.call_count == 1
+    assert [source.source for source in quiz_response.evidence_sources] == [
+        "quiz"
+    ]
+
+
+def test_a_failed_describer_still_returns_the_evidence_sources(
+    synthetic_store, describer_services
+):
+    _use_describer(FailingChatClient())
+
+    response = services.get_profile("SYN_OMAR")
+    quiz_response = services.get_profile("SYN_QUIZ_ONLY")
+
+    assert response.description == FALLBACK_DESCRIPTION
+    assert response.evidence_sources
+    assert {source.source for source in response.evidence_sources} == {
+        "decision"
+    }
+    assert quiz_response.description == FALLBACK_DESCRIPTION
+    assert [source.source for source in quiz_response.evidence_sources] == [
+        "quiz"
+    ]
+
+
+QUIZ_EVIDENCE = [
+    ("Q01", TraitId.T01, "I read every review before I buy."),
+    ("Q02", TraitId.T02, "I ask two friends what they think."),
+    ("Q03", TraitId.T03, "I read every review before I buy."),
+]
+
+
+def _add_quiz_evidence(store, user_id, trait_id, quote, index):
+    response_id = f"quiz-{index}"
+    store.save_quiz_response(user_id, response_id, "Q01", "SYNTHETIC_ANSWER")
+    store.append_observation(
+        user_id,
+        None,
+        response_id,
+        TraitObservation(
+            trait_id=trait_id,
+            score=0.6,
+            confidence=0.3,
+            evidence=[quote],
+            situational_factor=None,
+            context_notes="",
+            source=Source.QUIZ,
+        ),
+        "2026-12-01T10:01:00Z",
+    )
+
+
+def test_quiz_evidence_text_lists_each_distinct_quote_once(synthetic_store):
+    user_id = "SYN_QUIZ_EVIDENCE"
+    synthetic_store.create_user(user_id, "2026-12-01T10:00:00Z")
+    for index, (_, trait_id, quote) in enumerate(QUIZ_EVIDENCE):
+        _add_quiz_evidence(synthetic_store, user_id, trait_id, quote, index)
+
+    response = services.get_profile(user_id)
+    quiz_sources = [
+        source for source in response.evidence_sources if source.source == "quiz"
+    ]
+
+    assert len(quiz_sources) == 1
+    quiz_source = quiz_sources[0]
+    assert quiz_source.text.split("\n") == [
+        "I read every review before I buy.",
+        "I ask two friends what they think.",
+    ]
+    for _, _, quote in QUIZ_EVIDENCE:
+        assert quiz_source.text.count(quote) == 1
+    # Every trait that cites a quote is still attached to it.
+    assert [observation.trait_id for observation in quiz_source.observations] == [
+        trait_id for _, trait_id, _ in QUIZ_EVIDENCE
+    ]
+    assert [
+        observation.evidence for observation in quiz_source.observations
+    ] == [[quote] for _, _, quote in QUIZ_EVIDENCE]
+
+
 def test_describer_rejected_output_keeps_the_scores_and_uses_the_fallback(
     synthetic_store, describer_services
 ):

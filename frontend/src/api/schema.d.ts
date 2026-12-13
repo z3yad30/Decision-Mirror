@@ -355,7 +355,10 @@ export interface components {
         ProfileEvidenceSource: {
             /** Observations */
             observations: components["schemas"]["ProfileEvidence"][];
-            /** Source */
+            /**
+             * Source
+             * @enum {string}
+             */
             source: "quiz" | "decision";
             /** Text */
             text: string;

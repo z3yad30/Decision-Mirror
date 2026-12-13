@@ -82,6 +82,38 @@ const profile = {
           confidence: 0.6,
           evidence: ["long-term risk"],
         },
+        // The same quote as T01, cited by a second trait.
+        {
+          trait_id: "T03",
+          score: 0.61,
+          confidence: 0.5,
+          evidence: ["the option that feels right"],
+        },
+        // Partly overlaps T01's quote and fully contains T02's quote.
+        {
+          trait_id: "T04",
+          score: 0.73,
+          confidence: 0.65,
+          evidence: ["long-term risk and chose the option"],
+        },
+      ],
+    },
+    {
+      source: "quiz",
+      text: "I weigh the risk first.\nI go with what feels right.",
+      observations: [
+        {
+          trait_id: "T02",
+          score: 0.5,
+          confidence: 0.3,
+          evidence: ["I weigh the risk first."],
+        },
+        {
+          trait_id: "T01",
+          score: 0.6,
+          confidence: 0.3,
+          evidence: ["I go with what feels right."],
+        },
       ],
     },
   ],
