@@ -174,6 +174,52 @@ is not rated. The eleven rejects and their reasons:
 - 2 describer: the description ran to six sentences.
 - 1 describer: the description ran past 600 characters.
 
+### The retry round, and the prompt change it forced
+
+Every rejected sample was re-run once with the same inputs and the same prompt,
+as a new record next to the original (`retry_of` names the sample it repeats),
+so the reject stays as evidence:
+
+- **2 of 11 cleared.** The Advisor no-history sample and one real Describer
+  profile passed on the retry: those two were sampling noise.
+- **9 of 11 failed again with the same complaint**, all of them Describer: five
+  "has no score yet but is described as a tendency", three "has low confidence
+  and must be described as tentative", two of them also over the sentence
+  count. A complaint that survives a retry is not noise, so the prompt is what
+  changed.
+
+**Prompt change: `prompts/describer/v0.1.md`, tightened (still draft, new hash
+`65764db7`).** The draft said the right things and the model kept missing them,
+so each rule now says what the sentence must literally look like, and nothing
+else changed:
+
+- a low-confidence trait's sentence must contain the word "tentatively" and must
+  not contain firm words;
+- a trait with no score gets one sentence saying there is not enough information
+  about it, with no direction words at all;
+- no opening or closing sentence: only the sentences about the traits.
+
+The registry carries the new hash and the CHANGELOG says why. The Elicitation and
+Advisor prompts are unchanged.
+
+**What is not done yet: the regeneration under the new hash.** A run id now carries the prompt
+hash, so samples made from a changed prompt land in their own directory instead
+of mixing with the old ones, and a resume under a different prompt hash is
+refused. The regeneration itself is blocked by the Groq account's daily token
+limit (200,000 tokens per day, 198,567 used when this was written), so it has to
+be run when the allowance is back:
+
+```bash
+python scripts/generate_role_samples.py --role describer --source synthetic --batch-size 5
+python scripts/generate_role_samples.py --role describer --source real --db <path> --batch-size 5
+```
+
+Until those two runs finish, the Describer samples here were made from the old
+text and are **superseded**: they show what the draft did, including the nine
+rejects and their retries, but they cannot be frozen against the current prompt
+because their `prompt_sha256` no longer matches it. The Elicitation and Advisor
+runs are current.
+
 ### What the eleven rejects say about the prompts
 
 The rejects are not noise to be swept up before the review: they are the first
