@@ -156,8 +156,19 @@ while it is empty. The client in every manifest is `groq` (model
 | `f3-elicitation__openai-gpt-oss-120b__real__bcf544b4` | 20 | 20 | 0 |
 | `f3-advisor__openai-gpt-oss-120b__synthetic__e79e76b8` | 20 | 19 | 1 |
 | `f3-advisor__openai-gpt-oss-120b__real__85500727` | 20 | 20 | 0 |
-| `f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04` | 20 | 14 | 6 |
-| `f3-describer__openai-gpt-oss-120b__real__b299d01a` | 15 | 11 | 4 |
+| `f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04__59fbc2` | 20 | 20 | 0 |
+| `f3-describer__openai-gpt-oss-120b__real__b299d01a__59fbc2` | 15 | 15 | 0 |
+
+The two Describer runs above are the current ones: prompt hash `59fbc215`, one
+sentence per trait, no rejects. The Describer runs from the earlier paragraph
+prompt are superseded and are not for rating; they are kept in
+`evaluation/roles/runs/` under their own prompt hash `532282a4`
+(`...__8d2a1d04`, `...__b299d01a`) and `...__65764d` and `...__19a8e4` are the
+two measured experiments. **Move those four directories out of `runs/` before
+freezing**: the freeze refuses while samples from another prompt hash are in
+the same tree (35 of 45 Describer samples came from `532282a4`), and with them
+moved out all three roles freeze - elicitation `863b04746bee`, advisor
+`c8ac4b33432c`, describer `59fbc2152bdc` - once the `ok` rows are filled.
 
 The `__real__` runs read the demo database the app writes itself
 (`scripts/cli_demo.py --db`), which is invented data for a synthetic account;
@@ -211,6 +222,34 @@ change (one sentence per trait, in input order, so each sentence is about one
 trait and can be checked on its own) or a validator change (report a
 low-confidence or no-score slip instead of rejecting the whole reply). Both
 change what D5 and D6 measure, so both are her call, not this branch's.
+
+### The shape change that took Describer to zero rejects
+
+The structural candidate above was taken, on her decision, and it worked. The
+paragraph became one sentence per trait, in the order the traits arrive, id
+first, nothing before or after: `T0N <label> sits at <score>, towards the
+<nearer pole> end.` for adequate confidence, the same with `appears at` for low
+confidence, and `T0N has no score yet, so there is not enough information to
+describe it.` for a trait with no score, with no label and no pole in that
+sentence. The validator was not touched.
+
+The cause of the earlier rejects turned out to be in the sentence count: the
+validator splits a paragraph on any full stop, and T05's name contains "vs.", so
+any sentence naming T05 counted as two. That pushed the paragraph to six
+sentences and broke the two-to-five rule, and it also split the tentative
+wording away from the trait it belonged to, which is why the same two complaints
+came back no matter how the wording was tightened. Writing "versus" in full and
+never naming a trait that has no score removed both.
+
+Before spending a model call, the shape was rendered for all 35 planned profiles
+and run through the validator: 0 rejects on both sources. The real runs then
+came back 20/20 (synthetic) and 15/15 (real), 0 rejected, under prompt hash
+`59fbc215`. The old Describer runs are superseded, not deleted.
+
+`--retry-rejected` now redraws every sample that still has no accepted attempt,
+numbering the draws `-retry1`, `-retry2`, ... and leaving every earlier record
+untouched, so a sample count can be met by drawing again under the same prompt
+instead of by changing what is measured.
 
 ### What the eleven rejects say about the prompts
 
