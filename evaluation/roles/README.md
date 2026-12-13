@@ -174,7 +174,7 @@ is not rated. The eleven rejects and their reasons:
 - 2 describer: the description ran to six sentences.
 - 1 describer: the description ran past 600 characters.
 
-### The retry round, and the prompt change it forced
+### The retry round, and the two prompt changes that were measured and undone
 
 Every rejected sample was re-run once with the same inputs and the same prompt,
 as a new record next to the original (`retry_of` names the sample it repeats),
@@ -185,40 +185,32 @@ so the reject stays as evidence:
 - **9 of 11 failed again with the same complaint**, all of them Describer: five
   "has no score yet but is described as a tendency", three "has low confidence
   and must be described as tentative", two of them also over the sentence
-  count. A complaint that survives a retry is not noise, so the prompt is what
-  changed.
+  count. A complaint that survives a retry is not noise.
 
-**Prompt change: `prompts/describer/v0.1.md`, tightened (still draft, new hash
-`65764db7`).** The draft said the right things and the model kept missing them,
-so each rule now says what the sentence must literally look like, and nothing
-else changed:
+So the Describer prompt was tightened twice, and both tightenings were measured
+on the same 20 synthetic samples rather than assumed to help:
 
-- a low-confidence trait's sentence must contain the word "tentatively" and must
-  not contain firm words;
-- a trait with no score gets one sentence saying there is not enough information
-  about it, with no direction words at all;
-- no opening or closing sentence: only the sentences about the traits.
+| Describer prompt | Rejects of 20 synthetic samples |
+|---|---|
+| v0.1 as written | 6 |
+| first tightening: the low-confidence sentence must contain "tentatively", the no-score trait gets one sentence with no direction words, no opening or closing sentence | 8 |
+| second tightening: the two edge rules give the sentence shape literally ("<trait>: not enough information yet.", "<trait> tentatively ...") | 9 |
 
-The registry carries the new hash and the CHANGELOG says why. The Elicitation and
-Advisor prompts are unchanged.
+Tightening made it worse, twice, and the failures stayed on the same two rules.
+So the prompt text is back to v0.1 as written (hash `532282a3d4f1`, the one the
+committed Describer samples already record) and the experiment is recorded in
+`prompts/describer/CHANGELOG.md`. The two experimental runs are kept in
+`evaluation/roles/runs/` under their own prompt hash, `...__65764d` and
+`...__19a8e4`, and are not for rating.
 
-**What is not done yet: the regeneration under the new hash.** A run id now carries the prompt
-hash, so samples made from a changed prompt land in their own directory instead
-of mixing with the old ones, and a resume under a different prompt hash is
-refused. The regeneration itself is blocked by the Groq account's daily token
-limit (200,000 tokens per day, 198,567 used when this was written), so it has to
-be run when the allowance is back:
-
-```bash
-python scripts/generate_role_samples.py --role describer --source synthetic --batch-size 5
-python scripts/generate_role_samples.py --role describer --source real --db <path> --batch-size 5
-```
-
-Until those two runs finish, the Describer samples here were made from the old
-text and are **superseded**: they show what the draft did, including the nine
-rejects and their retries, but they cannot be frozen against the current prompt
-because their `prompt_sha256` no longer matches it. The Elicitation and Advisor
-runs are current.
+What the evidence says, and what is left for her to decide: the two rules the
+model keeps breaking are the ones D5 and D6 are judged on, and they are checked
+against a paragraph the model writes freely. Three iterations of wording did not
+move it, so the fix is not in the wording. The two candidates are a structural
+change (one sentence per trait, in input order, so each sentence is about one
+trait and can be checked on its own) or a validator change (report a
+low-confidence or no-score slip instead of rejecting the whole reply). Both
+change what D5 and D6 measure, so both are her call, not this branch's.
 
 ### What the eleven rejects say about the prompts
 
