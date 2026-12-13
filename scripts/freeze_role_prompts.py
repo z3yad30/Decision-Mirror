@@ -152,16 +152,37 @@ def _ok_samples(run_dirs: list[Path]) -> list[dict[str, Any]]:
     return list(seen.values())
 
 
+def _ok_ids(run_dir: Path) -> set[str]:
+    """The samples in this run that produced a reply the reviewers can rate."""
+    path = run_dir / "samples.jsonl"
+    if not path.exists():
+        return set()
+    ids: set[str] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        if (record.get("status") or "").strip() == "ok":
+            ids.add(record.get("sample_id") or "")
+    return ids
+
+
 def _open_reviews(run_dir: Path) -> tuple[int, int]:
     """How many review rows exist, and how many still decide nothing.
 
     A row is open when any item that decides pass for its kind is blank, or the
-    review is still marked PENDING.
+    review is still marked PENDING. A row for a sample that produced no reply
+    is not counted at all: there is nothing there to rate.
     """
     path = run_dir / "review_sheet.csv"
     if not path.exists():
         return (0, 0)
-    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    ok_ids = _ok_ids(run_dir)
+    rows = [
+        row
+        for row in csv.DictReader(path.open(encoding="utf-8"))
+        if row.get("sample_id") in ok_ids
+    ]
     open_rows = 0
     for row in rows:
         deciding = DECIDING_ITEMS.get((row.get("kind") or "").strip(), ())
