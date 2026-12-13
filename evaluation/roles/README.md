@@ -154,10 +154,16 @@ while it is empty. The client in every manifest is `groq` (model
 |---|---|---|---|
 | `f3-elicitation__openai-gpt-oss-120b__synthetic__0f0d667d` | 20 | 20 | 0 |
 | `f3-elicitation__openai-gpt-oss-120b__real__bcf544b4` | 20 | 20 | 0 |
-| `f3-advisor__openai-gpt-oss-120b__synthetic__e79e76b8` | 20 | 19 | 1 |
+| `f3-advisor__openai-gpt-oss-120b__synthetic__e79e76b8` | 20 | 20 | 1 |
 | `f3-advisor__openai-gpt-oss-120b__real__85500727` | 20 | 20 | 0 |
 | `f3-describer__openai-gpt-oss-120b__synthetic__8d2a1d04__59fbc2` | 20 | 20 | 0 |
 | `f3-describer__openai-gpt-oss-120b__real__b299d01a__59fbc2` | 15 | 15 | 0 |
+
+A row in `Rejected` is a draw the validator refused, not a sample that is still
+missing: the Advisor's one reject is the no-history sample `...-nohistory`, and
+its redraw `...-nohistory-retry1` was accepted, so that run still holds 20
+accepted samples and 40 review rows. Both lines stay in `samples.jsonl`, the
+reject next to the draw that replaced it.
 
 The two Describer runs above are the current ones: prompt hash `59fbc215`, one
 sentence per trait, no rejects. The four Describer runs made from the earlier
