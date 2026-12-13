@@ -1513,7 +1513,7 @@
         "cluster_count": 2,
         "point_estimates": {
           "n_paired_scores": 9,
-          "mae": 0.06333333333333335,
+          "mae": 0.06333333333333334,
           "exact_band_accuracy": 0.6666666666666666,
           "spearman_rho": 0.9604649301246597,
           "direction_accuracy": 1.0,
@@ -1635,7 +1635,7 @@
         "cluster_count": 2,
         "point_estimates": {
           "n_paired_scores": 9,
-          "mae": 0.12777777777777777,
+          "mae": 0.1277777777777778,
           "exact_band_accuracy": 0.3333333333333333,
           "spearman_rho": 0.8528602990262663,
           "direction_accuracy": 1.0,
@@ -1757,7 +1757,7 @@
         "cluster_count": 10,
         "point_estimates": {
           "n_paired_scores": 46,
-          "mae": 0.06913043478260869,
+          "mae": 0.0691304347826087,
           "exact_band_accuracy": 0.6521739130434783,
           "spearman_rho": 0.9266742984189785,
           "direction_accuracy": 1.0,
@@ -1766,7 +1766,7 @@
         "bootstrap_95_ci": {
           "mae": {
             "lower": 0.04521739130434783,
-            "upper": 0.09613636363636363,
+            "upper": 0.09613636363636364,
             "valid_replicates": 2000
           },
           "exact_band_accuracy": {

@@ -1874,7 +1874,7 @@
         },
         "bootstrap_95_ci": {
           "mae": {
-            "lower": 0.09000000000000001,
+            "lower": 0.09,
             "upper": 0.11,
             "valid_replicates": 2000
           },
@@ -1997,7 +1997,7 @@
         "bootstrap_95_ci": {
           "mae": {
             "lower": 0.039999999999999994,
-            "upper": 0.05000000000000001,
+            "upper": 0.05000000000000002,
             "valid_replicates": 2000
           },
           "exact_band_accuracy": {
@@ -2058,7 +2058,7 @@
         "bootstrap_95_ci": {
           "mae": {
             "lower": 0.09,
-            "upper": 0.12999999999999998,
+            "upper": 0.13,
             "valid_replicates": 2000
           },
           "exact_band_accuracy": {
@@ -2119,7 +2119,7 @@
         "bootstrap_95_ci": {
           "mae": {
             "lower": 0.020000000000000007,
-            "upper": 0.096,
+            "upper": 0.09600000000000002,
             "valid_replicates": 2000
           },
           "exact_band_accuracy": {
@@ -2179,8 +2179,8 @@
         },
         "bootstrap_95_ci": {
           "mae": {
-            "lower": 0.056944444444444436,
-            "upper": 0.08932432432432437,
+            "lower": 0.05694444444444445,
+            "upper": 0.08932432432432433,
             "valid_replicates": 2000
           },
           "exact_band_accuracy": {
@@ -2234,7 +2234,7 @@
       "mae": {
         "operator": "at_most",
         "threshold": 0.15,
-        "lower_bound": 0.056944444444444436,
+        "lower_bound": 0.05694444444444445,
         "lower_bound_meets_threshold": true,
         "appropriate_ci_bound": "upper",
         "appropriate_bound_meets_threshold": true,
