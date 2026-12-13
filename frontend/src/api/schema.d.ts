@@ -297,11 +297,15 @@ export interface components {
         HistoryEntry: {
             /** Confidence */
             confidence: number;
-            /** Decision Id */
+            /**
+             * Decision Id
+             * @description Decision the observation comes from. Synthetic decisions have ids that start with SYN_; real sessions never do.
+             */
             decision_id?: string | null;
             /**
              * Observed At
              * Format: date-time
+             * @description The decision date (decision_date), not the approval date and not the time the observation was stored. Charts plot this value.
              */
             observed_at: string;
             /** Score */
@@ -489,15 +493,24 @@ export interface components {
          * @enum {string}
          */
         Source: "quiz" | "decision";
-        /** T06Profile */
+        /**
+         * T06Profile
+         * @description One T06 state per trait, as docs/design/t06_policy.md defines them.
+         */
         T06Profile: {
+            /** States */
+            states: components["schemas"]["T06State"][];
             /**
-             * Confidence
-             * @description Trait confidence is W / (W + k), where W is the sum of observation weights and k = 1.0 (confidence_k in common/config.py). Each observation weight is extraction confidence x source_weight x situational_weight, so extraction confidence is an input to W. Trait confidence is not an average of extraction confidences. n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            confidence: number | null;
-            /** Score */
-            score?: number | null;
+            trait_id: "T06";
+        };
+        /**
+         * T06State
+         * @description Self-consistency state of one trait, computed from the stored history.
+         */
+        T06State: {
             /** Shift Flag */
             shift_flag: boolean;
             /**
@@ -506,12 +519,17 @@ export interface components {
              */
             tier: "hidden" | "moderate" | "strong";
             /**
-             * @description discriminator enum property added by openapi-typescript
+             * Trait Id
              * @enum {string}
              */
-            trait_id: "T06";
+            trait_id: "T01" | "T02" | "T03" | "T04" | "T05";
             /** Usable Count */
             usable_count: number;
+            /**
+             * Value
+             * @description 1 - 2 * population standard deviation of the usable scores. Null below t06_min_usable usable decisions.
+             */
+            value?: number | null;
         };
         /**
          * TraitId
@@ -591,6 +609,13 @@ export interface operations {
                     "application/json": components["schemas"]["AuthResponse"];
                 };
             };
+            /** @description Invalid email or password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -599,13 +624,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
-            };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -631,6 +649,20 @@ export interface operations {
                     "application/json": components["schemas"]["AuthResponse"];
                 };
             };
+            /** @description The input is invalid or the privacy notice was not accepted. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The account could not be created (email already used). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -639,13 +671,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
-            };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -671,6 +696,34 @@ export interface operations {
                     "application/json": components["schemas"]["DeleteAccountResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -680,9 +733,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -707,9 +762,39 @@ export interface operations {
                     "application/json": components["schemas"]["ProfileResponse"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -736,6 +821,34 @@ export interface operations {
                     "application/json": components["schemas"]["HistoryResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -745,9 +858,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -772,9 +887,39 @@ export interface operations {
                     "application/json": components["schemas"]["QuizResponse"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -803,6 +948,34 @@ export interface operations {
                     "application/json": components["schemas"]["QuizSubmissionResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -812,9 +985,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -839,9 +1014,39 @@ export interface operations {
                     "application/json": components["schemas"]["SessionListResponse"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -870,6 +1075,34 @@ export interface operations {
                     "application/json": components["schemas"]["SessionDetailResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -879,9 +1112,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -908,6 +1143,34 @@ export interface operations {
                     "application/json": components["schemas"]["SessionDetailResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -917,9 +1180,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -946,6 +1211,34 @@ export interface operations {
                     "application/json": components["schemas"]["AdviceResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -955,9 +1248,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -988,6 +1283,34 @@ export interface operations {
                     "application/json": components["schemas"]["SessionActionResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -997,9 +1320,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -1030,6 +1355,34 @@ export interface operations {
                     "application/json": components["schemas"]["ChatResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1039,9 +1392,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -1072,6 +1427,34 @@ export interface operations {
                     "application/json": components["schemas"]["SessionActionResponse"];
                 };
             };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1081,9 +1464,11 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
-            /** @description Contract skeleton only; implementation is not available. */
-            501: {
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
                 headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

@@ -180,7 +180,7 @@ def test_decision_confidence_matches_aggregation_exactly(synthetic_store):
         assert profile_trait.confidence == aggregate.confidence
 
 
-def test_nine_decision_profile_keeps_t06_hidden_without_a_single_tier_rule(
+def test_nine_decision_profile_carries_one_t06_state_per_trait(
     synthetic_store,
 ):
     response = services.get_profile("SYN_OMAR")
@@ -190,14 +190,24 @@ def test_nine_decision_profile_keeps_t06_hidden_without_a_single_tier_rule(
     )
     t06 = _trait(response, "T06")
 
-    assert underlying_t06[TraitId.T01].tier == "strong"
-    assert underlying_t06[TraitId.T03].tier == "moderate"
     assert isinstance(t06, T06Profile)
-    assert t06.score is None
-    assert t06.confidence is None
-    assert t06.tier == "hidden"
-    assert t06.usable_count == 0
-    assert t06.shift_flag is False
+    assert [state.trait_id for state in t06.states] == [
+        "T01",
+        "T02",
+        "T03",
+        "T04",
+        "T05",
+    ]
+    for state in t06.states:
+        expected = underlying_t06[TraitId(state.trait_id)]
+        assert state.value == pytest.approx(expected.value)
+        assert state.tier == expected.tier
+        assert state.usable_count == expected.usable_count
+        assert state.shift_flag == expected.shift_flag
+
+    tiers = {state.trait_id: state.tier for state in t06.states}
+    assert tiers["T01"] == "strong"
+    assert tiers["T03"] == "moderate"
 
 
 def test_profile_reads_only_the_requested_users_observations(synthetic_store):

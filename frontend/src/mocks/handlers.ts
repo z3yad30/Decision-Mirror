@@ -55,11 +55,13 @@ const profile = {
     { trait_id: "T05", score: 0.49, confidence: null, status: "insufficient", n_observations_used: 1 },
     {
       trait_id: "T06",
-      score: 0.82,
-      confidence: 0.6,
-      tier: "moderate",
-      usable_count: 5,
-      shift_flag: false,
+      states: [
+        { trait_id: "T01", value: 0.82, tier: "strong", usable_count: 8, shift_flag: false },
+        { trait_id: "T02", value: 0.74, tier: "moderate", usable_count: 7, shift_flag: true },
+        { trait_id: "T03", value: null, tier: "hidden", usable_count: 3, shift_flag: false },
+        { trait_id: "T04", value: 0.69, tier: "moderate", usable_count: 6, shift_flag: false },
+        { trait_id: "T05", value: 0.91, tier: "strong", usable_count: 8, shift_flag: false },
+      ],
     },
   ],
   description: "A developing profile shaped by a small number of recorded decisions.",
@@ -241,13 +243,6 @@ const historyResponse = {
       trait_id: "T05",
       score: 0.49,
       confidence: 0.35,
-    },
-    {
-      decision_id: "D004",
-      observed_at: "2026-12-01T10:00:00Z",
-      trait_id: "T06",
-      score: 0.82,
-      confidence: 0.6,
     },
   ],
 } satisfies components["schemas"]["HistoryResponse"];

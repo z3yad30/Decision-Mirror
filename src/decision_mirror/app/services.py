@@ -35,11 +35,13 @@ from decision_mirror.app.schemas import (
     SessionListResponse,
     SessionSummary,
     T06Profile,
+    T06State,
     TraitProfile,
 )
 from decision_mirror.profiling.aggregation import (
     compute_profile as _compute_profile,
 )
+from decision_mirror.profiling.self_consistency import compute_t06
 from decision_mirror.app.auth import authenticate, register_user
 from decision_mirror.app.roles import (
     Advisor,
@@ -458,15 +460,24 @@ def get_profile(user_id: str) -> ProfileResponse:
         for trait_id, state in profile.items()
     ]
 
-    # The engine returns five per-trait T06 states, but this schema has one T06 slot.
+    # T06 is per trait, from the stored history (docs/design/t06_policy.md).
+    t06_states = compute_t06(
+        _configured_store().list_sessions(user_id),
+        Settings(),
+    )
     traits.append(
         T06Profile(
             trait_id=TraitId.T06.value,
-            score=None,
-            confidence=None,
-            tier="hidden",
-            usable_count=0,
-            shift_flag=False,
+            states=[
+                T06State(
+                    trait_id=trait_id.value,
+                    value=state.value,
+                    tier=state.tier,
+                    usable_count=state.usable_count,
+                    shift_flag=state.shift_flag,
+                )
+                for trait_id, state in t06_states.items()
+            ],
         )
     )
     return ProfileResponse(

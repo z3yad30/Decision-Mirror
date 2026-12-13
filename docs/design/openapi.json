@@ -750,34 +750,31 @@
         "type": "string"
       },
       "T06Profile": {
+        "description": "One T06 state per trait, as docs/design/t06_policy.md defines them.",
         "properties": {
-          "confidence": {
-            "anyOf": [
-              {
-                "maximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Trait confidence is W / (W + k), where W is the sum of observation weights and k = 1.0 (confidence_k in common/config.py). Each observation weight is extraction confidence x source_weight x situational_weight, so extraction confidence is an input to W. Trait confidence is not an average of extraction confidences. n_decision = 0 alone does not imply null confidence. When this API field is null, the UI shows 'Not enough decisions yet'.",
-            "title": "Confidence"
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/T06State"
+            },
+            "title": "States",
+            "type": "array"
           },
-          "score": {
-            "anyOf": [
-              {
-                "maximum": 1.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Score"
-          },
+          "trait_id": {
+            "const": "T06",
+            "title": "Trait Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trait_id",
+          "states"
+        ],
+        "title": "T06Profile",
+        "type": "object"
+      },
+      "T06State": {
+        "description": "Self-consistency state of one trait, computed from the stored history.",
+        "properties": {
           "shift_flag": {
             "title": "Shift Flag",
             "type": "boolean"
@@ -792,7 +789,13 @@
             "type": "string"
           },
           "trait_id": {
-            "const": "T06",
+            "enum": [
+              "T01",
+              "T02",
+              "T03",
+              "T04",
+              "T05"
+            ],
             "title": "Trait Id",
             "type": "string"
           },
@@ -800,16 +803,29 @@
             "minimum": 0.0,
             "title": "Usable Count",
             "type": "integer"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 - 2 * population standard deviation of the usable scores. Null below t06_min_usable usable decisions.",
+            "title": "Value"
           }
         },
         "required": [
           "trait_id",
-          "confidence",
           "tier",
           "usable_count",
           "shift_flag"
         ],
-        "title": "T06Profile",
+        "title": "T06State",
         "type": "object"
       },
       "TraitId": {

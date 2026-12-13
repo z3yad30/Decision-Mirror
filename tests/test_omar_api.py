@@ -18,6 +18,8 @@ from decision_mirror.common.llm import FakeChatClient
 from decision_mirror.retrieval.embedder import FakeEmbedder
 
 from tests.omar_support import (
+    CHECKPOINT_4,
+    CHECKPOINT_9,
     LIVE_CONTEXT,
     LIVE_MESSAGES,
     LIVE_OPTIONS,
@@ -158,24 +160,74 @@ def test_omar_end_to_end_through_the_api(env):
     assert not any(s["reminder_due"] for s in listed)  # all are approved
 
 
-def test_api_profile_always_has_a_valid_t06_slot(env):
-    who = sign_up(env)
-    persist_decisions(auth.get_store(), who["id"], omar()["decisions"][:8])
-    t06 = get(env, who, "/profile")["traits"][5]
+def _t06_states(profile):
+    """The five T06 states of a profile response, in trait order."""
+    t06 = profile["traits"][5]
     assert t06["trait_id"] == "T06"
-    assert t06["tier"] in {"hidden", "moderate", "strong"}
+    return t06["states"]
 
 
-@pytest.mark.skip(
-    reason=(
-        "GET /profile still returns a hidden T06 placeholder: the engine gives one "
-        "T06 state per trait and the response has one slot. Waiting for the lead's "
-        "mapping decision; the T06 transition is checked through the services in "
-        "tests/test_reference_scenario_omar.py."
+def _t06_checkpoint(profile):
+    return {
+        state["trait_id"]: (
+            round(state["value"], 2),
+            state["usable_count"],
+            state["shift_flag"],
+        )
+        for state in _t06_states(profile)
+    }
+
+
+def test_api_profile_carries_one_t06_state_per_trait(env):
+    who = sign_up(env)
+    states = _t06_states(get(env, who, "/profile"))
+    assert [state["trait_id"] for state in states] == [
+        "T01",
+        "T02",
+        "T03",
+        "T04",
+        "T05",
+    ]
+    assert all(
+        state["tier"] == "hidden"
+        and state["value"] is None
+        and state["usable_count"] == 0
+        for state in states
     )
-)
+
+
 def test_api_t06_follows_the_omar_checkpoints(env):
-    raise AssertionError("define after the T06 mapping decision")
+    history = omar()["decisions"]
+    who = sign_up(env)
+
+    persist_decisions(auth.get_store(), who["id"], history[:4])
+    four = get(env, who, "/profile")
+    assert _t06_checkpoint(four) == CHECKPOINT_4
+    assert {state["tier"] for state in _t06_states(four)} == {"moderate"}
+
+    persist_decisions(auth.get_store(), who["id"], history[4:8])
+    session = post(
+        env,
+        who,
+        "/sessions",
+        {"context_paragraph": LIVE_CONTEXT, "options": LIVE_OPTIONS},
+    )
+    url = f"/sessions/{session['session_id']}"
+    post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[0]})
+    post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[1]})
+    post(env, who, f"{url}/advice")
+    env.clock.now = NOW + timedelta(hours=1)
+    assert post(env, who, f"{url}/approve")["status"] == "approved"
+
+    nine = get(env, who, "/profile")
+    assert _t06_checkpoint(nine) == CHECKPOINT_9
+    assert {state["trait_id"]: state["tier"] for state in _t06_states(nine)} == {
+        "T01": "strong",
+        "T02": "strong",
+        "T03": "moderate",
+        "T04": "strong",
+        "T05": "strong",
+    }
 
 
 def test_omar_history_is_invisible_to_another_user_through_the_api(env):
