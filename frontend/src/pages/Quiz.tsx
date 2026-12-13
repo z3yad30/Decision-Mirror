@@ -9,6 +9,12 @@ type QuizSubmissionResponse =
 
 const STORAGE_KEY = "decision-mirror-quiz-progress";
 
+function getAuthHeaders(): Record<string, string> | undefined {
+  const token =
+    localStorage.getItem("access_token") ?? localStorage.getItem("token");
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+
 function ResultArtwork() {
   return (
     <div className="relative flex min-h-[300px] items-center justify-center overflow-hidden rounded-[28px] bg-gradient-to-br from-[#242238] via-[#51466f] to-[#9b8ac2] p-8">
@@ -98,7 +104,9 @@ export function Quiz() {
         setLoading(true);
         setErrorMessage("");
 
-        const { data, error } = await api.GET("/quiz");
+        const { data, error } = await api.GET("/quiz", {
+          headers: getAuthHeaders(),
+        });
 
         if (error || !data) {
           throw new Error("We couldn't load the reflection questions.");
@@ -206,6 +214,7 @@ export function Quiz() {
 
       const { data, error } = await api.POST("/quiz/answers", {
         body: { answers },
+        headers: getAuthHeaders(),
       });
 
       if (error || !data) {

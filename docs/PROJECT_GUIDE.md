@@ -34,7 +34,7 @@ Decision Mirror in five lines:
 
 **Task 4 covers as history:** Task 4 remains the frozen extraction implementation and evaluation history; it does not itself implement downstream profile storage or aggregation.
 
-After Task 5, `common` holds strict Pydantic models and settings, `storage` implements isolated SQLite repositories, `profiling` implements T01-T05 aggregation and T06 self-consistency, `sessions` implements lifecycle/reminders, and `quiz` provides client-safe content plus server-side scoring. `retrieval` and `advisory` remain deliberate placeholders.
+After Task 5, `common` holds strict Pydantic models and settings, `storage` implements isolated SQLite repositories, `profiling` implements T01-T05 aggregation and T06 self-consistency, `sessions` implements lifecycle/reminders, and `quiz` provides client-safe content plus server-side scoring. `retrieval` holds the embedding search and `advisory` holds the four LLM roles (elicitation, advisor, describer) and the prompt registry.
 
 ## 2. Quick start on Windows PowerShell
 
@@ -344,7 +344,7 @@ Task 4 now live under `docs/tasks/task-4-llm-extraction/human_review/`.
 | `src/decision_mirror/extraction/pipeline.py` | Single-item call flow | `run_item()` returns raw completion metadata; `build_result_envelope()` creates the schema-shaped envelope | Hand-written | Extraction runner | Code |
 | `src/decision_mirror/extraction/llm_client.py` | LLM client abstraction | `Completion`, `LLMClient`, `GroqClient`, and test `MockClient`; reads API key and calls Groq | Hand-written | Runner/tests | Code |
 | `src/decision_mirror/common/`, `storage/`, `profiling/`, `sessions/`, `quiz/` | Task 5 implementation packages | Models/settings/synthetic data, SQLite repositories, aggregation/T06, lifecycle/reminders, and quiz content/scoring | Implemented | Profile engine | Tested |
-| `src/decision_mirror/retrieval/`, `src/decision_mirror/advisory/` | Future Task 6+ placeholders | Package initialization only | Scaffold | Future work | Deliberate placeholders |
+| `src/decision_mirror/retrieval/`, `src/decision_mirror/advisory/` | Retrieval and LLM role packages | `find_relevant` over stored embeddings; elicitation, advisor, describer and the prompt registry | Implemented | C3 to C6 | Tested with fake clients |
 
 ### `tests/`
 
@@ -673,7 +673,7 @@ artifacts without changing the manifest or Task 4 source bytes.
 - The v2.1 prompt heading discrepancy (“System Prompt v2.0”) is documented in the prompt changelog and intentionally left unchanged because its hash is recorded in the registry and run manifest.
 - `00_team_review.md` is retained as historical review material; its initial planning-state findings are not a current implementation status.
 - **UNVERIFIED:** the Task 4 source archive's original assignment requirements were not independently reconciled against every final implementation detail; this guide relies on current repository code and checked-in Task 4 Markdown/specifications.
-- Advisory and retrieval packages are empty placeholders for Task 6+.
+- Advisory and retrieval were placeholders at Task 5 and are implemented now; their output quality is not evaluated yet.
 - Sign-in credentials are deferred to the API layer; `users` contains only repository identity fields.
 - Settings are PROPOSED and remain unvalidated on real users.
 

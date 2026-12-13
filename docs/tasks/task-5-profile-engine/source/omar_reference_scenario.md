@@ -147,10 +147,11 @@ and the real embedding model is done by hand with `scripts/run_omar_real.py`, wh
 `docs/tasks/task-8-finalize/omar_real_run.md` and records the time of the first embedding
 call.
 
-Open point: `GET /profile` still returns a hidden placeholder for T06 (the engine gives
-one T06 state per trait and the response has one slot). The T06 transition above is
-checked through the engine on the stored sessions. The API test for it is skipped until
-the mapping is decided.
+Open point: closed. `GET /profile` returns one T06 state per trait (T01 to T05) from the
+engine, so the T06 transition above is checked through the API as well as through the
+engine: `tests/test_omar_api.py::test_api_t06_follows_the_omar_checkpoints` follows the 4-
+and 9-decision checkpoints, and `tests/test_omar_api.py::test_api_profile_carries_one_t06_state_per_trait`
+covers a user with no usable history.
 
 ## Machine-readable scenario
 
