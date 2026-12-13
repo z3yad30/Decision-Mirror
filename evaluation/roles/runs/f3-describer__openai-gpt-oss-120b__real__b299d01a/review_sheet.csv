@@ -7,6 +7,8 @@ f3-describer-real-user-1-n10,describer,description,real,real-user-1: first 10 de
 f3-describer-real-user-1-n10,describer,description,real,real-user-1: first 10 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
 f3-describer-real-user-1-n11,describer,description,real,real-user-1: first 11 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
 f3-describer-real-user-1-n11,describer,description,real,real-user-1: first 11 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-real-user-1-n12-retry1,describer,description,real,real-user-1: first 12 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
+f3-describer-real-user-1-n12-retry1,describer,description,real,real-user-1: first 12 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
 f3-describer-real-user-1-n3,describer,description,real,real-user-1: first 3 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
 f3-describer-real-user-1-n3,describer,description,real,real-user-1: first 3 decision(s),reviewer_2,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
 f3-describer-real-user-1-n4,describer,description,real,real-user-1: first 4 decision(s),reviewer_1,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,D1-D6 all Yes,,,PENDING
