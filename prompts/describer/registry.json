@@ -4,12 +4,12 @@
     {
       "version": "v0.1",
       "file": "v0.1.md",
-      "sha256": "65764db7c7e7fe5d3bc0d74e4a60aa4ff5095809d61f3b4cc6a462d69d1d8002",
+      "sha256": "532282a3d4f182e274c330fea1b08c1ff7f8931acfe2402e6ed655511a5d5f8c",
       "status": "draft",
       "parent": null,
       "created": "2026-12-06",
       "placeholder": false,
-      "summary": "Draft, tightened after the F3 rejects: a low-confidence trait's sentence must contain \"tentatively\", a trait with no score gets one sentence with no direction words, and no opening or closing sentence."
+      "summary": "Draft, restored after two tightenings were measured. The F3 rejects point at the validator's two edge rules against a paragraph, not at the wording: see the CHANGELOG."
     }
   ]
 }
