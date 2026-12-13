@@ -82,6 +82,8 @@ def write_run(
     samples: int = 16,
     failed: int = 0,
     without_model: int = 0,
+    rejected: int = 0,
+    reject_rows: bool = True,
     prompt_sha256: str | None = None,
     prompts_root: Path | None = None,
     sheet: bool = True,
@@ -110,6 +112,17 @@ def write_run(
             "model_called": index >= without_model,
         }
         for index in range(samples)
+    ] + [
+        {
+            "sample_id": f"{prefix}-rejected-{index:02d}",
+            "role": role,
+            "status": "rejected",
+            "prompt_version": "v0.1",
+            "prompt_sha256": sha,
+            "model_called": True,
+            "errors": ["the validator refused this reply"],
+        }
+        for index in range(rejected)
     ] + [
         {
             "sample_id": f"{prefix}-failed-{index:02d}",
@@ -147,11 +160,16 @@ def write_run(
     with (run_dir / "review_sheet.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns)
         writer.writeheader()
-        for index in range(samples):
+        sheet_ids = [f"{prefix}-sample-{index:02d}" for index in range(samples)]
+        if reject_rows:
+            sheet_ids += [
+                f"{prefix}-rejected-{index:02d}" for index in range(rejected)
+            ]
+        for sample_id in sheet_ids:
             for slot in ("reviewer_1", "reviewer_2"):
                 writer.writerow(
                     {
-                    "sample_id": f"{prefix}-sample-{index:02d}",
+                    "sample_id": sample_id,
                     "role": role,
                     "kind": "question",
                     "source": "synthetic",
@@ -270,6 +288,40 @@ def test_a_sample_the_model_never_answered_does_not_count(freezer, prompts_root,
         without_model=1,
     )
     with pytest.raises(PromptRegistryError, match="only 14 finished"):
+        freezer.freeze("advisor", prompts_root=prompts_root, runs_dir=runs_dir)
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_filling_only_the_ok_rows_lets_every_role_freeze(
+    freezer, prompts_root, tmp_path, role
+):
+    """A rejected reply has no output to rate, so its blank row must not block."""
+    runs_dir = tmp_path / "runs"
+    write_run(
+        runs_dir,
+        role,
+        filled=True,
+        prompts_root=prompts_root,
+        samples=15,
+        rejected=2,
+    )
+    sha256 = freezer.freeze(role, prompts_root=prompts_root, runs_dir=runs_dir)
+    entry = read_registry(prompts_root, role)["prompts"][0]
+    assert entry["status"] == "frozen"
+    assert entry["sha256"] == sha256
+    assert entry["review_complete"] is True
+    # The blank rows for the rejected samples exist and were ignored.
+    assert entry["review_rows"] == 30
+
+
+def test_a_row_for_a_rejected_sample_is_not_counted_as_open(
+    freezer, prompts_root, tmp_path
+):
+    runs_dir = tmp_path / "runs"
+    write_run(
+        runs_dir, "advisor", filled=False, prompts_root=prompts_root, samples=15
+    )
+    with pytest.raises(PromptRegistryError, match="still unfilled"):
         freezer.freeze("advisor", prompts_root=prompts_root, runs_dir=runs_dir)
 
 
