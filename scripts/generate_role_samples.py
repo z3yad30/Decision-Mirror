@@ -1798,13 +1798,19 @@ def retry_rejected(
     runs_dir: Path = RUNS_DIR,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Run each rejected sample once more, without losing the original reject.
+    """Draw every rejected sample again, without losing any earlier attempt.
 
     A reject is evidence: the reply the role's own validator refused, with the
-    reason. So the retry is a new record next to it, with ``retry_of`` naming the
-    sample it repeats, and the original line is left exactly as it was. One
-    retry per sample: if the same complaint comes back, that is a finding about
-    the prompt, not something to keep hammering.
+    reason. So a redraw is a new record next to the ones before it, with
+    ``retry_of`` naming the attempt it repeats, and every earlier line is left
+    exactly as it was. A sample is redrawn only while it has no accepted
+    attempt: once one draw passes the validator that sample is done. The draws
+    after the first are numbered ``-retry1``, ``-retry2``, ... in the order they
+    were made, so the trail says how many times a slot had to be drawn.
+
+    Repeated draws are how a sample count is met without touching what is
+    measured: the same prompt, the same validator, more attempts at the same
+    input.
     """
     if role not in ROLES:
         raise ValueError(f"--role must be one of {', '.join(ROLES)}")
@@ -1846,24 +1852,40 @@ def retry_rejected(
             continue
         samples_path = run_dir / "samples.jsonl"
         rows = _read_jsonl(samples_path)
-        already = {row.get("retry_of") for row in rows}
-        for original in rows:
-            if (original.get("status") or "").strip() == "ok":
-                continue
-            sample_id = original.get("sample_id") or ""
-            if sample_id in already:
+        by_id = {row.get("sample_id") or "": row for row in rows}
+
+        def _plan_id(sample_id: str) -> str:
+            """The plan sample an attempt belongs to, following retry_of back."""
+            seen: set[str] = set()
+            while sample_id and sample_id not in seen:
+                seen.add(sample_id)
+                parent = by_id.get(sample_id, {}).get("retry_of")
+                if not parent:
+                    break
+                sample_id = parent
+            return sample_id
+
+        attempts: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            attempts.setdefault(_plan_id(row.get("sample_id") or ""), []).append(row)
+        for sample_id, drawn in attempts.items():
+            # One accepted draw settles a sample; a redraw only fills a slot
+            # that still has none.
+            if any((row.get("status") or "").strip() == "ok" for row in drawn):
                 continue
             candidate = plan.get(sample_id)
             if candidate is None:
                 print(f"{sample_id}: no longer in the plan, skipped")
                 continue
+            original = drawn[-1]
+            attempt_number = len(drawn)
             tracked = _TrackedClient(chat_client)
             tracked.reset()
             record = dict(original)
             record.update(
                 {
-                    "sample_id": f"{sample_id}-retry1",
-                    "retry_of": sample_id,
+                    "sample_id": f"{sample_id}-retry{attempt_number}",
+                    "retry_of": original.get("sample_id") or sample_id,
                     "created_at": _utc_now(),
                     "attempts": 0,
                     "errors": [],
@@ -1894,7 +1916,7 @@ def retry_rejected(
                 sleep(request_delay)
         _write_review_sheet(run_dir, _read_jsonl(samples_path))
     if not retried:
-        print("Nothing to retry: no rejected sample without a retry in these runs.")
+        print("Nothing to retry: every rejected sample already has an accepted draw.")
     return 0
 
 
@@ -2267,7 +2289,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--retry-rejected",
         action="store_true",
-        help="run each rejected sample once more, next to the original reject",
+        help=(
+            "draw each sample that has no accepted attempt again, as a new "
+            "record next to the earlier ones"
+        ),
     )
     parser.add_argument(
         "--fake",
