@@ -1,8 +1,10 @@
 import { http, HttpResponse } from "msw";
-
 import type { components } from "../api/schema";
-
 import quizContent from "../data/quiz_content_v1.json";
+
+// ==========================================
+// AUTH
+// ==========================================
 
 const authResponse = {
   user_id: "U001",
@@ -10,16 +12,49 @@ const authResponse = {
   token_type: "bearer",
 } satisfies components["schemas"]["AuthResponse"];
 
-const sessionDetail = {
+// ==========================================
+// TYPES
+// ==========================================
+
+type ChatMessage = {
+  role: "user" | "system";
+  text: string;
+  created_at: string;
+};
+
+type MockSession = {
+  session_id: string;
+  decision_id: string;
+  name: string | null;
+  context_paragraph: string | null;
+  decision_text: string;
+  options: string[];
+  decision_date: string;
+  status: "pending" | "approved" | "rejected";
+  reminder_due: boolean;
+  approval_date: string | null;
+  saved_chat: ChatMessage[];
+};
+
+// ==========================================
+// LOCAL STORAGE
+// ==========================================
+
+const STORAGE_KEY = "decision_mirror_sessions";
+const COUNTER_KEY = "decision_mirror_next_session";
+
+const initialSession: MockSession = {
   session_id: "S001",
   decision_id: "D001",
   name: "Career decision",
-  context_paragraph: "Considering a new opportunity while finishing university.",
+  context_paragraph:
+    "Considering a new opportunity while finishing university.",
   decision_text: "Should I accept the role?",
   options: ["Accept the role", "Decline the role"],
   decision_date: "2026-12-01T10:00:00Z",
   status: "pending",
   reminder_due: false,
+  approval_date: null,
   saved_chat: [
     {
       role: "user",
@@ -32,92 +67,128 @@ const sessionDetail = {
       created_at: "2026-12-01T10:01:10Z",
     },
   ],
-} satisfies components["schemas"]["SessionDetailResponse"];
+};
 
-const sessionSummary = {
-  session_id: sessionDetail.session_id,
-  decision_id: sessionDetail.decision_id,
-  name: sessionDetail.name,
-  context_paragraph: sessionDetail.context_paragraph,
-  decision_text: sessionDetail.decision_text,
-  options: sessionDetail.options,
-  decision_date: sessionDetail.decision_date,
-  status: sessionDetail.status,
-  reminder_due: sessionDetail.reminder_due,
-} satisfies components["schemas"]["SessionSummary"];
+function loadSessions(): MockSession[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+
+    if (saved) {
+      return JSON.parse(saved) as MockSession[];
+    }
+  } catch (error) {
+    console.error("Could not load saved sessions:", error);
+  }
+
+  return [initialSession];
+}
+
+function saveSessions(sessions: MockSession[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+  } catch (error) {
+    console.error("Could not save sessions:", error);
+  }
+}
+
+function getNextSessionNumber(): number {
+  const stored = Number(localStorage.getItem(COUNTER_KEY));
+
+  if (Number.isFinite(stored) && stored >= 2) {
+    return stored;
+  }
+
+  return 2;
+}
+
+function saveNextSessionNumber(number: number) {
+  localStorage.setItem(COUNTER_KEY, String(number));
+}
+
+function getSession(sessionId: string): MockSession | undefined {
+  return loadSessions().find(
+    (session) => session.session_id === sessionId,
+  );
+}
+
+function updateSession(updatedSession: MockSession) {
+  const sessions = loadSessions();
+
+  const index = sessions.findIndex(
+    (session) => session.session_id === updatedSession.session_id,
+  );
+
+  if (index === -1) {
+    sessions.push(updatedSession);
+  } else {
+    sessions[index] = updatedSession;
+  }
+
+  saveSessions(sessions);
+}
+
+// Initialize storage without overwriting existing data.
+if (!localStorage.getItem(STORAGE_KEY)) {
+  saveSessions([initialSession]);
+}
+
+// ==========================================
+// PROFILE
+// ==========================================
 
 const profile = {
   traits: [
-    { trait_id: "T01", score: 0.68, confidence: 0.7, status: "sufficient", n_observations_used: 3 },
-    { trait_id: "T02", score: 0.54, confidence: 0.6, status: "sufficient", n_observations_used: 2 },
-    { trait_id: "T03", score: 0.61, confidence: 0.5, status: "sufficient", n_observations_used: 2 },
-    { trait_id: "T04", score: 0.73, confidence: 0.7, status: "sufficient", n_observations_used: 4 },
-    { trait_id: "T05", score: 0.49, confidence: null, status: "insufficient", n_observations_used: 1 },
+    {
+      trait_id: "T01",
+      score: 0.68,
+      confidence: 0.7,
+      status: "sufficient",
+      n_observations_used: 3,
+    },
+    {
+      trait_id: "T02",
+      score: 0.54,
+      confidence: 0.6,
+      status: "sufficient",
+      n_observations_used: 2,
+    },
+    {
+      trait_id: "T03",
+      score: 0.61,
+      confidence: 0.5,
+      status: "sufficient",
+      n_observations_used: 2,
+    },
+    {
+      trait_id: "T04",
+      score: 0.73,
+      confidence: 0.7,
+      status: "sufficient",
+      n_observations_used: 4,
+    },
+    {
+      trait_id: "T05",
+      score: 0.49,
+      confidence: null,
+      status: "insufficient",
+      n_observations_used: 1,
+    },
     {
       trait_id: "T06",
-      states: [
-        { trait_id: "T01", value: 0.82, tier: "strong", usable_count: 8, shift_flag: false },
-        { trait_id: "T02", value: 0.74, tier: "moderate", usable_count: 7, shift_flag: true },
-        { trait_id: "T03", value: null, tier: "hidden", usable_count: 3, shift_flag: false },
-        { trait_id: "T04", value: 0.69, tier: "moderate", usable_count: 6, shift_flag: false },
-        { trait_id: "T05", value: 0.91, tier: "strong", usable_count: 8, shift_flag: false },
-      ],
+      score: 0.82,
+      confidence: 0.6,
+      tier: "moderate",
+      usable_count: 5,
+      shift_flag: false,
     },
   ],
-  description: "A developing profile shaped by a small number of recorded decisions.",
-  evidence_sources: [
-    {
-      source: "decision",
-      text: "I compared the long-term risk and chose the option that feels right.",
-      observations: [
-        {
-          trait_id: "T01",
-          score: 0.68,
-          confidence: 0.7,
-          evidence: ["the option that feels right"],
-        },
-        {
-          trait_id: "T02",
-          score: 0.54,
-          confidence: 0.6,
-          evidence: ["long-term risk"],
-        },
-        // The same quote as T01, cited by a second trait.
-        {
-          trait_id: "T03",
-          score: 0.61,
-          confidence: 0.5,
-          evidence: ["the option that feels right"],
-        },
-        // Partly overlaps T01's quote and fully contains T02's quote.
-        {
-          trait_id: "T04",
-          score: 0.73,
-          confidence: 0.65,
-          evidence: ["long-term risk and chose the option"],
-        },
-      ],
-    },
-    {
-      source: "quiz",
-      text: "I weigh the risk first.\nI go with what feels right.",
-      observations: [
-        {
-          trait_id: "T02",
-          score: 0.5,
-          confidence: 0.3,
-          evidence: ["I weigh the risk first."],
-        },
-        {
-          trait_id: "T01",
-          score: 0.6,
-          confidence: 0.3,
-          evidence: ["I go with what feels right."],
-        },
-      ],
-    },
-  ],
+  description:
+    "A developing profile shaped by a small number of recorded decisions.",
 } satisfies components["schemas"]["ProfileResponse"];
+
+// ==========================================
+// QUIZ
+// ==========================================
 
 const quizSubmissionResponse = {
   quiz_response_id: "QR001",
@@ -138,41 +209,109 @@ const quizResponse = {
   questions: quizContent.questions,
 } satisfies components["schemas"]["QuizResponse"];
 
-const chatResponse = {
-  user_message: {
-    role: "user",
-    text: "I value the learning opportunity.",
-    created_at: "2026-12-01T10:02:00Z",
-  },
-  assistant_message: {
-    role: "system",
-    text: "How does the timing affect your decision?",
-    created_at: "2026-12-01T10:02:10Z",
-  },
-  ready_to_consolidate: false,
-} satisfies components["schemas"]["ChatResponse"];
+// ==========================================
+// ADVICE
+// ==========================================
 
 const adviceResponse = {
   pattern: "You are prioritizing growth and learning.",
-  tension: "The opportunity competes with your current commitments.",
+  tension:
+    "The opportunity competes with your current commitments.",
   options: ["Accept the role", "Decline the role"],
   ranked_options: [
     {
       option: "Accept the role",
       rank: 1,
-      justification: "This best matches the stated priority of learning.",
+      justification:
+        "This best matches the stated priority of learning.",
     },
     {
       option: "Decline the role",
       rank: 2,
-      justification: "This preserves more time for current commitments.",
+      justification:
+        "This preserves more time for current commitments.",
     },
   ],
 } satisfies components["schemas"]["AdviceResponse"];
 
-const sessionListResponse = {
-  sessions: [sessionSummary],
-} satisfies components["schemas"]["SessionListResponse"];
+// ==========================================
+// DYNAMIC ASSISTANT REPLIES
+// ==========================================
+
+// Rule-based mock responses.
+// The reply changes according to the user's message.
+
+function getAssistantReply(
+  message: string,
+  messageCount: number,
+): string {
+  const text = message.toLowerCase();
+
+  // Worries and fears
+  if (
+    text.includes("worried") ||
+    text.includes("afraid") ||
+    text.includes("wrong") ||
+    text.includes("risk")
+  ) {
+    return "It sounds like you are concerned about making the wrong choice. What worries you the most?";
+  }
+
+  // Career and education
+  if (
+    text.includes("career") ||
+    text.includes("job") ||
+    text.includes("opportunity") ||
+    text.includes("university") ||
+    text.includes("major")
+  ) {
+    if (messageCount >= 3) {
+      return "You mentioned career opportunities. How does this choice connect with your long-term goals?";
+    }
+
+    return "You mentioned an opportunity. What makes this option attractive to you?";
+  }
+
+  // Time and deadlines
+  if (
+    text.includes("time") ||
+    text.includes("timing") ||
+    text.includes("deadline")
+  ) {
+    return "Timing seems important here. What would happen if you delayed this decision?";
+  }
+
+  // Family and social pressure
+  if (
+    text.includes("family") ||
+    text.includes("parents") ||
+    text.includes("friends")
+  ) {
+    return "It sounds like other people's opinions may influence your decision. How do you feel about their expectations?";
+  }
+
+  // Money and finances
+  if (
+    text.includes("money") ||
+    text.includes("salary") ||
+    text.includes("financial")
+  ) {
+    return "Financial considerations seem important. How much weight do you want to give them in your decision?";
+  }
+
+  // General replies
+  const generalReplies = [
+    "That's an interesting point. Can you tell me more about why it matters to you?",
+    "How do you think this factor might influence your final choice?",
+    "What would make you feel more confident about this decision?",
+  ];
+
+  return generalReplies[(messageCount - 1) % generalReplies.length];
+}
+
+// ==========================================
+// HISTORY
+// ==========================================
 
 const historyResponse = {
   period: "all",
@@ -296,12 +435,44 @@ const historyResponse = {
       score: 0.49,
       confidence: 0.35,
     },
+    {
+      decision_id: "D004",
+      observed_at: "2026-12-01T10:00:00Z",
+      trait_id: "T06",
+      score: 0.82,
+      confidence: 0.6,
+    },
   ],
 } satisfies components["schemas"]["HistoryResponse"];
 
+// ==========================================
+// SESSION SUMMARY
+// ==========================================
+
+function getSessionSummary(session: MockSession) {
+  return {
+    session_id: session.session_id,
+    decision_id: session.decision_id,
+    name: session.name,
+    context_paragraph: session.context_paragraph,
+    decision_text: session.decision_text,
+    options: session.options,
+    decision_date: session.decision_date,
+    status: session.status,
+    reminder_due: session.reminder_due,
+  };
+}
+
+// ==========================================
+// HANDLERS
+// ==========================================
+
 export const handlers = [
+  // AUTH
+
   http.post("/api/auth/register", async ({ request }) => {
     const registration = await request.json();
+
     if (
       typeof registration !== "object" ||
       registration === null ||
@@ -312,39 +483,272 @@ export const handlers = [
         { status: 422 },
       );
     }
+
     return HttpResponse.json(authResponse);
   }),
-  http.post("/api/auth/login", () => HttpResponse.json(authResponse)),
-  http.get("/api/quiz", () => HttpResponse.json(quizResponse)),
+
+  http.post("/api/auth/login", () =>
+    HttpResponse.json(authResponse),
+  ),
+
+  // QUIZ
+
+  http.get("/api/quiz", () =>
+    HttpResponse.json(quizResponse),
+  ),
+
   http.post("/api/quiz/answers", () =>
     HttpResponse.json(quizSubmissionResponse),
   ),
-  http.post("/api/sessions", () => HttpResponse.json(sessionDetail)),
-  http.post("/api/sessions/:sessionId/messages", () =>
-    HttpResponse.json(chatResponse),
-  ),
-  http.post("/api/sessions/:sessionId/advice", () =>
-    HttpResponse.json(adviceResponse),
-  ),
-  http.post("/api/sessions/:sessionId/approve", () =>
-    HttpResponse.json({
-      session_id: "S001",
-      status: "approved",
-      approval_date: "2026-12-05T10:00:00Z",
-    }),
-  ),
-  http.post("/api/sessions/:sessionId/reject", () =>
-    HttpResponse.json({
-      session_id: "S001",
-      status: "rejected",
+
+  // CREATE SESSION
+
+  http.post("/api/sessions", async ({ request }) => {
+    const body = (await request.json()) as {
+      name?: string;
+      context_paragraph?: string;
+      decision_text?: string;
+      options?: string[];
+    };
+
+    const number = getNextSessionNumber();
+
+    const sessionId = `S${String(number).padStart(3, "0")}`;
+    const decisionId = `D${String(number).padStart(3, "0")}`;
+
+    saveNextSessionNumber(number + 1);
+
+    const now = new Date().toISOString();
+
+    const newSession: MockSession = {
+      session_id: sessionId,
+      decision_id: decisionId,
+      name: body.name ?? "New Decision",
+      context_paragraph: body.context_paragraph ?? "",
+      decision_text:
+        body.decision_text ??
+        body.context_paragraph ??
+        body.name ??
+        "New decision",
+      options: body.options ?? [],
+      decision_date: now,
+      status: "pending",
+      reminder_due: false,
       approval_date: null,
-    }),
+      saved_chat: [
+        {
+          role: "system",
+          text:
+            "Welcome! I'm here to help you explore your decision. Let's take a closer look at your thoughts, feelings, and the factors influencing your choices.",
+          created_at: now,
+        },
+      ],
+    };
+
+    updateSession(newSession);
+
+    return HttpResponse.json(newSession, { status: 201 });
+  }),
+
+  // GET ALL SESSIONS
+
+  http.get("/api/sessions", () => {
+    const sessions = loadSessions();
+
+    return HttpResponse.json({
+      sessions: sessions.map(getSessionSummary),
+    });
+  }),
+
+  // GET ONE SESSION
+
+  http.get("/api/sessions/:sessionId", ({ params }) => {
+    const sessionId = String(params.sessionId);
+    const session = getSession(sessionId);
+
+    if (!session) {
+      return HttpResponse.json(
+        { detail: "Session not found" },
+        { status: 404 },
+      );
+    }
+
+    return HttpResponse.json(session);
+  }),
+
+  // SEND MESSAGE
+
+  http.post(
+    "/api/sessions/:sessionId/messages",
+    async ({ params, request }) => {
+      const sessionId = String(params.sessionId);
+      const session = getSession(sessionId);
+
+      if (!session) {
+        return HttpResponse.json(
+          { detail: "Session not found" },
+          { status: 404 },
+        );
+      }
+
+      if (session.status !== "pending") {
+        return HttpResponse.json(
+          { detail: "This session is already closed." },
+          { status: 409 },
+        );
+      }
+
+      const body = (await request.json()) as {
+        message?: string;
+      };
+
+      const messageText = body.message?.trim();
+
+      if (!messageText) {
+        return HttpResponse.json(
+          { detail: "Message is required." },
+          { status: 422 },
+        );
+      }
+
+      const now = new Date().toISOString();
+
+      const userMessage: ChatMessage = {
+        role: "user",
+        text: messageText,
+        created_at: now,
+      };
+
+      const userMessageCount =
+        session.saved_chat.filter((msg) => msg.role === "user").length + 1;
+
+      const assistantMessage: ChatMessage = {
+        role: "system",
+        text: getAssistantReply(messageText, userMessageCount),
+        created_at: new Date(Date.now() + 1000).toISOString(),
+      };
+
+      session.saved_chat.push(userMessage, assistantMessage);
+
+      // Consider the session ready after at least 3 user messages.
+      const readyToConsolidate =
+        session.saved_chat.filter((msg) => msg.role === "user").length >= 3;
+
+      updateSession(session);
+
+      return HttpResponse.json({
+        user_message: userMessage,
+        assistant_message: assistantMessage,
+        ready_to_consolidate: readyToConsolidate,
+      });
+    },
   ),
-  http.get("/api/sessions", () => HttpResponse.json(sessionListResponse)),
-  http.get("/api/sessions/:sessionId", () =>
-    HttpResponse.json(sessionDetail),
+
+  // GET ADVICE
+
+  http.post("/api/sessions/:sessionId/advice", ({ params }) => {
+    const sessionId = String(params.sessionId);
+    const session = getSession(sessionId);
+
+    if (!session) {
+      return HttpResponse.json(
+        { detail: "Session not found" },
+        { status: 404 },
+      );
+    }
+
+    if (session.status !== "pending") {
+      return HttpResponse.json(
+        { detail: "This session is already closed." },
+        { status: 409 },
+      );
+    }
+
+    return HttpResponse.json({
+      ...adviceResponse,
+      options: session.options,
+    });
+  }),
+
+  // APPROVE
+
+  http.post("/api/sessions/:sessionId/approve", ({ params }) => {
+    const sessionId = String(params.sessionId);
+    const session = getSession(sessionId);
+
+    if (!session) {
+      return HttpResponse.json(
+        { detail: "Session not found" },
+        { status: 404 },
+      );
+    }
+
+    if (session.status !== "pending") {
+      return HttpResponse.json(
+        { detail: "This session is already closed." },
+        { status: 409 },
+      );
+    }
+
+    const approvalDate = new Date().toISOString();
+
+    session.status = "approved";
+    session.approval_date = approvalDate;
+
+    updateSession(session);
+
+    return HttpResponse.json({
+      session_id: session.session_id,
+      status: session.status,
+      approval_date: approvalDate,
+    });
+  }),
+
+  // REJECT
+
+  http.post("/api/sessions/:sessionId/reject", ({ params }) => {
+    const sessionId = String(params.sessionId);
+    const session = getSession(sessionId);
+
+    if (!session) {
+      return HttpResponse.json(
+        { detail: "Session not found" },
+        { status: 404 },
+      );
+    }
+
+    if (session.status !== "pending") {
+      return HttpResponse.json(
+        { detail: "This session is already closed." },
+        { status: 409 },
+      );
+    }
+
+    session.status = "rejected";
+    session.approval_date = null;
+
+    updateSession(session);
+
+    return HttpResponse.json({
+      session_id: session.session_id,
+      status: session.status,
+      approval_date: null,
+    });
+  }),
+
+  // PROFILE
+
+  http.get("/api/profile", () =>
+    HttpResponse.json(profile),
   ),
-  http.get("/api/profile", () => HttpResponse.json(profile)),
-  http.get("/api/profile/history", () => HttpResponse.json(historyResponse)),
-  http.delete("/api/me", () => HttpResponse.json({ deleted: true })),
+
+  http.get("/api/profile/history", () =>
+    HttpResponse.json(historyResponse),
+  ),
+
+  // DELETE ACCOUNT
+
+  http.delete("/api/me", () =>
+    HttpResponse.json({ deleted: true }),
+  ),
 ];
