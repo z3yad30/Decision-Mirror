@@ -138,52 +138,75 @@ if (!localStorage.getItem(STORAGE_KEY)) {
 
 const profile = {
   traits: [
-    {
-      trait_id: "T01",
-      score: 0.68,
-      confidence: 0.7,
-      status: "sufficient",
-      n_observations_used: 3,
-    },
-    {
-      trait_id: "T02",
-      score: 0.54,
-      confidence: 0.6,
-      status: "sufficient",
-      n_observations_used: 2,
-    },
-    {
-      trait_id: "T03",
-      score: 0.61,
-      confidence: 0.5,
-      status: "sufficient",
-      n_observations_used: 2,
-    },
-    {
-      trait_id: "T04",
-      score: 0.73,
-      confidence: 0.7,
-      status: "sufficient",
-      n_observations_used: 4,
-    },
-    {
-      trait_id: "T05",
-      score: 0.49,
-      confidence: null,
-      status: "insufficient",
-      n_observations_used: 1,
-    },
+    { trait_id: "T01", score: 0.68, confidence: 0.7, status: "sufficient", n_observations_used: 3 },
+    { trait_id: "T02", score: 0.54, confidence: 0.6, status: "sufficient", n_observations_used: 2 },
+    { trait_id: "T03", score: 0.61, confidence: 0.5, status: "sufficient", n_observations_used: 2 },
+    { trait_id: "T04", score: 0.73, confidence: 0.7, status: "sufficient", n_observations_used: 4 },
+    { trait_id: "T05", score: 0.49, confidence: null, status: "insufficient", n_observations_used: 1 },
     {
       trait_id: "T06",
-      score: 0.82,
-      confidence: 0.6,
-      tier: "moderate",
-      usable_count: 5,
-      shift_flag: false,
+      states: [
+        { trait_id: "T01", value: 0.82, tier: "strong", usable_count: 8, shift_flag: false },
+        { trait_id: "T02", value: 0.74, tier: "moderate", usable_count: 7, shift_flag: true },
+        { trait_id: "T03", value: null, tier: "hidden", usable_count: 3, shift_flag: false },
+        { trait_id: "T04", value: 0.69, tier: "moderate", usable_count: 6, shift_flag: false },
+        { trait_id: "T05", value: 0.91, tier: "strong", usable_count: 8, shift_flag: false },
+      ],
     },
   ],
-  description:
-    "A developing profile shaped by a small number of recorded decisions.",
+  description: "A developing profile shaped by a small number of recorded decisions.",
+  evidence_sources: [
+    {
+      source: "decision",
+      text: "I compared the long-term risk and chose the option that feels right.",
+      observations: [
+        {
+          trait_id: "T01",
+          score: 0.68,
+          confidence: 0.7,
+          evidence: ["the option that feels right"],
+        },
+        {
+          trait_id: "T02",
+          score: 0.54,
+          confidence: 0.6,
+          evidence: ["long-term risk"],
+        },
+        // The same quote as T01, cited by a second trait.
+        {
+          trait_id: "T03",
+          score: 0.61,
+          confidence: 0.5,
+          evidence: ["the option that feels right"],
+        },
+        // Partly overlaps T01's quote and fully contains T02's quote.
+        {
+          trait_id: "T04",
+          score: 0.73,
+          confidence: 0.65,
+          evidence: ["long-term risk and chose the option"],
+        },
+      ],
+    },
+    {
+      source: "quiz",
+      text: "I weigh the risk first.\nI go with what feels right.",
+      observations: [
+        {
+          trait_id: "T02",
+          score: 0.5,
+          confidence: 0.3,
+          evidence: ["I weigh the risk first."],
+        },
+        {
+          trait_id: "T01",
+          score: 0.6,
+          confidence: 0.3,
+          evidence: ["I go with what feels right."],
+        },
+      ],
+    },
+  ],
 } satisfies components["schemas"]["ProfileResponse"];
 
 // ==========================================
@@ -435,13 +458,6 @@ const historyResponse = {
       score: 0.49,
       confidence: 0.35,
     },
-    {
-      decision_id: "D004",
-      observed_at: "2026-12-01T10:00:00Z",
-      trait_id: "T06",
-      score: 0.82,
-      confidence: 0.6,
-    },
   ],
 } satisfies components["schemas"]["HistoryResponse"];
 
@@ -535,19 +551,14 @@ export const handlers = [
       status: "pending",
       reminder_due: false,
       approval_date: null,
-      saved_chat: [
-        {
-          role: "system",
-          text:
-            "Welcome! I'm here to help you explore your decision. Let's take a closer look at your thoughts, feelings, and the factors influencing your choices.",
-          created_at: now,
-        },
-      ],
+      // Chat.tsx renders its own welcome message, so a new session starts empty.
+      saved_chat: [],
     };
 
     updateSession(newSession);
 
-    return HttpResponse.json(newSession, { status: 201 });
+    // The contract specifies 200 for POST /api/sessions.
+    return HttpResponse.json(newSession, { status: 200 });
   }),
 
   // GET ALL SESSIONS
