@@ -176,6 +176,76 @@ def test_open_session_validates_input(env, request_):
     assert services.list_sessions(user_id).sessions == []
 
 
+def test_open_conversation_starts_with_the_assistant_and_is_idempotent(env):
+    user_id = make_user()
+    session = make_session(user_id)
+    assert session.saved_chat == []
+
+    opened = services.open_conversation(user_id, session.session_id)
+    assert [message.role for message in opened.saved_chat] == ["system"]
+    assert opened.saved_chat[0].text.strip()
+
+    again = services.open_conversation(user_id, session.session_id)
+    assert [message.text for message in again.saved_chat] == [
+        message.text for message in opened.saved_chat
+    ]
+
+
+def test_open_conversation_asks_the_elicitation_role_for_the_first_turn(env):
+    user_id = make_user()
+    session = make_session(user_id)
+
+    class Opening:
+        def next_turn(self, session, messages):
+            assert messages == []
+            return ElicitationTurn(
+                text="What matters most to you here?", ready_to_consolidate=False
+            )
+
+        def consolidate(self, session, messages):
+            raise AssertionError("consolidate must not run")
+
+    services.configure_services(
+        approval_pipeline=services._approval_pipeline,
+        elicitation=Opening(),
+        clock=env.clock,
+    )
+    detail = services.open_conversation(user_id, session.session_id)
+    assert [(message.role, message.text) for message in detail.saved_chat] == [
+        ("system", "What matters most to you here?")
+    ]
+
+
+def test_open_conversation_role_failure_is_retryable_and_saves_nothing(env):
+    class Failing:
+        def next_turn(self, session, messages):
+            raise TimeoutError("model down")
+
+    user_id = make_user()
+    session = make_session(user_id)
+    services.configure_services(
+        approval_pipeline=services._approval_pipeline,
+        elicitation=Failing(),
+        clock=env.clock,
+    )
+    with pytest.raises(services.RoleUnavailableError):
+        services.open_conversation(user_id, session.session_id)
+    assert services.get_session(user_id, session.session_id).saved_chat == []
+
+
+def test_open_conversation_is_user_scoped_and_only_for_pending_sessions(env):
+    owner, other = make_user(), make_user("b@example.com")
+    session = make_session(owner)
+
+    with pytest.raises(services.NotFoundError):
+        services.open_conversation(other, session.session_id)
+    assert services.get_session(owner, session.session_id).saved_chat == []
+
+    services.reject(owner, session.session_id, RejectRequest())
+    with pytest.raises(services.ConflictError):
+        services.open_conversation(owner, session.session_id)
+
+
 def test_get_session_is_user_scoped(env):
     owner, other = make_user(), make_user("b@example.com")
     session = make_session(owner)

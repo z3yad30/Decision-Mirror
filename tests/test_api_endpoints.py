@@ -234,6 +234,35 @@ def test_get_session_failure_other_user_and_unknown(env):
         assert response.status_code == 404
 
 
+# ---------------------------------------------- POST /sessions/{id}/opening
+
+
+def test_open_conversation_success_starts_with_the_assistant(env):
+    who = user(env)
+    session = open_session(env, who)
+    response = env.client.post(
+        f"/sessions/{session['session_id']}/opening", headers=who["headers"]
+    )
+    assert response.status_code == 200
+    chat = response.json()["saved_chat"]
+    assert [message["role"] for message in chat] == ["system"]
+    assert chat[0]["text"].strip()
+
+    again = env.client.post(
+        f"/sessions/{session['session_id']}/opening", headers=who["headers"]
+    )
+    assert again.status_code == 200
+    assert again.json()["saved_chat"] == chat
+
+
+def test_open_conversation_failure_unknown_session_and_no_token(env):
+    who = user(env)
+    missing = env.client.post("/sessions/ses-missing/opening", headers=who["headers"])
+    assert missing.status_code == 404
+    session = open_session(env, who)
+    assert env.client.post(f"/sessions/{session['session_id']}/opening").status_code == 401
+
+
 # ------------------------------------------------- POST /sessions/{id}/messages
 
 
@@ -544,7 +573,7 @@ def test_every_route_is_covered_by_this_file():
         if isinstance(route, APIRoute)
         for method in route.methods - {"HEAD", "OPTIONS"}
     }
-    assert len(routes) == 14
+    assert len(routes) == 15
 
 
 def test_openapi_documents_errors_for_every_authenticated_route():

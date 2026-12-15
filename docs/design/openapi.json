@@ -1882,6 +1882,73 @@
         "summary": "Send Message"
       }
     },
+    "/sessions/{session_id}/opening": {
+      "post": {
+        "operationId": "open_conversation_sessions__session_id__opening_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Open Conversation"
+      }
+    },
     "/sessions/{session_id}/reject": {
       "post": {
         "operationId": "reject_sessions__session_id__reject_post",

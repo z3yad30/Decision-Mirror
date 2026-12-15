@@ -56,7 +56,7 @@ def test_every_service_is_implemented_and_login_stays_wired_to_auth():
     }
     expected = {
         "register", "login", "get_quiz", "submit_quiz", "open_session",
-        "get_session", "send_message", "get_advice", "approve", "reject",
+        "open_conversation", "get_session", "send_message", "get_advice", "approve", "reject",
         "list_sessions", "get_history", "delete_account", "get_profile",
         "configure_store", "configure_services",
     }
@@ -146,6 +146,7 @@ def test_auth_routes_work_and_every_other_route_requires_a_token(tmp_path, monke
         ("GET", "/quiz"),
         ("POST", "/quiz/answers"),
         ("POST", "/sessions"),
+        ("POST", "/sessions/{session_id}/opening"),
         ("POST", "/sessions/{session_id}/messages"),
         ("POST", "/sessions/{session_id}/advice"),
         ("POST", "/sessions/{session_id}/approve"),

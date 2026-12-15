@@ -180,6 +180,17 @@ def open_session(request: schemas.OpenSessionRequest, user_id: str = Depends(get
 
 
 @app.post(
+    "/sessions/{session_id}/opening",
+    responses=_AUTHED_ERRORS,
+    response_model=schemas.SessionDetailResponse,
+)
+def open_conversation(
+    session_id: str, user_id: str = Depends(get_current_user)
+) -> schemas.SessionDetailResponse:
+    return _call_service(services.open_conversation, user_id, session_id)
+
+
+@app.post(
     "/sessions/{session_id}/messages",
     responses=_AUTHED_ERRORS,
     response_model=schemas.ChatResponse,

@@ -383,6 +383,44 @@ def open_session(
     return _detail(_find_session(user_id, session_id), now)
 
 
+def open_conversation(user_id: str, session_id: str) -> SessionDetailResponse:
+    """Start the conversation: the assistant asks the first question.
+
+    The assistant already has the session's context and options, so the person
+    does not have to write an opening message to get it talking. Idempotent: a
+    session that already has messages is returned unchanged, so a reload or a
+    retry never duplicates the opening turn.
+    """
+    session = _find_session(user_id, session_id)
+    if session.status != SessionStatus.PENDING:
+        raise ConflictError("Only pending sessions can be opened")
+    store = _service_store()
+    if store.list_chat_messages(user_id, session_id):
+        return _detail(session, _clock())
+
+    try:
+        turn = _elicitation.next_turn(session, [])
+    except Exception as error:
+        raise RoleUnavailableError(
+            "The assistant could not open the conversation; retry"
+        ) from error
+
+    text = turn.text.strip()
+    if not text:
+        return _detail(session, _clock())
+
+    opened_at = _clock().replace(microsecond=0)
+    store.append_chat_message(
+        user_id,
+        session_id,
+        f"msg-{0:06d}-{uuid4().hex[:12]}",
+        "system",
+        text,
+        opened_at.isoformat(),
+    )
+    return _detail(_find_session(user_id, session_id), opened_at)
+
+
 def send_message(
     user_id: str, session_id: str, request: SendMessageRequest
 ) -> ChatResponse:
