@@ -177,7 +177,7 @@ export function Chat() {
 
     const message = input.trim();
 
-    if (!message || !sessionId || sending || readyToConsolidate) {
+    if (!message || !sessionId || sending) {
       return;
     }
 
@@ -233,7 +233,7 @@ export function Chat() {
 
   // Request advice from the API
   async function handleGetAdvice() {
-    if (!sessionId || loadingAdvice || session?.status !== "pending") {
+    if (!sessionId || loadingAdvice) {
       return;
     }
 
@@ -508,7 +508,7 @@ export function Chat() {
               <button
                 type="button"
                 onClick={handleGetAdvice}
-                disabled={loadingAdvice || session?.status !== "pending"}
+                disabled={loadingAdvice}
                 className="flex items-center justify-center gap-2 rounded-xl bg-[var(--dm-primary)] px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Sparkles size={17} />
@@ -621,12 +621,12 @@ export function Chat() {
 
                   <div>
                     <h3 className="font-bold text-[var(--dm-ink)]">
-                      Ready for the next step!
+                      The interviewer has what it needs
                     </h3>
 
                     <p className="mt-1 text-sm leading-6 text-[var(--dm-ink-2)]">
-                      We've gathered enough reflections to move toward
-                      understanding your decision.
+                      Ask for advice whenever you are ready. You can keep
+                      writing here as well.
                     </p>
                   </div>
                 </div>
@@ -655,16 +655,8 @@ export function Chat() {
                       event.currentTarget.form?.requestSubmit();
                     }
                   }}
-                  placeholder={
-                    readyToConsolidate
-                      ? "Your reflection is ready for the next step."
-                      : "Share your thoughts..."
-                  }
-                  disabled={
-                    sending ||
-                    readyToConsolidate ||
-                    session?.status !== "pending"
-                  }
+                  placeholder="Share your thoughts..."
+                  disabled={sending || session?.status !== "pending"}
                   rows={1}
                   className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-3 text-sm text-[var(--dm-ink)] outline-none placeholder:text-[var(--dm-ink-2)] disabled:cursor-not-allowed"
                 />
@@ -672,10 +664,7 @@ export function Chat() {
                 <button
                   type="submit"
                   disabled={
-                    !input.trim() ||
-                    sending ||
-                    readyToConsolidate ||
-                    session?.status !== "pending"
+                    !input.trim() || sending || session?.status !== "pending"
                   }
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--dm-primary)] text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Send message"

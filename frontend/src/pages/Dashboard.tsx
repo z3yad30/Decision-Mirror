@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { BarChart3, Layers, Quote } from "lucide-react";
 
 import { api } from "../api/client";
@@ -11,6 +12,7 @@ import { Button } from "../components/ui/button";
 import { percent, traitColor, traitName } from "../lib/traits";
 
 type ProfileResponse = components["schemas"]["ProfileResponse"];
+type SessionSummary = components["schemas"]["SessionSummary"];
 type ProfileTrait = TraitUnion;
 type Tab = "traits" | "timeline" | "evidence";
 
@@ -44,6 +46,7 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [selectedTrait, setSelectedTrait] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("traits");
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -62,6 +65,16 @@ export function Dashboard() {
       setProfile(data);
       const first = data.traits.find((trait) => !isT06(trait));
       setSelectedTrait((current) => current ?? first?.trait_id ?? null);
+
+      // The decisions themselves, so the screen shows what produced the
+      // numbers instead of only the numbers.
+      const decisions = await api.GET("/sessions", {
+        headers: getAuthHeaders(),
+      });
+
+      if (decisions.data) {
+        setSessions(decisions.data.sessions);
+      }
     } catch {
       setError("We could not reach the server. Check your connection.");
     } finally {
@@ -80,9 +93,9 @@ export function Dashboard() {
     );
   }, [profile, selectedTrait]);
 
-  const decisionCount = useMemo(
-    () => profile?.evidence_sources.filter((s) => s.source === "decision").length ?? 0,
-    [profile],
+  const approvedCount = useMemo(
+    () => sessions.filter((session) => session.status === "approved").length,
+    [sessions],
   );
 
   if (loading) {
@@ -241,7 +254,10 @@ export function Dashboard() {
           {profile.traits.length} traits
         </span>
         <span className="dm-chip rounded-full px-3 py-1.5 text-xs font-semibold">
-          {decisionCount} decision{decisionCount === 1 ? "" : "s"}
+          {sessions.length} session{sessions.length === 1 ? "" : "s"}
+        </span>
+        <span className="dm-chip rounded-full px-3 py-1.5 text-xs font-semibold">
+          {approvedCount} approved
         </span>
       </div>
     </section>
@@ -315,6 +331,56 @@ export function Dashboard() {
               {traitRail()}
             </section>
           )}
+
+          <section className="dm-card dm-rise rounded-[26px] p-5">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="dm-eyebrow">Decisions</h2>
+              <Link
+                className="text-xs font-semibold text-[var(--dm-accent)] hover:underline"
+                to="/sessions/new"
+              >
+                Start one
+              </Link>
+            </div>
+
+            {sessions.length === 0 ? (
+              <p className="text-sm text-[var(--dm-ink-2)]">
+                No decisions yet. The profile is built from the reflection until
+                the first one is approved.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {sessions.map((session) => (
+                  <li key={session.session_id}>
+                    <Link
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] px-4 py-3 transition hover:border-[var(--dm-accent)]"
+                      to={`/sessions/${session.session_id}`}
+                    >
+                      <span className="text-sm font-semibold text-[var(--dm-ink)]">
+                        {session.name || "Untitled decision"}
+                      </span>
+
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
+                          session.status === "approved"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200"
+                            : session.status === "rejected"
+                              ? "bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200"
+                              : "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-100"
+                        }`}
+                      >
+                        {session.status}
+                      </span>
+
+                      <span className="ml-auto text-xs text-[var(--dm-ink-2)]">
+                        {session.options?.length ?? 0} options
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
       </div>
     </div>

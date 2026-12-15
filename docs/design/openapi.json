@@ -1,8 +1,46 @@
 {
   "components": {
     "schemas": {
+      "AdviceBasis": {
+        "description": "One piece of evidence the advice was built from.",
+        "properties": {
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "quiz",
+              "decision"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "text",
+          "evidence"
+        ],
+        "title": "AdviceBasis",
+        "type": "object"
+      },
       "AdviceResponse": {
         "properties": {
+          "basis": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceBasis"
+            },
+            "title": "Basis",
+            "type": "array"
+          },
           "options": {
             "items": {
               "type": "string"

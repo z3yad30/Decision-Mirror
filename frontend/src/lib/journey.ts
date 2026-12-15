@@ -1,6 +1,7 @@
 const TOKEN_KEY = "access_token";
 const QUIZ_DONE_KEY = "decision_mirror_quiz_complete";
 const ACCOUNT_KEY = "decision_mirror_has_account";
+const QUIZ_INDEX_KEY = "decision_mirror_quiz_index";
 
 export function getToken(): string | null {
   return (
@@ -17,6 +18,7 @@ export function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem("token");
   localStorage.removeItem(QUIZ_DONE_KEY);
+  localStorage.removeItem(QUIZ_INDEX_KEY);
 }
 
 /** True once an account has been created in this browser. */
@@ -44,4 +46,19 @@ export function markQuizComplete() {
 export function landingPath(): string {
   if (getToken()) return hasCompletedQuiz() ? "/dashboard" : "/quiz";
   return hasAccount() ? "/login" : "/signup";
+}
+
+/** The question the reflection was left on, so returning does not restart it. */
+export function savedQuizIndex(): number {
+  const stored = Number(localStorage.getItem(QUIZ_INDEX_KEY));
+
+  return Number.isFinite(stored) && stored > 0 ? Math.floor(stored) : 0;
+}
+
+export function saveQuizIndex(index: number) {
+  localStorage.setItem(QUIZ_INDEX_KEY, String(index));
+}
+
+export function clearQuizIndex() {
+  localStorage.removeItem(QUIZ_INDEX_KEY);
 }

@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, errorDetail } from "../api/client";
+import {
+  clearQuizIndex,
+  markQuizComplete,
+  saveQuizIndex,
+  savedQuizIndex,
+} from "../lib/journey";
 import type { components } from "../api/schema";
 import DecisionScenes from "../components/DecisionScenes";
-import { markQuizComplete } from "../lib/journey";
 
 type QuizQuestion = components["schemas"]["QuizQuestion"];
 type QuizSubmissionResponse =
@@ -93,7 +98,7 @@ export function Quiz() {
 
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(() => savedQuizIndex());
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -118,6 +123,9 @@ export function Quiz() {
 
         const loadedQuestions = data.questions;
         setQuestions(loadedQuestions);
+        setCurrentIndex((index) =>
+          Math.min(index, Math.max(loadedQuestions.length - 1, 0)),
+        );
 
         const savedProgress = localStorage.getItem(STORAGE_KEY);
 
@@ -199,6 +207,13 @@ export function Quiz() {
     }
   }
 
+  // Remember where the reflection was left, so coming back resumes it.
+  useEffect(() => {
+    if (questions.length > 0) {
+      saveQuizIndex(currentIndex);
+    }
+  }, [currentIndex, questions.length]);
+
   function goPrevious() {
     if (currentIndex > 0) {
       setCurrentIndex((previous) => previous - 1);
@@ -240,6 +255,7 @@ export function Quiz() {
 
       setResult(data);
       markQuizComplete();
+      clearQuizIndex();
       localStorage.removeItem(STORAGE_KEY);
 
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -324,6 +340,37 @@ export function Quiz() {
             </div>
           </div>
 
+          <div className="mt-6 mb-10 rounded-3xl border border-[var(--dm-line)] dm-surface p-6 text-center md:p-8">
+            <p className="text-2xl font-bold text-[var(--dm-ink)] md:text-3xl">
+              Your choices tell a story.
+            </p>
+            <p className="mt-2 text-[var(--dm-ink-2)]">
+              This is only the beginning of discovering it.
+            </p>
+
+            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard")}
+                className="w-full rounded-xl bg-[var(--dm-primary)] px-7 py-3.5 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:opacity-90 sm:w-auto"
+              >
+                See my profile →
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("/sessions/new")}
+                className="w-full rounded-xl border border-[var(--dm-line)] px-7 py-3.5 text-sm font-bold text-[var(--dm-ink)] transition hover:bg-[var(--dm-surface-2)] sm:w-auto"
+              >
+                Start a decision session
+              </button>
+            </div>
+
+            <p className="mt-3 text-xs text-[var(--dm-ink-2)]">
+              The profile is yours to look at now. A decision session is there
+              whenever you want to work through something.
+            </p>
+          </div>
           <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--dm-ink-2)]">
@@ -425,37 +472,6 @@ export function Quiz() {
             </p>
           </div>
 
-          <div className="mt-10 rounded-3xl border border-[var(--dm-line)] dm-surface p-6 text-center md:p-8">
-            <p className="text-2xl font-bold text-[var(--dm-ink)] md:text-3xl">
-              Your choices tell a story.
-            </p>
-            <p className="mt-2 text-[var(--dm-ink-2)]">
-              This is only the beginning of discovering it.
-            </p>
-
-            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => navigate("/dashboard")}
-                className="w-full rounded-xl bg-[var(--dm-primary)] px-7 py-3.5 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:opacity-90 sm:w-auto"
-              >
-                See my profile →
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate("/sessions/new")}
-                className="w-full rounded-xl border border-[var(--dm-line)] px-7 py-3.5 text-sm font-bold text-[var(--dm-ink)] transition hover:bg-[var(--dm-surface-2)] sm:w-auto"
-              >
-                Start a decision session
-              </button>
-            </div>
-
-            <p className="mt-3 text-xs text-[var(--dm-ink-2)]">
-              The profile is yours to look at now. A decision session is there
-              whenever you want to work through something.
-            </p>
-          </div>
         </div>
       </div>
     );

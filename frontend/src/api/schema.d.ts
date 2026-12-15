@@ -247,8 +247,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdviceBasis
+         * @description One piece of evidence the advice was built from.
+         */
+        AdviceBasis: {
+            /** Evidence */
+            evidence: string[];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "quiz" | "decision";
+            /** Text */
+            text: string;
+        };
         /** AdviceResponse */
         AdviceResponse: {
+            /** Basis */
+            basis?: components["schemas"]["AdviceBasis"][];
             /** Options */
             options: string[];
             /** Pattern */

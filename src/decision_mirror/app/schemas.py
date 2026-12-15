@@ -111,11 +111,22 @@ class RankedOption(BaseModel):
     justification: str
 
 
+class AdviceBasis(BaseModel):
+    """One piece of evidence the advice was built from."""
+
+    source: Literal["quiz", "decision"]
+    text: str
+    evidence: list[str]
+
+
 class AdviceResponse(BaseModel):
     pattern: str
     tension: str
     options: list[str] = Field(min_length=1)
     ranked_options: list[RankedOption]
+    # What the ranking rests on: the person's own words that fed the profile.
+    # Empty for a role that does not report its evidence.
+    basis: list[AdviceBasis] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_ranked_options(self) -> AdviceResponse:

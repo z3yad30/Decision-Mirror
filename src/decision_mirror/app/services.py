@@ -16,6 +16,7 @@ from decision_mirror.common.models import (
     TraitObservation,
 )
 from decision_mirror.app.schemas import (
+    AdviceBasis,
     AdviceResponse,
     ApproveRequest,
     AuthResponse,
@@ -469,6 +470,44 @@ def send_message(
     )
 
 
+def _advice_basis(user_id: str) -> list[AdviceBasis]:
+    """The person's own words behind the profile the advisor was given."""
+    store = _service_store()
+    basis: list[AdviceBasis] = []
+    for session in reversed(store.list_sessions(user_id)):
+        if session.status != SessionStatus.APPROVED:
+            continue
+        quotes = [
+            quote
+            for observation in session.observations
+            if observation.source == Source.DECISION
+            for quote in observation.evidence
+        ]
+        if quotes:
+            basis.append(
+                AdviceBasis(
+                    source="decision",
+                    text=session.decision_text,
+                    evidence=quotes[:6],
+                )
+            )
+    quiz_quotes = [
+        quote
+        for observation in store.list_user_observations(user_id)
+        if observation.source == Source.QUIZ
+        for quote in observation.evidence
+    ]
+    if quiz_quotes:
+        basis.append(
+            AdviceBasis(
+                source="quiz",
+                text="Your reflection answers",
+                evidence=quiz_quotes[:6],
+            )
+        )
+    return basis[:8]
+
+
 def get_advice(user_id: str, session_id: str) -> AdviceResponse:
     """Return the pattern, tension, and ranked options for a user's session."""
     session = _find_session(user_id, session_id)
@@ -486,7 +525,10 @@ def get_advice(user_id: str, session_id: str) -> AdviceResponse:
             if item.status == SessionStatus.APPROVED
         }
         relevant = [item for item in found if item.decision_id in owned]
-        return _advisor.advise(session, profile, relevant)
+        advice = _advisor.advise(session, profile, relevant)
+        # Say what the ranking rests on, so the advice can be read against the
+        # words it came from instead of on trust.
+        return advice.model_copy(update={"basis": _advice_basis(user_id)})
     except Exception as error:
         raise RoleUnavailableError("The advisor is unavailable; retry") from error
 

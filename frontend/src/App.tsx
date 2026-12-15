@@ -19,7 +19,12 @@ import { Login } from "./pages/Login";
 import { NewSession } from "./pages/NewSession";
 import { Quiz } from "./pages/Quiz";
 import { SignUp } from "./pages/SignUp";
-import { clearSession, getToken, landingPath } from "./lib/journey";
+import {
+  clearSession,
+  getToken,
+  hasCompletedQuiz,
+  landingPath,
+} from "./lib/journey";
 
 const appNavigation = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -129,7 +134,35 @@ function RequireAccount() {
     return <Navigate replace state={{ from: location.pathname }} to="/login" />;
   }
 
+  // Until the reflection is finished it is the only thing to do: no jumping to
+  // the profile or the history, and coming back lands on the same question.
+  if (!hasCompletedQuiz() && location.pathname !== "/quiz") {
+    return <Navigate replace to="/quiz" />;
+  }
+
   return <Outlet />;
+}
+
+/** The reflection has no navigation: one way forward, and sign out. */
+function ReflectionLayout() {
+  return (
+    <div className="min-h-screen text-[var(--dm-ink)]">
+      <header className="dm-panel">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:px-6">
+          <Brand />
+
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <SignOutButton />
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-6xl px-4 py-6 pb-16 md:px-6 md:py-8">
+        <Outlet />
+      </main>
+    </div>
+  );
 }
 
 export default function App() {
@@ -142,8 +175,11 @@ export default function App() {
         <Route element={<Login />} path="/login" />
 
         <Route element={<RequireAccount />}>
-          <Route element={<AppLayout />}>
+          <Route element={<ReflectionLayout />}>
             <Route element={<Quiz />} path="/quiz" />
+          </Route>
+
+          <Route element={<AppLayout />}>
             <Route element={<NewSession />} path="/sessions/new" />
             <Route element={<Chat />} path="/sessions/:sessionId" />
             <Route element={<Dashboard />} path="/dashboard" />
