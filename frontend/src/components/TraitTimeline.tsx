@@ -90,6 +90,7 @@ export interface TraitTimelineProps {
   initialPeriod?: HistoryPeriod;
   isSynthetic?: boolean;
   allowSyntheticPreview?: boolean;
+  flush?: boolean;
 }
 
 function getAuthHeaders(): Record<string, string> | undefined {
@@ -149,6 +150,7 @@ export function TraitTimeline({
   initialPeriod = "all",
   isSynthetic = false,
   allowSyntheticPreview = Boolean(import.meta.env.VITE_SHOW_SYNTHETIC_PREVIEW),
+  flush = false,
 }: TraitTimelineProps) {
   const [period, setPeriod] = useState<HistoryPeriod>(initialPeriod);
   const [fetchedEntries, setFetchedEntries] = useState<HistoryEntry[]>([]);
@@ -350,10 +352,20 @@ export function TraitTimeline({
   return (
     <section
       aria-label="Trait score timeline"
-      className="rounded-2xl border border-[var(--dm-line)] dm-surface p-4 shadow-sm sm:p-6"
+      className={
+        flush
+          ? ""
+          : "rounded-2xl border border-[var(--dm-line)] dm-surface p-4 shadow-sm sm:p-6"
+      }
     >
-      <div className="flex flex-col gap-4 border-b border-[var(--dm-line)] pb-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+      <div
+        className={
+          flush
+            ? "flex flex-wrap items-center justify-end gap-2"
+            : "flex flex-col gap-4 border-b border-[var(--dm-line)] pb-4 sm:flex-row sm:items-start sm:justify-between"
+        }
+      >
+        <div className={flush ? "hidden" : ""}>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold text-[var(--dm-ink)]">
               Trait Timeline

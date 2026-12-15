@@ -204,7 +204,7 @@ export function Dashboard() {
       />
 
       <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-        <div className="max-w-2xl">
+        <div className="max-w-2xl pr-24 md:pr-0">
           <p className="dm-eyebrow">Decision profile</p>
 
           <h1 className="dm-display dm-display-xl mt-3 text-[var(--dm-ink)]">
@@ -217,7 +217,8 @@ export function Dashboard() {
         </div>
 
         {selectedTrait && (
-          <div className="flex items-center gap-4 md:flex-col md:items-center md:gap-2">
+          <div className="pointer-events-none absolute right-4 top-4 origin-top-right scale-[0.62] md:pointer-events-auto md:static md:scale-100">
+            <div className="flex flex-col items-center gap-2">
             <TraitRing
               color={traitColor(selectedTrait)}
               delay={0.25}
@@ -227,9 +228,10 @@ export function Dashboard() {
                 profile.traits.find((t) => t.trait_id === selectedTrait) as ProfileTrait,
               )}
             />
-            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--dm-ink-2)]">
-              {traitName(selectedTrait)}
-            </p>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--dm-ink-2)]">
+                {traitName(selectedTrait)}
+              </p>
+            </div>
           </div>
         )}
       </div>
@@ -286,7 +288,7 @@ export function Dashboard() {
             style={{ "--delay": "0.2s" } as React.CSSProperties}
           >
             <h2 className="dm-eyebrow mb-4">Trait history</h2>
-            <TraitTimeline />
+            <TraitTimeline flush />
           </section>
 
           <section
