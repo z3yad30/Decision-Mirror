@@ -5,9 +5,10 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { apiBaseUrl } from "./api/client";
 import "./index.css";
+import "./theme.css";
 
 async function startApp() {
-  if (import.meta.env.DEV && apiBaseUrl === "/api") {
+  if (import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS === "true" && apiBaseUrl === "/api") {
     const { worker } = await import("./mocks/browser");
     await worker.start({ onUnhandledFrame: "bypass" });
   }
