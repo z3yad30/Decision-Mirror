@@ -6,13 +6,13 @@ Decision Mirror is a research project for turning decision narratives and onboar
 
 From the repository root, create and activate a virtual environment, then install the pinned dependencies:
 
-```powershell
+```bat
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.venv\Scripts\activate.bat
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip install -e .
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+if not exist .env copy .env.example .env
 ```
 
 Set `GROQ_API_KEY` in `.env` before running any code that calls the Groq API. Do not commit `.env`.
@@ -26,22 +26,23 @@ For a complete onboarding and handoff, see the [project guide](./docs/PROJECT_GU
 
 Regenerate the tree:
 
-```powershell
+```bat
 python scripts/update_file_structure.py
 ```
 
 Run the test suite:
 
-```powershell
+```bat
 pytest -q
 ```
 
 ## Day 0 application contracts
 
-The Phase 1 API skeleton is in `src/decision_mirror/app/api.py`; every route
-below currently returns HTTP 501. Request and response models are in
-`src/decision_mirror/app/schemas.py`, and the exported contract is
-`docs/design/openapi.json`.
+The API is in `src/decision_mirror/app/api.py`. Request and response models
+are in `src/decision_mirror/app/schemas.py`, and the exported contract is
+`docs/design/openapi.json`. Every route needs a bearer token except register
+and login; the chat, advice and description routes answer 503 when no model
+client is configured.
 
 | Method | Route |
 |---|---|
@@ -49,6 +50,7 @@ below currently returns HTTP 501. Request and response models are in
 | POST | `/auth/login` |
 | POST | `/quiz/answers` |
 | POST | `/sessions` |
+| POST | `/sessions/{session_id}/opening` |
 | POST | `/sessions/{session_id}/messages` |
 | POST | `/sessions/{session_id}/advice` |
 | POST | `/sessions/{session_id}/approve` |
@@ -66,6 +68,7 @@ register(request: RegisterRequest) -> AuthResponse
 login(email: str, password: str) -> AuthResponse
 submit_quiz(user_id: str, request: QuizSubmissionRequest) -> QuizSubmissionResponse
 open_session(user_id: str, request: OpenSessionRequest) -> SessionDetailResponse
+open_conversation(user_id: str, session_id: str) -> SessionDetailResponse
 send_message(user_id: str, session_id: str, request: SendMessageRequest) -> ChatResponse
 get_advice(user_id: str, session_id: str) -> AdviceResponse
 approve(user_id: str, session_id: str, request: ApproveRequest) -> SessionActionResponse
@@ -89,40 +92,53 @@ defines it.
 
 Export or check the OpenAPI contract from the repository root:
 
-```powershell
+```bat
 python scripts/export_openapi.py
 python scripts/export_openapi.py --check
 ```
 
 Regenerate the frontend API client:
 
-```powershell
+```bat
 cd frontend
 npm run generate:api
 ```
 
 Run the frontend:
 
-```powershell
+```bat
 cd frontend
 npm run dev
 ```
 
-By default that dev server answers every API call from the MSW fixtures in
-`frontend/src/mocks`, so it shows a populated profile and a sample session
-without an account. To run the real journey, start the API and point the
-frontend at it:
+The dev server talks to the real API. Start the API first; the frontend looks
+for it at `http://127.0.0.1:8000` unless `VITE_API_BASE_URL` says otherwise.
+There is no mock fallback: if the API is not answering, the app says so in a
+banner at the bottom of the screen instead of showing made-up data.
 
-```powershell
+```bat
 # terminal 1, from the repository root
-.\.venv\Scripts\Activate.ps1
+.venv\Scripts\activate.bat
 python -m uvicorn decision_mirror.app.api:app --port 8000
 ```
 
-```powershell
+```bat
 # terminal 2, from the frontend folder
 cd frontend
-$env:VITE_API_BASE_URL = "http://127.0.0.1:8000"
+npm run dev
+```
+
+Set `VITE_API_BASE_URL` in the same shell if the API lives somewhere else:
+
+```bat
+set VITE_API_BASE_URL=http://127.0.0.1:8000
+```
+
+Fixtures are opt-in for frontend work without a backend. Everything is made up
+in that mode, and the app says so:
+
+```bat
+set VITE_USE_MOCK=true
 npm run dev
 ```
 
@@ -136,47 +152,53 @@ With both processes running, open http://localhost:5173 and follow the journey:
 1. **Sign up** (`/signup`): email, a password of 8-128 characters, read the
    privacy notice, tick the agreement box and choose *Create Account*. The
    access token is kept in the browser and every later request carries it.
+   A first visit opens here; after that the app opens on sign-in.
 2. **Reflection** (`/quiz`): 25 questions, one per screen, with progress saved
-   locally. *Complete reflection* submits the answers and shows the initial
-   observations per trait.
-3. **Start a decision session**: the button at the end of the reflection opens
-   `/sessions/new`. Describe the situation, add at least two options and submit.
-4. **Conversation** (`/sessions/<session id>`): the interviewer asks follow-up
-   questions; *Get Advice* returns the advice card with the ranked options.
-5. **Approve or reject**: the decision changes status, and an approved decision
+   locally. *Complete reflection* stores every answer on the server and shows
+   one observation per answered question, with the count stated above them.
+3. **Two ways on**: *See my profile* opens `/dashboard`; *Start a decision
+   session* opens `/sessions/new`. The profile is never behind the chat.
+4. **Start a session** (`/sessions/new`): describe the situation, add at least
+   two options and submit. The assistant writes the first message from that
+   context, so the conversation opens with its question, not with yours.
+5. **Conversation** (`/sessions/<session id>`): reply to the interviewer;
+   *Get Advice* returns the advice card with the ranked options. Every message
+   is stored on the server, so closing the tab and coming back keeps it.
+6. **Approve or reject**: the decision changes status, and an approved decision
    feeds the profile.
-6. **Dashboard** (`/dashboard`) and **History** (`/history`): traits,
-   confidence, the trait timeline, evidence quotes and every saved session.
+7. **Dashboard** (`/dashboard`) and **History** (`/history`): traits,
+   confidence, the trait timeline and evidence quotes; every session with its
+   saved conversation, and a link back into any session that is not finished.
+   Both are in the header on every signed-in screen.
 
 A returning user signs in at `/login`; *Sign out* clears the token and returns
-to the sign-up screen. A visitor without a token is sent to sign-up instead of
-seeing an empty profile, and a signed-in user who has not finished the
-reflection is sent to the quiz.
+to sign-in, not to sign-up. A visitor without a token is sent to sign-in, and a
+signed-in user who has not finished the reflection is sent to the quiz.
 
 ## Run the tests
 
 Backend, from the repository root with the virtual environment active:
 
-```powershell
+```bat
 pytest -q
 ```
 
 Frontend type check plus production build, from the `frontend` folder:
 
-```powershell
+```bat
 npm run build
 ```
 
 Build the frontend:
 
-```powershell
+```bat
 cd frontend
 npm run build
 ```
 
 Run the test suite from the repository root:
 
-```powershell
+```bat
 pytest -q
 ```
 
@@ -189,7 +211,7 @@ Activate `.venv`, configure `GROQ_API_KEY` in `.env`, and repeat each command
 until it prints `RUN COMPLETE`. The runner handles at most 10 items per
 invocation and resumes from saved progress:
 
-```powershell
+```bat
 python scripts/run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev
 ```
 
@@ -204,7 +226,7 @@ existing runs.
 To run a new held-out extraction (API call; do not use to reproduce the stored
 evaluation):
 
-```powershell
+```bat
 python scripts/run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split heldout --batch-size 10
 ```
 
@@ -214,7 +236,7 @@ The held-out split contains 56 items, so repeat the command until `RUN COMPLETE`
 Check progress without an API call or preview the next batch with
 `--status` or `--dry-run`:
 
-```powershell
+```bat
 python scripts/run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --status
 python scripts/run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --dry-run
 ```
@@ -228,7 +250,7 @@ per-set invocation counts, retry behavior, and output locations are in
 Evaluate saved responses offline (no API calls), then compare two runs on their
 common items:
 
-```powershell
+```bat
 python scripts/evaluate_run.py --run-id <run_id>
 python scripts/compare_runs.py <run_a> <run_b>
 ```
@@ -242,7 +264,7 @@ New extraction runs also write schema-shaped pipeline envelopes to
 `raw_responses.jsonl` evidence format is unchanged. For post-hoc analyses of
 the three saved runs, without API calls or changes to headline metrics, run:
 
-```powershell
+```bat
 python scripts/evaluate_supplementary.py
 ```
 
@@ -281,7 +303,7 @@ and the [profile-aggregation handoff](./docs/tasks/task-4-llm-extraction/07_hand
 The report's reproduction section gives the exact fresh-clone commands; the
 core offline evaluation commands are:
 
-```powershell
+```bat
 python scripts/evaluate_run.py --run-id v2.0__openai-gpt-oss-120b__all-dev__5825600d
 python scripts/evaluate_run.py --run-id v2.0__openai-gpt-oss-120b__all-heldout__5825600d
 python scripts/build_task4_report.py
@@ -309,12 +331,12 @@ supplementary addendum. No API key is needed for this reproduction.
 
 ### Task 5 commands
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe scripts\make_synthetic_users.py --seed 42
-.\.venv\Scripts\python.exe scripts\build_quiz_content.py
-.\.venv\Scripts\python.exe scripts\check_secrets.py
-.\.venv\Scripts\python.exe -m pytest -q tests/test_gate1_profile_engine.py
+```bat
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe scripts\make_synthetic_users.py --seed 42
+.venv\Scripts\python.exe scripts\build_quiz_content.py
+.venv\Scripts\python.exe scripts\check_secrets.py
+.venv\Scripts\python.exe -m pytest -q tests/test_gate1_profile_engine.py
 ```
 
 ### Task 5 repository layout
@@ -337,7 +359,7 @@ F3 is the human evaluation of the Elicitation, Advisor and Describer roles:
 15 to 20 outputs per role, generated with the real model from synthetic and
 real sessions, in batches that resume where the Groq limit stopped them.
 
-```powershell
+```bat
 python scripts/generate_role_samples.py --status
 python scripts/generate_role_samples.py --role all --source synthetic --dry-run
 python scripts/generate_role_samples.py --role all --source synthetic --batch-size 5
@@ -359,7 +381,7 @@ known limits are in [`evaluation/roles/README.md`](./evaluation/roles/README.md)
 - `data/processed/` contains the fixed seed-42 split, the unified evaluation
   set, and its SHA-256 manifest. Rebuild the evaluation set and manifest with:
 
-  ```powershell
+  ```bat
   python scripts/build_eval_set.py
   ```
 
@@ -376,7 +398,7 @@ The field tables, semantic rules, and malformed-output policy are documented in
 [`02_output_spec.md`](./docs/tasks/task-4-llm-extraction/02_output_spec.md).
 Validate a JSON instance against a schema with:
 
-```powershell
+```bat
 python -c "import json, jsonschema; jsonschema.validate(json.load(open(r'payload.json', encoding='utf-8')), json.load(open(r'schemas/extraction_input.schema.json', encoding='utf-8')))"
 ```
 

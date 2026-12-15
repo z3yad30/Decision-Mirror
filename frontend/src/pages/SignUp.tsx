@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, errorDetail } from "../api/client";
+import { markAccountCreated } from "../lib/journey";
 import { PrivacyNotice } from "../components/PrivacyNotice";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { Button } from "../components/ui/button";
@@ -39,12 +40,17 @@ export function SignUp() {
       });
 
       if (error || !data) {
-        setErrorMessage("Registration failed. Please try again.");
+        setErrorMessage(
+          errorDetail(error, "Registration failed. Please try again."),
+        );
         return;
       }
 
       // Save the access token after successful registration
       localStorage.setItem("access_token", data.access_token);
+
+      // From now on this browser has an account, so it opens on sign-in.
+      markAccountCreated();
 
       setSuccessMessage(
         `Account created successfully! Your user ID is ${data.user_id}.`,

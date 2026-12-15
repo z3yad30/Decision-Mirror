@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api } from "../api/client";
+import { api, errorDetail } from "../api/client";
 import AdviceCard from "../components/AdviceCard";
 import { Send, Sparkles, ArrowLeft, MessageCircle } from "lucide-react";
 
@@ -51,8 +51,47 @@ export function Chat() {
   const [decisionMessage, setDecisionMessage] = useState("");
   const [readyToConsolidate, setReadyToConsolidate] = useState(false);
   const [advice, setAdvice] = useState<AdviceData | null>(null);
+  const [openingChat, setOpeningChat] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * Ask the API to open the conversation. The assistant already has the
+   * session's context, so it writes the first message; the person does not.
+   */
+  async function startConversation() {
+    if (!sessionId || openingChat) {
+      return;
+    }
+
+    setOpeningChat(true);
+
+    try {
+      const { data, error: apiError } = await api.POST(
+        "/sessions/{session_id}/opening",
+        { params: { path: { session_id: sessionId } } },
+      );
+
+      if (apiError || !data) {
+        setError(
+          errorDetail(
+            apiError,
+            "The assistant could not open this conversation. Is the API running?",
+          ),
+        );
+        return;
+      }
+
+      setError("");
+      setMessages(data.saved_chat ?? []);
+    } catch {
+      setError(
+        "We could not reach the server, so the assistant has not opened the conversation.",
+      );
+    } finally {
+      setOpeningChat(false);
+    }
+  }
 
   // Load session details and restore previous chat state
   useEffect(() => {
@@ -87,8 +126,14 @@ export function Chat() {
         }
 
         if (!cancelled) {
+          const savedMessages = data.saved_chat ?? [];
+
           setSession(data);
-          setMessages(data.saved_chat ?? []);
+          setMessages(savedMessages);
+
+          if (savedMessages.length === 0 && data.status === "pending") {
+            void startConversation();
+          }
 
           // Restore chat readiness after refresh
           const savedReadyState = localStorage.getItem(
@@ -474,20 +519,33 @@ export function Chat() {
             {/* Messages */}
             <div className="flex-1 space-y-6 overflow-y-auto bg-[var(--dm-surface-2)] p-5 md:p-7">
 
-              {/* Welcome Message */}
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--dm-chip)] text-[var(--dm-accent)]">
-                  <Sparkles size={17} />
-                </div>
+              {/* The assistant opens the conversation itself; until it does,
+                  say so instead of printing a canned greeting. */}
+              {messages.length === 0 && session?.status === "pending" && (
+                <div className="flex items-start gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--dm-chip)] text-[var(--dm-accent)]">
+                    <Sparkles size={17} />
+                  </div>
 
-                <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-[var(--dm-line)] dm-surface p-4 shadow-sm">
-                  <p className="text-sm leading-7 text-[var(--dm-ink-2)]">
-                    Welcome! I'm here to help you explore your decision.
-                    Let's take a closer look at your thoughts, feelings,
-                    and the factors influencing your choices.
-                  </p>
+                  <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-[var(--dm-line)] dm-surface p-4 shadow-sm">
+                    <p className="text-sm leading-7 text-[var(--dm-ink-2)]">
+                      {openingChat
+                        ? "Reading your context and writing the first question..."
+                        : "The assistant has not opened this conversation yet."}
+                    </p>
+
+                    {!openingChat && (
+                      <button
+                        type="button"
+                        onClick={() => void startConversation()}
+                        className="mt-3 rounded-lg bg-[var(--dm-primary)] px-4 py-2 text-xs font-bold text-white transition hover:opacity-90"
+                      >
+                        Open the conversation
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Conversation History */}
               {messages.map((message, index) => {

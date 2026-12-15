@@ -9,6 +9,7 @@ import {
 } from "react-router-dom";
 import { History as HistoryIcon, LayoutDashboard, LogOut, Plus } from "lucide-react";
 
+import { ApiStatusBanner } from "./components/ApiStatusBanner";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Button } from "./components/ui/button";
 import { Chat } from "./pages/Chat";
@@ -46,7 +47,7 @@ function SignOutButton() {
       title="Sign out"
       onClick={() => {
         clearSession();
-        navigate("/signup", { replace: true });
+        navigate("/login", { replace: true });
       }}
       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--dm-ink-2)] transition hover:bg-[var(--dm-surface-2)] hover:text-[var(--dm-ink)]"
     >
@@ -55,7 +56,10 @@ function SignOutButton() {
   );
 }
 
-/** Signed-in shell for the profile screens: the only place with full navigation. */
+/**
+ * The signed-in shell. The same navigation is on every screen, so the profile,
+ * the history and a new decision are always one click away.
+ */
 function AppLayout() {
   return (
     <div className="min-h-screen text-[var(--dm-ink)]">
@@ -110,35 +114,7 @@ function AppLayout() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-4 py-6 md:px-6 md:py-8">
-        <Outlet />
-      </main>
-    </div>
-  );
-}
-
-/** Signed-in shell for the journey itself: one way out, no jumping ahead. */
-function JourneyLayout() {
-  return (
-    <div className="min-h-screen text-[var(--dm-ink)]">
-      <header className="dm-panel">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:px-6">
-          <Brand />
-
-          <div className="flex items-center gap-2">
-            <NavLink
-              className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--dm-ink-2)] transition hover:bg-[var(--dm-surface-2)] hover:text-[var(--dm-ink)]"
-              to="/dashboard"
-            >
-              Dashboard
-            </NavLink>
-
-            <ThemeToggle />
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto w-full max-w-6xl px-4 py-6 md:px-6 md:py-8">
+      <main className="mx-auto w-full max-w-6xl px-4 py-6 pb-16 md:px-6 md:py-8 md:pb-20">
         <Outlet />
       </main>
     </div>
@@ -158,25 +134,26 @@ function RequireAccount() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route element={<SignUp />} path="/signup" />
-      <Route element={<Login />} path="/login" />
+    <>
+      <ApiStatusBanner />
 
-      <Route element={<RequireAccount />}>
-        <Route element={<JourneyLayout />}>
-          <Route element={<Quiz />} path="/quiz" />
-          <Route element={<NewSession />} path="/sessions/new" />
-          <Route element={<Chat />} path="/sessions/:sessionId" />
+      <Routes>
+        <Route element={<SignUp />} path="/signup" />
+        <Route element={<Login />} path="/login" />
+
+        <Route element={<RequireAccount />}>
+          <Route element={<AppLayout />}>
+            <Route element={<Quiz />} path="/quiz" />
+            <Route element={<NewSession />} path="/sessions/new" />
+            <Route element={<Chat />} path="/sessions/:sessionId" />
+            <Route element={<Dashboard />} path="/dashboard" />
+            <Route element={<History />} path="/history" />
+          </Route>
         </Route>
 
-        <Route element={<AppLayout />}>
-          <Route element={<Dashboard />} path="/dashboard" />
-          <Route element={<History />} path="/history" />
-        </Route>
-      </Route>
-
-      <Route element={<Navigate replace to={landingPath()} />} path="/" />
-      <Route element={<Navigate replace to={landingPath()} />} path="*" />
-    </Routes>
+        <Route element={<Navigate replace to={landingPath()} />} path="/" />
+        <Route element={<Navigate replace to={landingPath()} />} path="*" />
+      </Routes>
+    </>
   );
 }

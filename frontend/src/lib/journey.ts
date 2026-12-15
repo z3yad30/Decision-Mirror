@@ -1,5 +1,6 @@
 const TOKEN_KEY = "access_token";
 const QUIZ_DONE_KEY = "decision_mirror_quiz_complete";
+const ACCOUNT_KEY = "decision_mirror_has_account";
 
 export function getToken(): string | null {
   return (
@@ -11,10 +12,20 @@ export function setToken(token: string) {
   localStorage.setItem(TOKEN_KEY, token);
 }
 
+/** Signing out keeps the account marker: the next visit is a sign-in, not a sign-up. */
 export function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem("token");
   localStorage.removeItem(QUIZ_DONE_KEY);
+}
+
+/** True once an account has been created in this browser. */
+export function hasAccount(): boolean {
+  return localStorage.getItem(ACCOUNT_KEY) === "true";
+}
+
+export function markAccountCreated() {
+  localStorage.setItem(ACCOUNT_KEY, "true");
 }
 
 export function hasCompletedQuiz(): boolean {
@@ -25,8 +36,12 @@ export function markQuizComplete() {
   localStorage.setItem(QUIZ_DONE_KEY, "true");
 }
 
-/** Where a visitor belongs right now: account, then reflection, then profile. */
+/**
+ * Where a visitor belongs right now: an account and a token go to their work,
+ * a returning visitor without one goes to sign-in, and a first visit goes to
+ * sign-up.
+ */
 export function landingPath(): string {
-  if (!getToken()) return "/signup";
-  return hasCompletedQuiz() ? "/dashboard" : "/quiz";
+  if (getToken()) return hasCompletedQuiz() ? "/dashboard" : "/quiz";
+  return hasAccount() ? "/login" : "/signup";
 }

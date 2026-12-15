@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, errorDetail } from "../api/client";
 import type { components } from "../api/schema";
 import DecisionScenes from "../components/DecisionScenes";
 import { markQuizComplete } from "../lib/journey";
@@ -216,13 +216,26 @@ export function Quiz() {
       setSubmitting(true);
       setErrorMessage("");
 
-      const { data, error } = await api.POST("/quiz/answers", {
+      const { data, error, response } = await api.POST("/quiz/answers", {
         body: { answers },
         headers: getAuthHeaders(),
       });
 
+      // The answers are already stored for this account: that is done, not a
+      // failure. Go and look at the profile they produced.
+      if (response.status === 409) {
+        markQuizComplete();
+        navigate("/dashboard", { replace: true });
+        return;
+      }
+
       if (error || !data) {
-        throw new Error("We couldn't submit your reflection. Please try again.");
+        throw new Error(
+          errorDetail(
+            error,
+            "We couldn't submit your reflection. Please try again.",
+          ),
+        );
       }
 
       setResult(data);
@@ -319,6 +332,11 @@ export function Quiz() {
               <h2 className="mt-2 text-3xl font-bold text-[var(--dm-ink)]">
                 Initial observations
               </h2>
+              <p className="mt-2 text-sm text-[var(--dm-ink-2)]">
+                {result.observations.length} observation
+                {result.observations.length === 1 ? "" : "s"} from{" "}
+                {totalQuestions} answer{totalQuestions === 1 ? "" : "s"}
+              </p>
             </div>
             <span className="rounded-full bg-[var(--dm-chip)] px-4 py-2 text-xs font-semibold text-[var(--dm-accent)]">
               Preliminary results
@@ -415,17 +433,27 @@ export function Quiz() {
               This is only the beginning of discovering it.
             </p>
 
-            <button
-              type="button"
-              onClick={() => navigate("/sessions/new")}
-              className="mt-6 w-full rounded-xl bg-[var(--dm-primary)] px-7 py-3.5 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:opacity-90 sm:w-auto"
-            >
-              Start a decision session →
-            </button>
+            <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard")}
+                className="w-full rounded-xl bg-[var(--dm-primary)] px-7 py-3.5 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:opacity-90 sm:w-auto"
+              >
+                See my profile →
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate("/sessions/new")}
+                className="w-full rounded-xl border border-[var(--dm-line)] px-7 py-3.5 text-sm font-bold text-[var(--dm-ink)] transition hover:bg-[var(--dm-surface-2)] sm:w-auto"
+              >
+                Start a decision session
+              </button>
+            </div>
 
             <p className="mt-3 text-xs text-[var(--dm-ink-2)]">
-              Bring a decision you are facing and we will work through it
-              together.
+              The profile is yours to look at now. A decision session is there
+              whenever you want to work through something.
             </p>
           </div>
         </div>

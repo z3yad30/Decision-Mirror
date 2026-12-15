@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { ReminderCard, type SessionSummary } from "../components/ReminderCard";
@@ -273,15 +274,25 @@ export function History() {
                     </p>
                   </div>
 
-                  {selectedDetail.status === "pending" && (
-                    <Button
-                      type="button"
-                      disabled={approving}
-                      onClick={() => handleApprove(selectedDetail.session_id)}
-                    >
-                      {approving ? "Approving..." : "Approve Decision"}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button asChild variant="outline">
+                      <Link to={`/sessions/${selectedDetail.session_id}`}>
+                        {selectedDetail.status === "pending"
+                          ? "Continue this session"
+                          : "Open the conversation"}
+                      </Link>
                     </Button>
-                  )}
+
+                    {selectedDetail.status === "pending" && (
+                      <Button
+                        type="button"
+                        disabled={approving}
+                        onClick={() => handleApprove(selectedDetail.session_id)}
+                      >
+                        {approving ? "Approving..." : "Approve Decision"}
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -326,7 +337,8 @@ export function History() {
                   </h3>
                   {selectedDetail.saved_chat.length === 0 ? (
                     <p className="mt-2 text-sm text-[var(--dm-ink-2)]">
-                      No chat messages recorded for this session.
+                      The assistant has not opened this conversation yet. Open
+                      the session to start it.
                     </p>
                   ) : (
                     <div className="mt-3 space-y-3 rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-4">

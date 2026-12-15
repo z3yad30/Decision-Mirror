@@ -1,10 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { api } from "../api/client";
+import { api, errorDetail } from "../api/client";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { Button } from "../components/ui/button";
-import { landingPath, setToken } from "../lib/journey";
+import {
+  landingPath,
+  markAccountCreated,
+  markQuizComplete,
+  setToken,
+} from "../lib/journey";
 
 export function Login() {
   const navigate = useNavigate();
@@ -20,19 +25,44 @@ export function Login() {
     setLoading(true);
 
     try {
-      const { data, error } = await api.POST("/auth/login", {
+      const { data, error, response } = await api.POST("/auth/login", {
         body: { email, password },
       });
 
       if (error || !data) {
-        setErrorMessage("That email and password do not match an account.");
+        setErrorMessage(
+          response.status === 401
+            ? "That email and password do not match an account."
+            : await errorDetail(
+                error,
+                "We could not sign you in. Please try again.",
+              ),
+        );
         return;
       }
 
       setToken(data.access_token);
+      markAccountCreated();
+
+      // Ask the account itself whether the reflection is already done, so a
+      // returning user is not sent back through 25 questions.
+      const profile = await api.GET("/profile");
+
+      if (
+        profile.data?.traits.some(
+          (trait) =>
+            "n_observations_used" in trait &&
+            (trait.n_observations_used ?? 0) > 0,
+        )
+      ) {
+        markQuizComplete();
+      }
+
       navigate(landingPath(), { replace: true });
     } catch {
-      setErrorMessage("We could not reach the server. Please try again.");
+      setErrorMessage(
+        "We could not reach the server. Start the API and try again.",
+      );
     } finally {
       setLoading(false);
     }
