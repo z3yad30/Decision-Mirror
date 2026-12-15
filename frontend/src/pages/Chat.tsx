@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import AdviceCard from "../components/AdviceCard";
 import { Send, Sparkles, ArrowLeft, MessageCircle } from "lucide-react";
@@ -315,8 +315,8 @@ export function Chat() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f5f5f7]">
         <div className="text-center">
-          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[#e5ddf5] border-t-[#8175ad]" />
-          <p className="text-sm font-medium text-[#777387]">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[var(--dm-line)] border-t-[#8175ad]" />
+          <p className="text-sm font-medium text-[var(--dm-ink-2)]">
             Loading your conversation...
           </p>
         </div>
@@ -327,12 +327,12 @@ export function Chat() {
   if (error && !session) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f5f5f7] p-6">
-        <div className="max-w-md rounded-3xl bg-white p-8 text-center shadow-sm">
-          <p className="mb-4 text-red-600">{error}</p>
+        <div className="max-w-md rounded-3xl dm-surface p-8 text-center shadow-sm">
+          <p className="mb-4 text-red-600 dark:text-red-300">{error}</p>
 
           <button
             onClick={() => navigate(-1)}
-            className="rounded-xl bg-[#8175ad] px-6 py-3 text-white"
+            className="rounded-xl bg-[var(--dm-primary)] px-6 py-3 text-white"
           >
             Go Back
           </button>
@@ -342,73 +342,62 @@ export function Chat() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f5f7] px-4 py-6 md:px-8">
-      <div className="mx-auto flex min-h-[calc(100vh-48px)] max-w-7xl flex-col">
+    <div className="pb-4">
+      <div className="mx-auto flex min-h-[70vh] max-w-6xl flex-col">
 
         {/* Header */}
-        <header className="mb-6 flex items-center justify-between">
+        <div className="mb-5 flex items-center justify-between gap-3">
           <button
             onClick={() => navigate(-1)}
-            className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[#777387] transition hover:bg-white hover:text-[#292735]"
+            className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-[var(--dm-ink-2)] transition hover:dm-surface hover:text-[var(--dm-ink)]"
           >
             <ArrowLeft size={18} />
             Back
           </button>
 
-          <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#e5ddf5] text-[#8175ad]">
-              <Sparkles size={21} />
-            </div>
-
-            <div>
-              <h1 className="text-lg font-bold text-[#292735]">
-                Decision Mirror
-              </h1>
-              <p className="text-xs text-[#9995a6]">
-                Your reflection space
-              </p>
-            </div>
+          <div className="flex items-center gap-2 rounded-full bg-[var(--dm-chip)] px-4 py-2 text-xs font-semibold text-[var(--dm-accent)]">
+            <span className="h-2 w-2 rounded-full bg-[var(--dm-primary)]" />
+            {session?.status === "approved"
+              ? "Approved"
+              : session?.status === "rejected"
+                ? "Rejected"
+                : "Active session"}
           </div>
-
-          <div className="hidden items-center gap-2 rounded-full bg-[#eeebf7] px-4 py-2 text-xs font-semibold text-[#8175ad] sm:flex">
-            <span className="h-2 w-2 rounded-full bg-[#8175ad]" />
-            Active Session
-          </div>
-        </header>
+        </div>
 
         {/* Main Content */}
         <div className="grid flex-1 gap-6 lg:grid-cols-[320px_1fr]">
 
           {/* Session Information */}
-          <aside className="h-fit rounded-3xl border border-[#eceaf1] bg-white p-6 shadow-sm">
+          <aside className="h-fit rounded-3xl border border-[var(--dm-line)] dm-surface p-6 shadow-sm">
             <div className="mb-5 flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#eeebf7] text-[#8175ad]">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--dm-chip)] text-[var(--dm-accent)]">
                 <MessageCircle size={21} />
               </div>
 
               <div>
-                <h2 className="font-bold text-[#292735]">
+                <h2 className="font-bold text-[var(--dm-ink)]">
                   Your Decision
                 </h2>
-                <p className="text-xs text-[#9995a6]">
+                <p className="text-xs text-[var(--dm-ink-2)]">
                   Session details
                 </p>
               </div>
             </div>
 
-            <h3 className="mb-2 text-sm font-semibold text-[#8175ad]">
+            <h3 className="mb-2 text-sm font-semibold text-[var(--dm-accent)]">
               {session?.name || "Decision Session"}
             </h3>
 
-            <p className="mb-5 text-sm leading-7 text-[#777387]">
+            <p className="mb-5 text-sm leading-7 text-[var(--dm-ink-2)]">
               {session?.context_paragraph ||
                 session?.decision_text ||
                 "No decision context available."}
             </p>
 
-            <div className="mb-3 h-px bg-[#eeebf2]" />
+            <div className="mb-3 h-px bg-[var(--dm-surface-2)]" />
 
-            <h3 className="mb-3 text-sm font-bold text-[#292735]">
+            <h3 className="mb-3 text-sm font-bold text-[var(--dm-ink)]">
               Your Options
             </h3>
 
@@ -417,33 +406,33 @@ export function Chat() {
                 {session.options.map((option, index) => (
                   <div
                     key={index}
-                    className="flex items-center gap-3 rounded-xl bg-[#f7f5fb] p-3"
+                    className="flex items-center gap-3 rounded-xl bg-[var(--dm-surface-2)] p-3"
                   >
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#e5ddf5] text-xs font-bold text-[#8175ad]">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--dm-chip)] text-xs font-bold text-[var(--dm-accent)]">
                       {index + 1}
                     </span>
 
-                    <span className="text-sm text-[#5f5b6e]">
+                    <span className="text-sm text-[var(--dm-ink-2)]">
                       {option}
                     </span>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-[#9995a6]">
+              <p className="text-sm text-[var(--dm-ink-2)]">
                 No options added.
               </p>
             )}
 
-            <div className="mt-6 rounded-2xl bg-[#f7f5fb] p-4">
-              <div className="mb-2 flex items-center gap-2 text-[#8175ad]">
+            <div className="mt-6 rounded-2xl bg-[var(--dm-surface-2)] p-4">
+              <div className="mb-2 flex items-center gap-2 text-[var(--dm-accent)]">
                 <Sparkles size={16} />
                 <span className="text-xs font-bold">
                   Remember
                 </span>
               </div>
 
-              <p className="text-xs leading-6 text-[#777387]">
+              <p className="text-xs leading-6 text-[var(--dm-ink-2)]">
                 There is no need to rush. Take your time to explore your
                 thoughts and understand what matters to you.
               </p>
@@ -451,20 +440,20 @@ export function Chat() {
           </aside>
 
           {/* Chat Section */}
-          <main className="flex min-h-[650px] flex-col overflow-hidden rounded-3xl border border-[#eceaf1] bg-white shadow-sm">
+          <section className="flex min-h-[560px] flex-col overflow-hidden rounded-3xl border border-[var(--dm-line)] dm-surface shadow-sm">
 
             {/* Chat Header */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#eeebf2] px-6 py-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--dm-line)] px-6 py-5">
               <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#e5ddf5] to-[#d9d1ec] text-[#8175ad]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#e5ddf5] to-[#d9d1ec] text-[var(--dm-accent)]">
                   <Sparkles size={22} />
                 </div>
 
                 <div>
-                  <h2 className="font-bold text-[#292735]">
+                  <h2 className="font-bold text-[var(--dm-ink)]">
                     Let's explore your decision
                   </h2>
-                  <p className="text-xs text-[#9995a6]">
+                  <p className="text-xs text-[var(--dm-ink-2)]">
                     A space to reflect, not to judge.
                   </p>
                 </div>
@@ -475,7 +464,7 @@ export function Chat() {
                 type="button"
                 onClick={handleGetAdvice}
                 disabled={loadingAdvice || session?.status !== "pending"}
-                className="flex items-center justify-center gap-2 rounded-xl bg-[#8175ad] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#706396] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex items-center justify-center gap-2 rounded-xl bg-[var(--dm-primary)] px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Sparkles size={17} />
                 {loadingAdvice ? "Generating..." : "Get Advice"}
@@ -483,16 +472,16 @@ export function Chat() {
             </div>
 
             {/* Messages */}
-            <div className="flex-1 space-y-6 overflow-y-auto bg-[#fcfbfd] p-5 md:p-7">
+            <div className="flex-1 space-y-6 overflow-y-auto bg-[var(--dm-surface-2)] p-5 md:p-7">
 
               {/* Welcome Message */}
               <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e5ddf5] text-[#8175ad]">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--dm-chip)] text-[var(--dm-accent)]">
                   <Sparkles size={17} />
                 </div>
 
-                <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-[#eeeaf6] bg-white p-4 shadow-sm">
-                  <p className="text-sm leading-7 text-[#5f5b6e]">
+                <div className="max-w-[85%] rounded-2xl rounded-tl-sm border border-[var(--dm-line)] dm-surface p-4 shadow-sm">
+                  <p className="text-sm leading-7 text-[var(--dm-ink-2)]">
                     Welcome! I'm here to help you explore your decision.
                     Let's take a closer look at your thoughts, feelings,
                     and the factors influencing your choices.
@@ -512,7 +501,7 @@ export function Chat() {
                     }`}
                   >
                     {!isUser && (
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#e5ddf5] text-[#8175ad]">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--dm-chip)] text-[var(--dm-accent)]">
                         <Sparkles size={17} />
                       </div>
                     )}
@@ -520,8 +509,8 @@ export function Chat() {
                     <div
                       className={`max-w-[85%] rounded-2xl p-4 shadow-sm ${
                         isUser
-                          ? "rounded-tr-sm bg-[#8175ad] text-white"
-                          : "rounded-tl-sm border border-[#eeeaf6] bg-white text-[#5f5b6e]"
+                          ? "rounded-tr-sm bg-[var(--dm-primary)] text-white"
+                          : "rounded-tl-sm border border-[var(--dm-line)] dm-surface text-[var(--dm-ink-2)]"
                       }`}
                     >
                       <p className="whitespace-pre-wrap text-sm leading-7">
@@ -530,7 +519,7 @@ export function Chat() {
 
                       <p
                         className={`mt-2 text-[10px] ${
-                          isUser ? "text-white/70" : "text-[#aaa5b5]"
+                          isUser ? "text-white/70" : "text-[var(--dm-ink-2)]"
                         }`}
                       >
                         {new Date(message.created_at).toLocaleTimeString(
@@ -549,15 +538,15 @@ export function Chat() {
               {/* Sending Indicator */}
               {sending && (
                 <div className="flex items-start gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e5ddf5] text-[#8175ad]">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--dm-chip)] text-[var(--dm-accent)]">
                     <Sparkles size={17} />
                   </div>
 
-                  <div className="rounded-2xl rounded-tl-sm bg-[#f1eef8] px-5 py-4">
+                  <div className="rounded-2xl rounded-tl-sm bg-[var(--dm-surface-2)] px-5 py-4">
                     <div className="flex gap-1">
-                      <span className="h-2 w-2 animate-bounce rounded-full bg-[#8175ad]" />
-                      <span className="h-2 w-2 animate-bounce rounded-full bg-[#8175ad] [animation-delay:150ms]" />
-                      <span className="h-2 w-2 animate-bounce rounded-full bg-[#8175ad] [animation-delay:300ms]" />
+                      <span className="h-2 w-2 animate-bounce rounded-full bg-[var(--dm-primary)]" />
+                      <span className="h-2 w-2 animate-bounce rounded-full bg-[var(--dm-primary)] [animation-delay:150ms]" />
+                      <span className="h-2 w-2 animate-bounce rounded-full bg-[var(--dm-primary)] [animation-delay:300ms]" />
                     </div>
                   </div>
                 </div>
@@ -568,16 +557,16 @@ export function Chat() {
 
             {/* Consolidation Notice */}
             {readyToConsolidate && (
-              <div className="border-t border-[#e9e2f4] bg-[#f4f0fa] p-5">
+              <div className="border-t border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-5">
                 <div className="flex items-start gap-3">
-                  <Sparkles className="mt-1 shrink-0 text-[#8175ad]" />
+                  <Sparkles className="mt-1 shrink-0 text-[var(--dm-accent)]" />
 
                   <div>
-                    <h3 className="font-bold text-[#292735]">
+                    <h3 className="font-bold text-[var(--dm-ink)]">
                       Ready for the next step!
                     </h3>
 
-                    <p className="mt-1 text-sm leading-6 text-[#777387]">
+                    <p className="mt-1 text-sm leading-6 text-[var(--dm-ink-2)]">
                       We've gathered enough reflections to move toward
                       understanding your decision.
                     </p>
@@ -588,7 +577,7 @@ export function Chat() {
 
             {/* Error Message */}
             {error && session && (
-              <div className="mx-5 mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-600">
+              <div className="mx-5 mt-3 rounded-xl bg-red-50 dark:bg-red-500/15 p-3 text-sm text-red-600 dark:text-red-300">
                 {error}
               </div>
             )}
@@ -596,9 +585,9 @@ export function Chat() {
             {/* Message Input */}
             <form
               onSubmit={handleSendMessage}
-              className="border-t border-[#eeebf2] bg-white p-4 md:p-5"
+              className="border-t border-[var(--dm-line)] dm-surface p-4 md:p-5"
             >
-              <div className="flex items-end gap-3 rounded-2xl border border-[#e8e4ef] bg-[#faf9fc] p-2 transition focus-within:border-[#a79bc9]">
+              <div className="flex items-end gap-3 rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-2 transition focus-within:border-[var(--dm-line)]">
                 <textarea
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
@@ -611,7 +600,7 @@ export function Chat() {
                   placeholder={
                     readyToConsolidate
                       ? "Your reflection is ready for the next step."
-                      : "Share what's on your mind..."
+                      : "Share your thoughts..."
                   }
                   disabled={
                     sending ||
@@ -619,7 +608,7 @@ export function Chat() {
                     session?.status !== "pending"
                   }
                   rows={1}
-                  className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-3 text-sm text-[#292735] outline-none placeholder:text-[#aaa5b5] disabled:cursor-not-allowed"
+                  className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-3 text-sm text-[var(--dm-ink)] outline-none placeholder:text-[var(--dm-ink-2)] disabled:cursor-not-allowed"
                 />
 
                 <button
@@ -630,30 +619,30 @@ export function Chat() {
                     readyToConsolidate ||
                     session?.status !== "pending"
                   }
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#8175ad] text-white transition hover:bg-[#706396] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--dm-primary)] text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Send message"
                 >
                   <Send size={18} />
                 </button>
               </div>
 
-              <p className="mt-3 text-center text-[11px] text-[#aaa5b5]">
+              <p className="mt-3 text-center text-[11px] text-[var(--dm-ink-2)]">
                 Your thoughts matter. Take your time.
               </p>
             </form>
 
             {/* Advice Result and Decision Actions */}
             {advice && (
-              <div className="border-t border-[#eeebf2] bg-[#fcfbfd] p-4 md:p-6">
+              <div className="border-t border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-4 md:p-6">
                 <AdviceCard advice={advice} />
 
                 {session?.status === "pending" && (
-                  <div className="mt-6 rounded-2xl border border-[#eceaf1] bg-white p-6">
-                    <h3 className="mb-2 text-lg font-bold text-[#292735]">
+                  <div className="mt-6 rounded-2xl border border-[var(--dm-line)] dm-surface p-6">
+                    <h3 className="mb-2 text-lg font-bold text-[var(--dm-ink)]">
                       Ready to make your decision?
                     </h3>
 
-                    <p className="mb-5 text-sm leading-6 text-[#777387]">
+                    <p className="mb-5 text-sm leading-6 text-[var(--dm-ink-2)]">
                       Take your time. Choose the option that feels right for you.
                     </p>
 
@@ -662,7 +651,7 @@ export function Chat() {
                         type="button"
                         onClick={handleApprove}
                         disabled={decisionLoading}
-                        className="rounded-xl bg-[#8175ad] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#706396] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="rounded-xl bg-[var(--dm-primary)] px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {decisionLoading ? "Please wait..." : "Approve Decision"}
                       </button>
@@ -671,7 +660,7 @@ export function Chat() {
                         type="button"
                         onClick={handleReject}
                         disabled={decisionLoading}
-                        className="rounded-xl border border-[#e5ddf5] bg-white px-6 py-3 text-sm font-semibold text-[#8175ad] transition hover:bg-[#f7f5fb] disabled:cursor-not-allowed disabled:opacity-50"
+                        className="rounded-xl border border-[var(--dm-line)] dm-surface px-6 py-3 text-sm font-semibold text-[var(--dm-accent)] transition hover:bg-[var(--dm-surface-2)] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Reject Decision
                       </button>
@@ -683,27 +672,34 @@ export function Chat() {
 
             {/* Session Status - Independent from Advice */}
             {session?.status === "approved" && (
-              <div className="border-t border-[#eeebf2] bg-[#fcfbfd] p-4 md:p-6">
-                <div className="rounded-2xl bg-[#eeebf7] p-5">
-                  <h3 className="font-bold text-[#706396]">
+              <div className="border-t border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-4 md:p-6">
+                <div className="rounded-2xl bg-[var(--dm-chip)] p-5">
+                  <h3 className="font-bold text-[var(--dm-accent)]">
                     Decision Approved
                   </h3>
 
-                  <p className="mt-1 text-sm text-[#777387]">
+                  <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
                     This decision has been approved successfully.
                   </p>
+
+                  <Link
+                    className="mt-4 inline-flex rounded-xl bg-[var(--dm-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+                    to="/dashboard"
+                  >
+                    See it in your profile →
+                  </Link>
                 </div>
               </div>
             )}
 
             {session?.status === "rejected" && (
-              <div className="border-t border-[#eeebf2] bg-[#fcfbfd] p-4 md:p-6">
-                <div className="rounded-2xl bg-[#f7f5fb] p-5">
-                  <h3 className="font-bold text-[#706396]">
+              <div className="border-t border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-4 md:p-6">
+                <div className="rounded-2xl bg-[var(--dm-surface-2)] p-5">
+                  <h3 className="font-bold text-[var(--dm-accent)]">
                     Decision Rejected
                   </h3>
 
-                  <p className="mt-1 text-sm text-[#777387]">
+                  <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
                     This decision has been rejected.
                   </p>
                 </div>
@@ -711,11 +707,11 @@ export function Chat() {
             )}
 
             {decisionMessage && (
-              <div className="mx-5 mb-4 rounded-xl bg-[#eeebf7] p-4 text-sm font-medium text-[#706396]">
+              <div className="mx-5 mb-4 rounded-xl bg-[var(--dm-chip)] p-4 text-sm font-medium text-[var(--dm-accent)]">
                 {decisionMessage}
               </div>
             )}
-          </main>
+          </section>
         </div>
       </div>
     </div>

@@ -10,7 +10,7 @@ import { Button } from "../components/ui/button";
 
 function DecisionIllustration() {
   return (
-    <div className="relative flex min-h-[500px] items-center justify-center overflow-hidden rounded-[28px] bg-gradient-to-br from-[#e9e5f5] via-[#e8e3f0] to-[#f1e8df]">
+    <div className="relative flex min-h-[220px] items-center justify-center overflow-hidden rounded-[28px] bg-gradient-to-br from-[#e9e5f5] via-[#e8e3f0] to-[#f1e8df] sm:min-h-[320px] lg:min-h-[560px]">
 
       <svg
         viewBox="0 0 500 620"
@@ -266,51 +266,31 @@ export function NewSession() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f5f7] px-4 py-8 md:px-8">
-
-      {/* Header */}
-      <header className="mx-auto mb-8 flex max-w-7xl items-center justify-between border-b border-[#e4e2eb] pb-5">
-
-        <div>
-          <h2 className="text-2xl font-bold text-[#292735]">
-            Decision Mirror
-          </h2>
-
-          <p className="text-xs tracking-wider text-[#8981aa]">
-            UNDERSTAND · REFLECT · DECIDE
-          </p>
-        </div>
-
-        <span className="hidden text-sm font-medium text-[#77738b] sm:block">
-          Your journey towards clarity
-        </span>
-
-      </header>
-
+    <div className="pb-4">
       {/* Main Content */}
-      <main className="mx-auto grid max-w-7xl items-stretch gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+      <div className="mx-auto grid max-w-6xl items-start gap-6 lg:grid-cols-[0.9fr_1.1fr]">
 
         {/* Illustration */}
-        <section>
+        <section className="order-last lg:order-none">
           <DecisionIllustration />
         </section>
 
         {/* Form */}
-        <section className="rounded-[28px] border border-[#e9e7ee] bg-white p-6 shadow-[0_12px_45px_rgba(45,42,65,0.06)] md:p-10">
+        <section className="rounded-[28px] border border-[var(--dm-line)] dm-surface p-6 shadow-[0_12px_45px_rgba(45,42,65,0.06)] md:p-10">
 
           <div className="mb-8">
 
-            <span className="inline-block rounded-full bg-[#eeebf7] px-4 py-2 text-xs font-semibold tracking-wide text-[#8175ad]">
+            <span className="inline-block rounded-full bg-[var(--dm-chip)] px-4 py-2 text-xs font-semibold tracking-wide text-[var(--dm-accent)]">
               DECISION MIRROR · NEW SESSION
             </span>
 
-            <h1 className="mt-5 text-3xl font-bold leading-tight text-[#292735] md:text-4xl">
+            <h1 className="mt-5 text-3xl font-bold leading-tight text-[var(--dm-ink)] md:text-4xl">
               Let's understand
               <br />
               your decision.
             </h1>
 
-            <p className="mt-4 max-w-xl text-sm leading-7 text-[#85838d]">
+            <p className="mt-4 max-w-xl text-sm leading-7 text-[var(--dm-ink-2)]">
               Tell us what's happening, explore your options,
               and take a moment to understand what matters to you.
             </p>
@@ -324,10 +304,10 @@ export function NewSession() {
 
               <label
                 htmlFor="session-name"
-                className="mb-2 block text-sm font-semibold text-[#292735]"
+                className="mb-2 block text-sm font-semibold text-[var(--dm-ink)]"
               >
                 Session name
-                <span className="ml-2 font-normal text-[#92909a]">
+                <span className="ml-2 font-normal text-[var(--dm-ink-2)]">
                   (Optional)
                 </span>
               </label>
@@ -348,7 +328,7 @@ export function NewSession() {
 
               <label
                 htmlFor="context"
-                className="mb-2 block text-sm font-semibold text-[#292735]"
+                className="mb-2 block text-sm font-semibold text-[var(--dm-ink)]"
               >
                 What's the situation?
               </label>
@@ -364,7 +344,7 @@ export function NewSession() {
                 className="dm-input resize-y"
               />
 
-              <p className="mt-2 text-right text-xs text-[#92909a]">
+              <p className="mt-2 text-right text-xs text-[var(--dm-ink-2)]">
                 {context.length} / 1000
               </p>
 
@@ -373,11 +353,11 @@ export function NewSession() {
             {/* Options */}
             <div>
 
-              <h2 className="text-sm font-semibold text-[#292735]">
+              <h2 className="text-sm font-semibold text-[var(--dm-ink)]">
                 What are your options?
               </h2>
 
-              <p className="mb-4 mt-1 text-xs text-[#92909a]">
+              <p className="mb-4 mt-1 text-xs text-[var(--dm-ink-2)]">
                 Add at least two possible choices.
               </p>
 
@@ -386,7 +366,7 @@ export function NewSession() {
                 {options.map((option, index) => (
                   <div key={index} className="flex items-center gap-3">
 
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#eeebf7] text-sm font-semibold text-[#8175ad]">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--dm-chip)] text-sm font-semibold text-[var(--dm-accent)]">
                       {index + 1}
                     </span>
 
@@ -404,7 +384,7 @@ export function NewSession() {
                       <button
                         type="button"
                         onClick={() => removeOption(index)}
-                        className="text-sm font-medium text-red-400 transition hover:text-red-600"
+                        className="text-sm font-medium text-red-400 transition hover:text-red-600 dark:text-red-300"
                       >
                         Remove
                       </button>
@@ -418,7 +398,7 @@ export function NewSession() {
               <button
                 type="button"
                 onClick={addOption}
-                className="mt-4 text-sm font-semibold text-[#8175ad] transition hover:text-[#65558f]"
+                className="mt-4 text-sm font-semibold text-[var(--dm-accent)] transition hover:text-[var(--dm-accent)]"
               >
                 + Add another option
               </button>
@@ -429,14 +409,14 @@ export function NewSession() {
             {errorMessage && (
               <p
                 role="alert"
-                className="rounded-xl bg-red-50 p-3 text-sm text-red-600"
+                className="rounded-xl bg-red-50 dark:bg-red-500/15 p-3 text-sm text-red-600 dark:text-red-300"
               >
                 {errorMessage}
               </p>
             )}
 
             {/* Submit */}
-            <div className="border-t border-[#eeedf1] pt-6">
+            <div className="border-t border-[var(--dm-line)] pt-6">
 
               <Button
                 type="submit"
@@ -446,7 +426,7 @@ export function NewSession() {
                 {loading ? "Creating your session..." : "Start Reflection →"}
               </Button>
 
-              <p className="mt-4 text-center text-xs text-[#92909a]">
+              <p className="mt-4 text-center text-xs text-[var(--dm-ink-2)]">
                 Your decision journey starts with understanding.
               </p>
 
@@ -456,8 +436,7 @@ export function NewSession() {
 
         </section>
 
-      </main>
-
+      </div>
     </div>
   );
 }

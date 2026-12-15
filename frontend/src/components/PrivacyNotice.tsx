@@ -1,17 +1,17 @@
 export function PrivacyNotice() {
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+    <section className="rounded-xl border border-[var(--dm-line)] dm-surface p-6 shadow-sm">
       <div className="mb-5">
-        <h2 className="text-xl font-semibold text-gray-900">
+        <h2 className="text-xl font-semibold text-[var(--dm-ink)]">
           Privacy Notice
         </h2>
 
-        <p className="mt-1 text-sm text-gray-500">
+        <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
           Last updated: 9 December 2026
         </p>
       </div>
 
-      <div className="space-y-5 text-sm leading-6 text-gray-600">
+      <div className="space-y-5 text-sm leading-6 text-[var(--dm-ink-2)]">
         <p>
           Decision Mirror is a research prototype. This notice says what the
           app stores, where it is kept, who can see it, and how to remove it.
@@ -20,7 +20,7 @@ export function PrivacyNotice() {
         </p>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             What the app stores
           </h3>
           <p>
@@ -64,7 +64,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             What leaves the server, and to whom
           </h3>
           <p>
@@ -114,7 +114,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             Who can see your data
           </h3>
           <ul className="mt-2 list-disc space-y-1 pl-5">
@@ -147,7 +147,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             How long we keep it
           </h3>
           <p>
@@ -157,7 +157,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             Deleting your account
           </h3>
           <p>
@@ -177,7 +177,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             When the research project ends
           </h3>
           <p>
@@ -188,7 +188,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             Please do not enter
           </h3>
           <p>
@@ -199,7 +199,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">Mistakes</h3>
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">Mistakes</h3>
           <p>
             This is a research prototype. It can be wrong about you, and its
             output is not professional, medical, legal or financial advice. Do
@@ -208,7 +208,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">Changes</h3>
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">Changes</h3>
           <p>
             If what the app does changes, this notice changes with it and the
             date at the top changes too.

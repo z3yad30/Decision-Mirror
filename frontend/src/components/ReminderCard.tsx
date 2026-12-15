@@ -36,14 +36,14 @@ export function ReminderCard({ sessions, onSelectSession }: ReminderCardProps) {
   return (
     <div
       role="alert"
-      className="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-sm"
+      className="mb-6 rounded-lg border border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-500/15 p-4 text-amber-950 dark:text-amber-100 shadow-sm"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-sm font-semibold text-amber-900">
+          <h2 className="text-sm font-semibold text-amber-900 dark:text-amber-100">
             Pending Decision Reminder ({overdueSessions.length})
           </h2>
-          <p className="mt-1 text-sm text-amber-800">
+          <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
             {overdueSessions.length === 1
               ? `"${overdueSessions[0].name || "Untitled decision"}" has been pending for over 7 days (${getPendingAgeDays(overdueSessions[0].decision_date)} days). Review and approve it to update your profile.`
               : `You have ${overdueSessions.length} decisions pending for more than 7 days. Review and approve them to keep your profile up to date.`}
@@ -57,7 +57,7 @@ export function ReminderCard({ sessions, onSelectSession }: ReminderCardProps) {
               type="button"
               size="sm"
               variant="outline"
-              className="border-amber-400 bg-white text-amber-900 hover:bg-amber-100"
+              className="border-amber-400 dm-surface text-amber-900 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-500/25 dark:bg-amber-500/20"
               onClick={() => onSelectSession(session.session_id)}
             >
               Review: {session.name || session.session_id}

@@ -23,96 +23,75 @@ export function Dashboard() {
     setLoading(true);
     setError(null);
 
-    const { data, error: apiError } = await api.GET("/profile", {
-      headers: getAuthHeaders(),
-    });
-
-    if (apiError || !data) {
-      setError("Failed to load your decision profile.");
-      setLoading(false);
-      return;
-    }
-
-    setProfile(data);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-
-    async function init() {
-      setLoading(true);
-      setError(null);
-
+    try {
       const { data, error: apiError } = await api.GET("/profile", {
         headers: getAuthHeaders(),
       });
 
-      if (!active) return;
-
       if (apiError || !data) {
-        setError("Failed to load your decision profile.");
-        setLoading(false);
+        setError("We could not load your profile.");
         return;
       }
 
       setProfile(data);
+    } catch {
+      setError("We could not reach the server. Check your connection.");
+    } finally {
       setLoading(false);
     }
-
-    init();
-    return () => {
-      active = false;
-    };
   }, []);
 
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--dm-ink)]">
           Profile Dashboard
         </h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
           Overview of your decision-making traits, confidence levels, and
           profile summary.
         </p>
       </div>
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading profile...</p>
+        <p className="text-sm text-[var(--dm-ink-2)]">Loading profile...</p>
       ) : error ? (
-        <div className="flex flex-col items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col items-start gap-3 rounded-2xl border border-rose-200 dark:border-rose-400/40 bg-rose-50 dark:bg-rose-500/15 p-4 text-sm text-rose-800 dark:text-rose-200 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button
-            type="button"
-            size="sm"
-            variant="outline"
             onClick={loadProfile}
+            size="sm"
+            type="button"
+            variant="outline"
           >
             Try again
           </Button>
         </div>
       ) : !profile ? (
-        <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+        <div className="rounded-2xl border border-dashed border-[var(--dm-line)] p-8 text-center text-sm text-[var(--dm-ink-2)]">
           No profile data available yet.
         </div>
       ) : (
         <div className="space-y-8">
-          <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <section className="rounded-2xl border border-[var(--dm-line)] dm-surface p-6 shadow-[0_12px_35px_rgba(50,40,70,0.04)]">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
               Profile Summary
             </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-700">
+            <p className="mt-2 text-sm leading-relaxed text-[var(--dm-ink-2)]">
               {profile.description || "Not enough decisions yet."}
             </p>
           </section>
 
           <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
               Traits ({profile.traits.length})
             </h2>
             {profile.traits.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+              <div className="rounded-2xl border border-dashed border-[var(--dm-line)] p-8 text-center text-sm text-[var(--dm-ink-2)]">
                 Not enough decisions yet.
               </div>
             ) : (
@@ -125,7 +104,7 @@ export function Dashboard() {
           </section>
 
           <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
               Trait History
             </h2>
             <TraitTimeline />
@@ -134,27 +113,28 @@ export function Dashboard() {
           <section aria-labelledby="evidence-heading">
             <div className="mb-3">
               <h2
-                className="text-xs font-semibold uppercase tracking-wider text-slate-500"
+                className="text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]"
                 id="evidence-heading"
               >
                 Evidence
               </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Select a highlighted quote to see its trait, score, and confidence.
+              <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
+                Select a highlighted quote to see its trait, score, and
+                confidence.
               </p>
             </div>
             {profile.evidence_sources.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+              <div className="rounded-2xl border border-dashed border-[var(--dm-line)] p-6 text-center text-sm text-[var(--dm-ink-2)]">
                 No evidence available yet.
               </div>
             ) : (
               <div className="space-y-4">
                 {profile.evidence_sources.map((source, index) => (
                   <article
-                    className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
+                    className="rounded-2xl border border-[var(--dm-line)] dm-surface p-5 shadow-[0_12px_35px_rgba(50,40,70,0.04)]"
                     key={`${source.source}-${index}`}
                   >
-                    <h3 className="mb-3 text-sm font-semibold text-slate-800">
+                    <h3 className="mb-3 text-sm font-semibold text-[var(--dm-ink)]">
                       {source.source === "quiz"
                         ? "Initial quiz responses"
                         : `Decision ${index + 1}`}

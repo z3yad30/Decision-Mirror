@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import DecisionScenes from "../components/DecisionScenes";
+import { markQuizComplete } from "../lib/journey";
 
 type QuizQuestion = components["schemas"]["QuizQuestion"];
 type QuizSubmissionResponse =
@@ -87,6 +89,8 @@ function ResultArtwork() {
 }
 
 export function Quiz() {
+  const navigate = useNavigate();
+
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -222,6 +226,7 @@ export function Quiz() {
       }
 
       setResult(data);
+      markQuizComplete();
       localStorage.removeItem(STORAGE_KEY);
 
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -238,9 +243,9 @@ export function Quiz() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[75vh] flex-col items-center justify-center gap-5 bg-[#f7f5f2]">
-        <div className="h-14 w-14 animate-spin rounded-full border-4 border-[#ded7eb] border-t-[#8171aa]" />
-        <p className="text-sm font-medium tracking-wide text-[#777184]">
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-5">
+        <div className="h-14 w-14 animate-spin rounded-full border-4 border-[var(--dm-line)] border-t-[#8171aa]" />
+        <p className="text-sm font-medium tracking-wide text-[var(--dm-ink-2)]">
           Preparing your reflection...
         </p>
       </div>
@@ -249,14 +254,14 @@ export function Quiz() {
 
   if (errorMessage && questions.length === 0) {
     return (
-      <div className="mx-auto mt-16 max-w-xl rounded-3xl bg-white p-8 text-center shadow-sm">
-        <p className="text-lg font-semibold text-[#292536]">
+      <div className="mx-auto mt-16 max-w-xl rounded-3xl dm-surface p-8 text-center shadow-sm">
+        <p className="text-lg font-semibold text-[var(--dm-ink)]">
           Something went wrong
         </p>
-        <p className="mt-3 text-sm text-red-600">{errorMessage}</p>
+        <p className="mt-3 text-sm text-red-600 dark:text-red-300">{errorMessage}</p>
         <button
           onClick={() => window.location.reload()}
-          className="mt-6 rounded-xl bg-[#292536] px-6 py-3 text-sm font-semibold text-white"
+          className="mt-6 rounded-xl bg-[var(--dm-primary)] px-6 py-3 text-sm font-semibold text-white"
         >
           Try again
         </button>
@@ -266,19 +271,19 @@ export function Quiz() {
 
   if (result) {
     return (
-      <main className="min-h-screen bg-[#f7f5f2] px-4 py-10 md:px-10">
+      <div className="pb-4">
         <div className="mx-auto max-w-5xl">
           <div className="mb-8 text-center">
-            <div className="mb-4 inline-flex rounded-full border border-[#e4dced] bg-white px-4 py-2 text-xs font-bold uppercase tracking-[0.2em] text-[#806e9e]">
+            <div className="mb-4 inline-flex rounded-full border border-[var(--dm-line)] dm-surface px-4 py-2 text-xs font-bold uppercase tracking-[0.2em] text-[var(--dm-accent)]">
               Reflection completed
             </div>
 
-            <h1 className="text-4xl font-bold tracking-tight text-[#292536] md:text-6xl">
+            <h1 className="text-4xl font-bold tracking-tight text-[var(--dm-ink)] md:text-6xl">
               Your journey starts
-              <span className="block text-[#8a78b4]">with understanding.</span>
+              <span className="block text-[var(--dm-accent)]">with understanding.</span>
             </h1>
 
-            <p className="mx-auto mt-5 max-w-2xl text-base leading-8 text-[#777184]">
+            <p className="mx-auto mt-5 max-w-2xl text-base leading-8 text-[var(--dm-ink-2)]">
               Every answer was a small window into the way you see choices,
               opportunities, and the world around you.
             </p>
@@ -287,20 +292,20 @@ export function Quiz() {
           <ResultArtwork />
 
           <div className="my-8 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-3xl border border-[#ebe6ef] bg-white p-6">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#9389a0]">
+            <div className="rounded-3xl border border-[var(--dm-line)] dm-surface p-6">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--dm-ink-2)]">
                 Your response ID
               </p>
-              <p className="mt-3 text-2xl font-bold text-[#292536]">
+              <p className="mt-3 text-2xl font-bold text-[var(--dm-ink)]">
                 {result.quiz_response_id}
               </p>
             </div>
 
-            <div className="rounded-3xl border border-[#ebe6ef] bg-white p-6">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#9389a0]">
+            <div className="rounded-3xl border border-[var(--dm-line)] dm-surface p-6">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--dm-ink-2)]">
                 Questions completed
               </p>
-              <p className="mt-3 text-2xl font-bold text-[#292536]">
+              <p className="mt-3 text-2xl font-bold text-[var(--dm-ink)]">
                 {totalQuestions} / {totalQuestions}
               </p>
             </div>
@@ -308,14 +313,14 @@ export function Quiz() {
 
           <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#9389a0]">
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--dm-ink-2)]">
                 First insights
               </p>
-              <h2 className="mt-2 text-3xl font-bold text-[#292536]">
+              <h2 className="mt-2 text-3xl font-bold text-[var(--dm-ink)]">
                 Initial observations
               </h2>
             </div>
-            <span className="rounded-full bg-[#eee9f5] px-4 py-2 text-xs font-semibold text-[#78678f]">
+            <span className="rounded-full bg-[var(--dm-chip)] px-4 py-2 text-xs font-semibold text-[var(--dm-accent)]">
               Preliminary results
             </span>
           </div>
@@ -324,43 +329,43 @@ export function Quiz() {
             {result.observations.map((observation, index) => (
               <article
                 key={`${observation.trait_id}-${index}`}
-                className="rounded-3xl border border-[#ebe6ef] bg-white p-6 shadow-[0_12px_35px_rgba(50,40,70,0.04)]"
+                className="rounded-3xl border border-[var(--dm-line)] dm-surface p-6 shadow-[0_12px_35px_rgba(50,40,70,0.04)]"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.15em] text-[#9a8da8]">
+                    <p className="text-xs font-bold uppercase tracking-[0.15em] text-[var(--dm-ink-2)]">
                       Trait {observation.trait_id}
                     </p>
-                    <h3 className="mt-2 text-xl font-bold text-[#302b3d]">
+                    <h3 className="mt-2 text-xl font-bold text-[var(--dm-ink)]">
                       Observation {index + 1}
                     </h3>
                   </div>
 
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f0ebf7] text-xl text-[#8976ae]">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--dm-chip)] text-xl text-[var(--dm-accent)]">
                     ✦
                   </div>
                 </div>
 
                 <div className="mt-6 grid grid-cols-2 gap-3">
-                  <div className="rounded-2xl bg-[#f8f6fa] p-4">
-                    <p className="text-xs text-[#8b8295]">Initial score</p>
-                    <p className="mt-2 text-2xl font-bold text-[#514469]">
+                  <div className="rounded-2xl bg-[var(--dm-surface-2)] p-4">
+                    <p className="text-xs text-[var(--dm-ink-2)]">Initial score</p>
+                    <p className="mt-2 text-2xl font-bold text-[var(--dm-ink)]">
                       {observation.score != null
                         ? `${Math.round(observation.score * 100)}%`
                         : "N/A"}
                     </p>
                   </div>
 
-                  <div className="rounded-2xl bg-[#f8f6fa] p-4">
-                    <p className="text-xs text-[#8b8295]">Confidence</p>
-                    <p className="mt-2 text-2xl font-bold text-[#514469]">
+                  <div className="rounded-2xl bg-[var(--dm-surface-2)] p-4">
+                    <p className="text-xs text-[var(--dm-ink-2)]">Confidence</p>
+                    <p className="mt-2 text-2xl font-bold text-[var(--dm-ink)]">
                       {Math.round(observation.confidence * 100)}%
                     </p>
                   </div>
                 </div>
 
                 <div className="mt-5">
-                  <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#9a8da8]">
+                  <p className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--dm-ink-2)]">
                     Evidence
                   </p>
                   {observation.evidence.length > 0 ? (
@@ -368,21 +373,21 @@ export function Quiz() {
                       {observation.evidence.map((item, evidenceIndex) => (
                         <li
                           key={evidenceIndex}
-                          className="rounded-xl bg-[#faf9fb] px-4 py-3 text-sm leading-6 text-[#625b6d]"
+                          className="rounded-xl bg-[var(--dm-surface-2)] px-4 py-3 text-sm leading-6 text-[var(--dm-ink-2)]"
                         >
                           {item}
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-3 text-sm text-[#8b8295]">
+                    <p className="mt-3 text-sm text-[var(--dm-ink-2)]">
                       No evidence details available yet.
                     </p>
                   )}
                 </div>
 
                 {observation.context_notes && (
-                  <p className="mt-4 text-sm leading-7 text-[#777184]">
+                  <p className="mt-4 text-sm leading-7 text-[var(--dm-ink-2)]">
                     {observation.context_notes}
                   </p>
                 )}
@@ -390,11 +395,11 @@ export function Quiz() {
             ))}
           </div>
 
-          <div className="mt-8 rounded-3xl border border-[#e8e0ef] bg-[#f0ebf7] p-6 md:p-8">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#806e9e]">
+          <div className="mt-8 rounded-3xl border border-[var(--dm-line)] bg-[var(--dm-chip)] p-6 md:p-8">
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--dm-accent)]">
               A note about these results
             </p>
-            <p className="mt-3 text-sm leading-7 text-[#62576f]">
+            <p className="mt-3 text-sm leading-7 text-[var(--dm-ink-2)]">
               These are initial observations returned by the current project
               API. They are not a final personality assessment or an emotion
               prediction. More information and real decisions can help build a
@@ -402,22 +407,35 @@ export function Quiz() {
             </p>
           </div>
 
-          <div className="mt-10 text-center">
-            <p className="text-2xl font-bold text-[#302b3d] md:text-3xl">
+          <div className="mt-10 rounded-3xl border border-[var(--dm-line)] dm-surface p-6 text-center md:p-8">
+            <p className="text-2xl font-bold text-[var(--dm-ink)] md:text-3xl">
               Your choices tell a story.
             </p>
-            <p className="mt-2 text-[#81788d]">
+            <p className="mt-2 text-[var(--dm-ink-2)]">
               This is only the beginning of discovering it.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => navigate("/sessions/new")}
+              className="mt-6 w-full rounded-xl bg-[var(--dm-primary)] px-7 py-3.5 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:opacity-90 sm:w-auto"
+            >
+              Start a decision session →
+            </button>
+
+            <p className="mt-3 text-xs text-[var(--dm-ink-2)]">
+              Bring a decision you are facing and we will work through it
+              together.
             </p>
           </div>
         </div>
-      </main>
+      </div>
     );
   }
 
   if (!currentQuestion) {
     return (
-      <div className="p-10 text-center text-[#514469]">
+      <div className="p-10 text-center text-[var(--dm-ink)]">
         No questions are available.
       </div>
     );
@@ -426,33 +444,30 @@ export function Quiz() {
   const selectedOption = answers[currentQuestion.question_id];
 
   return (
-    <main className="min-h-screen bg-[#f7f5f2] px-4 py-8 md:px-10">
+    <div className="pb-4">
       <div className="mx-auto max-w-6xl">
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#9589a4]">
-              Decision Mirror
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[var(--dm-ink-2)]">
+              Reflection
             </p>
-            <h1 className="mt-2 text-2xl font-bold text-[#292536] md:text-3xl">
+            <h1 className="mt-1 text-xl font-bold text-[var(--dm-ink)] md:text-2xl">
               Your reflection space
             </h1>
           </div>
 
-          <div className="rounded-2xl border border-[#e9e3ed] bg-white px-5 py-3 text-right">
-            <p className="text-xs text-[#93899d]">Your progress</p>
-            <p className="mt-1 text-lg font-bold text-[#62527e]">
-              {answeredCount} / {totalQuestions}
-            </p>
-          </div>
-        </header>
+          <p className="rounded-full border border-[var(--dm-line)] dm-surface px-4 py-2 text-sm font-bold text-[var(--dm-accent)]">
+            {answeredCount} / {totalQuestions}
+          </p>
+        </div>
 
         <div className="mb-8">
-          <div className="mb-3 flex items-center justify-between text-xs font-semibold text-[#8b8295]">
+          <div className="mb-3 flex items-center justify-between text-xs font-semibold text-[var(--dm-ink-2)]">
             <span>REFLECTION JOURNEY</span>
             <span>{Math.round(progress)}% completed</span>
           </div>
 
-          <div className="h-2 overflow-hidden rounded-full bg-[#e9e3ed]">
+          <div className="h-2 overflow-hidden rounded-full bg-[var(--dm-surface-2)]">
             <div
               className="h-full rounded-full bg-gradient-to-r from-[#a99acb] to-[#6d5b91] transition-all duration-500"
               style={{ width: `${progress}%` }}
@@ -461,26 +476,26 @@ export function Quiz() {
         </div>
 
         <div className="grid items-start gap-7 lg:grid-cols-[1.05fr_.95fr]">
-          <section className="overflow-hidden rounded-[30px] border border-[#eae5ec] bg-white p-4 shadow-[0_18px_55px_rgba(55,45,70,0.06)] md:p-6">
+          <section className="overflow-hidden rounded-[30px] border border-[var(--dm-line)] dm-surface p-4 shadow-[0_18px_55px_rgba(55,45,70,0.06)] md:p-6">
             <DecisionScenes index={currentIndex} />
           </section>
 
-          <section className="rounded-[30px] border border-[#eae5ec] bg-white p-6 shadow-[0_18px_55px_rgba(55,45,70,0.06)] md:p-8">
+          <section className="rounded-[30px] border border-[var(--dm-line)] dm-surface p-6 shadow-[0_18px_55px_rgba(55,45,70,0.06)] md:p-8">
             <div className="mb-6 flex items-center justify-between">
-              <span className="rounded-full bg-[#f0ebf7] px-4 py-2 text-xs font-bold uppercase tracking-[0.12em] text-[#796891]">
+              <span className="rounded-full bg-[var(--dm-chip)] px-4 py-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--dm-accent)]">
                 Question {currentIndex + 1}
               </span>
 
-              <span className="text-xs font-semibold text-[#a198aa]">
+              <span className="text-xs font-semibold text-[var(--dm-ink-2)]">
                 {totalQuestions} questions
               </span>
             </div>
 
-            <h2 className="text-2xl font-bold leading-relaxed text-[#292536] md:text-3xl">
+            <h2 className="text-2xl font-bold leading-relaxed text-[var(--dm-ink)] md:text-3xl">
               {currentQuestion.scenario}
             </h2>
 
-            <p className="mt-4 text-sm leading-7 text-[#8a8292]">
+            <p className="mt-4 text-sm leading-7 text-[var(--dm-ink-2)]">
               Choose the option that feels most natural to you. There are no
               right or wrong answers.
             </p>
@@ -496,15 +511,15 @@ export function Quiz() {
                     onClick={() => selectAnswer(option.option_id)}
                     className={`group flex w-full items-center gap-4 rounded-2xl border p-4 text-left transition-all duration-200 ${
                       isSelected
-                        ? "border-[#9582b9] bg-[#f3eff8] shadow-[0_5px_20px_rgba(120,100,155,0.10)]"
-                        : "border-[#eeeaf0] bg-[#fcfbfc] hover:-translate-y-0.5 hover:border-[#c9bddb] hover:bg-[#f8f5fb]"
+                        ? "border-[var(--dm-line)] bg-[var(--dm-chip)] shadow-[0_5px_20px_rgba(120,100,155,0.10)]"
+                        : "border-[var(--dm-line)] bg-[var(--dm-surface-2)] hover:-translate-y-0.5 hover:border-[var(--dm-line)] hover:bg-[var(--dm-surface-2)]"
                     }`}
                   >
                     <span
                       className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold transition-colors ${
                         isSelected
-                          ? "bg-[#8170a5] text-white"
-                          : "bg-[#f0edf2] text-[#81788d] group-hover:bg-[#e8e1f0]"
+                          ? "bg-[var(--dm-primary)] text-white"
+                          : "bg-[var(--dm-surface-2)] text-[var(--dm-ink-2)] group-hover:bg-[var(--dm-chip)]"
                       }`}
                     >
                       {String.fromCharCode(65 + index)}
@@ -512,7 +527,7 @@ export function Quiz() {
 
                     <span
                       className={`flex-1 text-sm font-medium leading-7 ${
-                        isSelected ? "text-[#514469]" : "text-[#5f5969]"
+                        isSelected ? "text-[var(--dm-ink)]" : "text-[var(--dm-ink-2)]"
                       }`}
                     >
                       {option.text}
@@ -521,8 +536,8 @@ export function Quiz() {
                     <span
                       className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
                         isSelected
-                          ? "border-[#8170a5] bg-[#8170a5] text-white"
-                          : "border-[#dcd6e1] text-transparent"
+                          ? "border-[var(--dm-primary)] bg-[var(--dm-primary)] text-white"
+                          : "border-[var(--dm-line)] text-transparent"
                       }`}
                     >
                       ✓
@@ -533,17 +548,17 @@ export function Quiz() {
             </div>
 
             {errorMessage && (
-              <p className="mt-5 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-600">
+              <p className="mt-5 rounded-xl bg-red-50 dark:bg-red-500/15 px-4 py-3 text-sm text-red-600 dark:text-red-300">
                 {errorMessage}
               </p>
             )}
 
-            <div className="mt-9 flex items-center justify-between gap-3 border-t border-[#f0edf2] pt-6">
+            <div className="mt-9 flex items-center justify-between gap-3 border-t border-[var(--dm-line)] pt-6">
               <button
                 type="button"
                 onClick={goPrevious}
                 disabled={currentIndex === 0}
-                className="rounded-xl border border-[#e9e4ed] px-5 py-3 text-sm font-semibold text-[#70677c] transition hover:bg-[#f7f4f9] disabled:cursor-not-allowed disabled:opacity-30"
+                className="rounded-xl border border-[var(--dm-line)] px-5 py-3 text-sm font-semibold text-[var(--dm-ink-2)] transition hover:bg-[var(--dm-surface-2)] disabled:cursor-not-allowed disabled:opacity-30"
               >
                 ← Previous
               </button>
@@ -553,7 +568,7 @@ export function Quiz() {
                   type="button"
                   onClick={submitQuiz}
                   disabled={submitting || answeredCount !== totalQuestions}
-                  className="rounded-xl bg-[#292536] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-[#292536]/10 transition hover:-translate-y-0.5 hover:bg-[#786694] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded-xl bg-[var(--dm-primary)] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-[var(--dm-shadow-soft)] transition hover:-translate-y-0.5 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {submitting ? "Submitting..." : "Complete reflection ✦"}
                 </button>
@@ -562,7 +577,7 @@ export function Quiz() {
                   type="button"
                   onClick={goNext}
                   disabled={!selectedOption}
-                  className="rounded-xl bg-[#292536] px-7 py-3 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:bg-[#786694] disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded-xl bg-[var(--dm-primary)] px-7 py-3 text-sm font-bold text-white transition hover:-translate-y-0.5 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Next question →
                 </button>
@@ -571,12 +586,12 @@ export function Quiz() {
           </section>
         </div>
 
-        <p className="mt-7 text-center text-xs leading-6 text-[#a29aa9]">
+        <p className="mt-7 text-center text-xs leading-6 text-[var(--dm-ink-2)]">
           Your progress is saved automatically. You can return and continue
           whenever you are ready.
         </p>
       </div>
-    </main>
+    </div>
   );
 }
 

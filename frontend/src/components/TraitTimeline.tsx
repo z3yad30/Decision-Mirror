@@ -25,8 +25,8 @@ const TRAIT_STYLES: Record<
 > = {
   T01: {
     stroke: "#0f172a",
-    dot: "bg-slate-900",
-    pillActive: "border-slate-900 bg-slate-900 text-white",
+    dot: "bg-[var(--dm-primary)]",
+    pillActive: "border-[var(--dm-primary)] bg-[var(--dm-primary)] text-white",
   },
   T02: {
     stroke: "#2563eb",
@@ -148,7 +148,7 @@ export function TraitTimeline({
   entries: externalEntries,
   initialPeriod = "all",
   isSynthetic = false,
-  allowSyntheticPreview = Boolean(import.meta.env.DEV),
+  allowSyntheticPreview = Boolean(import.meta.env.VITE_SHOW_SYNTHETIC_PREVIEW),
 }: TraitTimelineProps) {
   const [period, setPeriod] = useState<HistoryPeriod>(initialPeriod);
   const [fetchedEntries, setFetchedEntries] = useState<HistoryEntry[]>([]);
@@ -169,19 +169,23 @@ export function TraitTimeline({
     setLoading(true);
     setError(null);
 
-    const { data, error: apiError } = await api.GET("/profile/history", {
-      params: { query: { period: selectedPeriod } },
-      headers: getAuthHeaders(),
-    });
+    try {
+      const { data, error: apiError } = await api.GET("/profile/history", {
+        params: { query: { period: selectedPeriod } },
+        headers: getAuthHeaders(),
+      });
 
-    if (apiError || !data) {
-      setError("Failed to load trait timeline history.");
+      if (apiError || !data) {
+        setError("Failed to load trait timeline history.");
+        return;
+      }
+
+      setFetchedEntries(data.entries);
+    } catch {
+      setError("We could not reach the server. Check your connection.");
+    } finally {
       setLoading(false);
-      return;
     }
-
-    setFetchedEntries(data.entries);
-    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -197,21 +201,27 @@ export function TraitTimeline({
       setLoading(true);
       setError(null);
 
-      const { data, error: apiError } = await api.GET("/profile/history", {
-        params: { query: { period } },
-        headers: getAuthHeaders(),
-      });
+      try {
+        const { data, error: apiError } = await api.GET("/profile/history", {
+          params: { query: { period } },
+          headers: getAuthHeaders(),
+        });
 
-      if (!active) return;
+        if (!active) return;
 
-      if (apiError || !data) {
-        setError("Failed to load trait timeline history.");
-        setLoading(false);
-        return;
+        if (apiError || !data) {
+          setError("Failed to load trait timeline history.");
+          return;
+        }
+
+        setFetchedEntries(data.entries);
+      } catch {
+        if (active) {
+          setError("We could not reach the server. Check your connection.");
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setFetchedEntries(data.entries);
-      setLoading(false);
     }
 
     init();
@@ -340,21 +350,21 @@ export function TraitTimeline({
   return (
     <section
       aria-label="Trait score timeline"
-      className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+      className="rounded-2xl border border-[var(--dm-line)] dm-surface p-4 shadow-sm sm:p-6"
     >
-      <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-4 border-b border-[var(--dm-line)] pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-semibold text-[var(--dm-ink)]">
               Trait Timeline
             </h2>
             {showingSyntheticData && (
-              <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-900">
+              <span className="rounded-full border border-amber-300 dark:border-amber-400/40 bg-amber-100 dark:bg-amber-500/20 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber-900 dark:text-amber-100">
                 Synthetic Data
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-[var(--dm-ink-2)]">
             Trait score evolution plotted by decision date (not approval date).
           </p>
         </div>
@@ -363,7 +373,7 @@ export function TraitTimeline({
           <div
             role="group"
             aria-label="Timeline period"
-            className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+            className="inline-flex flex-wrap rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-0.5"
           >
             {PERIOD_OPTIONS.map((opt) => {
               const isSelected = period === opt.value;
@@ -377,8 +387,8 @@ export function TraitTimeline({
                   }}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
                     isSelected
-                      ? "bg-slate-900 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
+                      ? "bg-[var(--dm-primary)] text-white shadow-sm"
+                      : "text-[var(--dm-ink-2)] hover:text-[var(--dm-ink)]"
                   }`}
                 >
                   {opt.label}
@@ -406,7 +416,7 @@ export function TraitTimeline({
       {showingSyntheticData && (
         <div
           role="status"
-          className="mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
+          className="mt-4 rounded-md border border-amber-300 dark:border-amber-400/40 bg-amber-50 dark:bg-amber-500/15 px-4 py-2.5 text-xs text-amber-950 dark:text-amber-100"
         >
           <strong className="font-semibold">Synthetic data notice:</strong>{" "}
           This timeline displays simulated demonstration entries rather than
@@ -415,9 +425,9 @@ export function TraitTimeline({
       )}
 
       {loading ? (
-        <p className="mt-6 text-sm text-slate-500">Loading trait timeline...</p>
+        <p className="mt-6 text-sm text-[var(--dm-ink-2)]">Loading trait timeline...</p>
       ) : error ? (
-        <div className="mt-6 flex flex-col items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-6 flex flex-col items-start gap-3 rounded-2xl border border-rose-200 dark:border-rose-400/40 bg-rose-50 dark:bg-rose-500/15 p-4 text-sm text-rose-800 dark:text-rose-200 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           <Button
             type="button"
@@ -429,30 +439,30 @@ export function TraitTimeline({
           </Button>
         </div>
       ) : validEntries.length === 0 ? (
-        <div className="mt-6 rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+        <div className="mt-6 rounded-2xl border border-dashed border-[var(--dm-line)] p-8 text-center text-sm text-[var(--dm-ink-2)]">
           No trait history recorded for this period yet.
         </div>
       ) : distinctDateCount < MIN_DATES_FOR_TREND ? (
         <div className="mt-6 space-y-4">
-          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
-            <p className="text-sm font-medium text-slate-800">
+          <div className="rounded-2xl border border-dashed border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-6 text-center">
+            <p className="text-sm font-medium text-[var(--dm-ink)]">
               Not enough decisions yet to draw a trend
             </p>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-[var(--dm-ink-2)]">
               Record decisions on at least {MIN_DATES_FOR_TREND} different dates
               to visualize your trait evolution ({distinctDateCount} of{" "}
               {MIN_DATES_FOR_TREND} dates recorded).
             </p>
           </div>
 
-          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+          <ul className="divide-y divide-[var(--dm-line)] rounded-2xl border border-[var(--dm-line)] dm-surface">
             {validEntries.map((entry, idx) => (
               <li
                 key={`${entry.trait_id}-${entry.decision_id ?? "none"}-${entry.observed_at}-${idx}`}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-slate-600"
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--dm-ink-2)]"
               >
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--dm-ink)]">
                     <span
                       className={`h-2 w-2 rounded-full ${TRAIT_STYLES[entry.trait_id].dot}`}
                     />
@@ -460,22 +470,22 @@ export function TraitTimeline({
                   </span>
                   <span>
                     Score:{" "}
-                    <strong className="text-slate-900">
+                    <strong className="text-[var(--dm-ink)]">
                       {Math.round(clampUnit(entry.score) * 100)}%
                     </strong>{" "}
                     ({entry.score.toFixed(2)})
                   </span>
                   <span>
                     Confidence:{" "}
-                    <strong className="text-slate-900">
+                    <strong className="text-[var(--dm-ink)]">
                       {Math.round(clampUnit(entry.confidence) * 100)}%
                     </strong>
                   </span>
                 </div>
-                <div className="flex items-center gap-3 text-slate-500">
+                <div className="flex items-center gap-3 text-[var(--dm-ink-2)]">
                   <span>{formatFullDate(entry.observed_at)}</span>
                   {entry.decision_id && (
-                    <span className="text-slate-400">
+                    <span className="text-[var(--dm-ink-2)]">
                       ID: {entry.decision_id}
                     </span>
                   )}
@@ -484,7 +494,7 @@ export function TraitTimeline({
             ))}
           </ul>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--dm-line)] bg-[var(--dm-surface-2)] px-4 py-2.5 text-xs text-[var(--dm-ink-2)]">
             <span>
               {distinctDateCount} decision{" "}
               {distinctDateCount === 1 ? "date" : "dates"} recorded
@@ -511,18 +521,18 @@ export function TraitTimeline({
                   onClick={() => toggleTrait(traitId)}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                     !hasData
-                      ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
+                      ? "cursor-not-allowed border-[var(--dm-line)] bg-[var(--dm-surface-2)] text-white/70"
                       : isVisible
                         ? style.pillActive
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                        : "border-[var(--dm-line)] dm-surface text-[var(--dm-ink-2)] hover:bg-[var(--dm-surface-2)]"
                   }`}
                 >
                   <span
                     className={`h-2 w-2 rounded-full ${
                       !hasData
-                        ? "bg-slate-200"
+                        ? "bg-[var(--dm-surface-2)]"
                         : isVisible
-                          ? "bg-white"
+                          ? "dm-surface"
                           : style.dot
                     }`}
                   />
@@ -533,7 +543,7 @@ export function TraitTimeline({
           </div>
 
           {visibleDateCount < MIN_DATES_FOR_TREND ? (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-600">
+            <div className="rounded-2xl border border-dashed border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-6 text-center text-xs text-[var(--dm-ink-2)]">
               Not enough decisions yet to draw a trend for the currently
               selected traits. Enable additional traits above to view the chart.
             </div>
@@ -561,7 +571,7 @@ export function TraitTimeline({
                         x={PADDING.left - 10}
                         y={y + 4}
                         textAnchor="end"
-                        className="fill-slate-400 text-[12px]"
+                        className="fill-[var(--dm-ink-2)] text-[12px]"
                       >
                         {Math.round(tick * 100)}%
                       </text>
@@ -585,7 +595,7 @@ export function TraitTimeline({
                       x={tick.x}
                       y={CHART_HEIGHT - 12}
                       textAnchor={anchor}
-                      className="fill-slate-400 text-[12px]"
+                      className="fill-[var(--dm-ink-2)] text-[12px]"
                     >
                       {tick.label}
                     </text>
@@ -642,33 +652,33 @@ export function TraitTimeline({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--dm-line)] bg-[var(--dm-surface-2)] px-4 py-2.5 text-xs text-[var(--dm-ink-2)]">
             {activePoint ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className="font-semibold text-slate-900">
+                <span className="font-semibold text-[var(--dm-ink)]">
                   {activePoint.entry.trait_id}
                 </span>
                 <span>
                   Score:{" "}
-                  <strong className="text-slate-900">
+                  <strong className="text-[var(--dm-ink)]">
                     {Math.round(clampUnit(activePoint.score) * 100)}%
                   </strong>{" "}
                   ({activePoint.score.toFixed(2)})
                 </span>
                 <span>
                   Confidence:{" "}
-                  <strong className="text-slate-900">
+                  <strong className="text-[var(--dm-ink)]">
                     {Math.round(clampUnit(activePoint.entry.confidence) * 100)}%
                   </strong>
                 </span>
                 <span>
                   Decision date:{" "}
-                  <strong className="text-slate-900">
+                  <strong className="text-[var(--dm-ink)]">
                     {formatFullDate(activePoint.entry.observed_at)}
                   </strong>
                 </span>
                 {activePoint.entry.decision_id && (
-                  <span className="text-slate-400">
+                  <span className="text-[var(--dm-ink-2)]">
                     ID: {activePoint.entry.decision_id}
                   </span>
                 )}
@@ -679,7 +689,7 @@ export function TraitTimeline({
                 confidence, and decision date.
               </span>
             )}
-            <span className="text-slate-400">
+            <span className="text-[var(--dm-ink-2)]">
               {validEntries.length}{" "}
               {validEntries.length === 1 ? "data point" : "data points"}
             </span>

@@ -108,6 +108,65 @@ cd frontend
 npm run dev
 ```
 
+By default that dev server answers every API call from the MSW fixtures in
+`frontend/src/mocks`, so it shows a populated profile and a sample session
+without an account. To run the real journey, start the API and point the
+frontend at it:
+
+```powershell
+# terminal 1, from the repository root
+.\.venv\Scripts\Activate.ps1
+python -m uvicorn decision_mirror.app.api:app --port 8000
+```
+
+```powershell
+# terminal 2, from the frontend folder
+cd frontend
+$env:VITE_API_BASE_URL = "http://127.0.0.1:8000"
+npm run dev
+```
+
+The API allows the Vite dev origin (`http://localhost:5173`) by default; set
+`DM_CORS_ORIGINS` to a comma-separated list if the frontend runs elsewhere.
+
+## Walk through the app
+
+With both processes running, open http://localhost:5173 and follow the journey:
+
+1. **Sign up** (`/signup`): email, a password of 8-128 characters, read the
+   privacy notice, tick the agreement box and choose *Create Account*. The
+   access token is kept in the browser and every later request carries it.
+2. **Reflection** (`/quiz`): 25 questions, one per screen, with progress saved
+   locally. *Complete reflection* submits the answers and shows the initial
+   observations per trait.
+3. **Start a decision session**: the button at the end of the reflection opens
+   `/sessions/new`. Describe the situation, add at least two options and submit.
+4. **Conversation** (`/sessions/<session id>`): the interviewer asks follow-up
+   questions; *Get Advice* returns the advice card with the ranked options.
+5. **Approve or reject**: the decision changes status, and an approved decision
+   feeds the profile.
+6. **Dashboard** (`/dashboard`) and **History** (`/history`): traits,
+   confidence, the trait timeline, evidence quotes and every saved session.
+
+A returning user signs in at `/login`; *Sign out* clears the token and returns
+to the sign-up screen. A visitor without a token is sent to sign-up instead of
+seeing an empty profile, and a signed-in user who has not finished the
+reflection is sent to the quiz.
+
+## Run the tests
+
+Backend, from the repository root with the virtual environment active:
+
+```powershell
+pytest -q
+```
+
+Frontend type check plus production build, from the `frontend` folder:
+
+```powershell
+npm run build
+```
+
 Build the frontend:
 
 ```powershell

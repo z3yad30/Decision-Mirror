@@ -257,12 +257,12 @@ export default function DecisionScenes({ index }: Props) {
 
       <div className="relative z-10 flex items-center justify-between">
         <div>
-          <p className="text-[10px] font-bold tracking-[.35em] text-[#8278B9]">
+          <p className="text-[10px] font-bold tracking-[.35em] text-[var(--dm-accent)]">
             DECISION MIRROR
           </p>
-          <p className="mt-1 text-xs text-[#77718F]">Your reflection journey</p>
+          <p className="mt-1 text-xs text-[var(--dm-ink-2)]">Your reflection journey</p>
         </div>
-        <div className="rounded-full border border-white/80 bg-white/60 px-4 py-2 text-[10px] font-bold tracking-wider text-[#8278B9]">
+        <div className="rounded-full border border-white/80 bg-white/60 px-4 py-2 text-[10px] font-bold tracking-wider text-[var(--dm-accent)]">
           {scene.tag}
         </div>
       </div>
@@ -280,13 +280,13 @@ export default function DecisionScenes({ index }: Props) {
       </div>
 
       <div className="relative z-10">
-        <p className="mb-2 text-[10px] font-bold tracking-[.3em] text-[#8278B9]">
+        <p className="mb-2 text-[10px] font-bold tracking-[.3em] text-[var(--dm-accent)]">
           MOMENT {String(index + 1).padStart(2, "0")} / 25
         </p>
-        <h2 className="text-3xl font-bold leading-tight tracking-tight text-[#292735]">
+        <h2 className="text-3xl font-bold leading-tight tracking-tight text-[var(--dm-ink)]">
           {scene.title}
         </h2>
-        <p className="mt-3 max-w-sm text-base leading-7 text-[#69627D]">
+        <p className="mt-3 max-w-sm text-base leading-7 text-[var(--dm-ink-2)]">
           {scene.subtitle}
         </p>
       </div>
