@@ -451,7 +451,7 @@ export function Quiz() {
             <p className="text-xs font-bold uppercase tracking-[0.22em] text-[var(--dm-ink-2)]">
               Reflection
             </p>
-            <h1 className="mt-1 text-xl font-bold text-[var(--dm-ink)] md:text-2xl">
+            <h1 className="dm-display mt-1 text-2xl text-[var(--dm-ink)] md:text-3xl">
               Your reflection space
             </h1>
           </div>

@@ -59,7 +59,7 @@ export function Login() {
             Welcome back
           </p>
 
-          <h1 className="text-3xl font-semibold tracking-tight text-[var(--dm-ink)]">
+          <h1 className="dm-display text-4xl text-[var(--dm-ink)]">
             Sign in
           </h1>
 

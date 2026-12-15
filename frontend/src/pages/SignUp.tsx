@@ -128,7 +128,7 @@ export function SignUp() {
                 Your journey starts here
               </p>
 
-              <h2 className="text-3xl font-semibold tracking-tight text-[var(--dm-ink)]">
+              <h2 className="dm-display text-4xl text-[var(--dm-ink)]">
                 Create your account
               </h2>
 

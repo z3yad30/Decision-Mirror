@@ -555,6 +555,29 @@ export function TraitTimeline({
                 role="img"
                 aria-label="Line chart of trait scores over decision dates"
               >
+                <defs>
+                  {ALL_TRAITS.map((traitId) => (
+                    <linearGradient
+                      id={`area-${traitId}`}
+                      key={traitId}
+                      x1="0"
+                      x2="0"
+                      y1="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor={TRAIT_STYLES[traitId].stroke}
+                        stopOpacity="0.55"
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor={TRAIT_STYLES[traitId].stroke}
+                        stopOpacity="0"
+                      />
+                    </linearGradient>
+                  ))}
+                </defs>
                 {Y_TICKS.map((tick) => {
                   const y = PADDING.top + (1 - tick) * PLOT_HEIGHT;
                   return (
@@ -564,7 +587,7 @@ export function TraitTimeline({
                         y1={y}
                         x2={CHART_WIDTH - PADDING.right}
                         y2={y}
-                        stroke="#e2e8f0"
+                        stroke="var(--dm-line)"
                         strokeDasharray={tick === 0 ? undefined : "4 4"}
                       />
                       <text
@@ -610,8 +633,16 @@ export function TraitTimeline({
                     .map((pt) => `${pt.x},${pt.y}`)
                     .join(" ");
 
+                  const baseY = PADDING.top + PLOT_HEIGHT;
+                  const areaPath = `M ${points[0].x},${baseY} ${points
+                    .map((pt) => `L ${pt.x},${pt.y}`)
+                    .join(" ")} L ${points[points.length - 1].x},${baseY} Z`;
+
                   return (
                     <g key={traitId}>
+                      {points.length > 1 && (
+                        <path d={areaPath} fill={`url(#area-${traitId})`} opacity={0.16} />
+                      )}
                       {points.length > 1 && (
                         <polyline
                           fill="none"
@@ -631,7 +662,7 @@ export function TraitTimeline({
                             cy={pt.y}
                             r={isActive ? 6 : 4.5}
                             fill={stroke}
-                            stroke="#ffffff"
+                            stroke="var(--dm-surface-solid)"
                             strokeWidth={2}
                             tabIndex={0}
                             className="cursor-pointer outline-none"

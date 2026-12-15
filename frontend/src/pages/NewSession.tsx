@@ -284,7 +284,7 @@ export function NewSession() {
               DECISION MIRROR · NEW SESSION
             </span>
 
-            <h1 className="mt-5 text-3xl font-bold leading-tight text-[var(--dm-ink)] md:text-4xl">
+            <h1 className="dm-display mt-4 text-4xl leading-tight text-[var(--dm-ink)] md:text-5xl">
               Let's understand
               <br />
               your decision.

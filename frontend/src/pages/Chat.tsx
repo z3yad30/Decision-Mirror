@@ -313,7 +313,7 @@ export function Chat() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f5f5f7]">
+      <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-[var(--dm-line)] border-t-[#8175ad]" />
           <p className="text-sm font-medium text-[var(--dm-ink-2)]">
@@ -326,7 +326,7 @@ export function Chat() {
 
   if (error && !session) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f5f5f7] p-6">
+      <div className="flex min-h-[60vh] items-center justify-center p-6">
         <div className="max-w-md rounded-3xl dm-surface p-8 text-center shadow-sm">
           <p className="mb-4 text-red-600 dark:text-red-300">{error}</p>
 
@@ -376,7 +376,7 @@ export function Chat() {
               </div>
 
               <div>
-                <h2 className="font-bold text-[var(--dm-ink)]">
+                <h2 className="dm-display text-xl text-[var(--dm-ink)]">
                   Your Decision
                 </h2>
                 <p className="text-xs text-[var(--dm-ink-2)]">
@@ -450,7 +450,7 @@ export function Chat() {
                 </div>
 
                 <div>
-                  <h2 className="font-bold text-[var(--dm-ink)]">
+                  <h2 className="dm-display text-2xl text-[var(--dm-ink)]">
                     Let's explore your decision
                   </h2>
                   <p className="text-xs text-[var(--dm-ink-2)]">

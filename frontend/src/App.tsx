@@ -58,7 +58,7 @@ function SignOutButton() {
 /** Signed-in shell for the profile screens: the only place with full navigation. */
 function AppLayout() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen text-[var(--dm-ink)]">
       <header className="dm-panel">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 md:px-6">
           <Brand />
@@ -120,7 +120,7 @@ function AppLayout() {
 /** Signed-in shell for the journey itself: one way out, no jumping ahead. */
 function JourneyLayout() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className="min-h-screen text-[var(--dm-ink)]">
       <header className="dm-panel">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 md:px-6">
           <Brand />

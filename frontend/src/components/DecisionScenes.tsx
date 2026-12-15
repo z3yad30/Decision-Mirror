@@ -250,7 +250,7 @@ export default function DecisionScenes({ index }: Props) {
   return (
     <div
       key={index}
-      className="relative flex min-h-[470px] flex-col justify-between overflow-hidden rounded-[30px] border border-white/70 bg-gradient-to-br from-[#F4F0FA] via-[#E8E2F3] to-[#EBDCCF] p-7 shadow-[0_20px_60px_rgba(65,54,95,.10)]"
+      className="relative flex min-h-[470px] flex-col justify-between overflow-hidden rounded-[30px] border border-white/70 bg-gradient-to-br from-[#F4F0FA] via-[#E8E2F3] to-[#EBDCCF] p-7 shadow-[0_20px_60px_rgba(65,54,95,.10)] dark:border-white/15 dark:brightness-[.82] dark:contrast-[1.05]"
     >
       <div className="absolute -right-20 -top-20 h-64 w-64 rounded-full bg-white/50 blur-3xl" />
       <div className="absolute -bottom-20 -left-20 h-64 w-64 rounded-full bg-[#D9C6E8]/60 blur-3xl" />

@@ -8,12 +8,12 @@ export const TRAIT_NAMES: Record<string, string> = {
 };
 
 export const TRAIT_COLORS: Record<string, string> = {
-  T01: "#2563eb",
-  T02: "#7c3aed",
-  T03: "#0891b2",
-  T04: "#d97706",
-  T05: "#db2777",
-  T06: "#059669",
+  T01: "var(--trait-1)",
+  T02: "var(--trait-2)",
+  T03: "var(--trait-3)",
+  T04: "var(--trait-4)",
+  T05: "var(--trait-5)",
+  T06: "var(--trait-6)",
 };
 
 export function traitName(id: string): string {

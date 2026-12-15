@@ -4,6 +4,7 @@ import { BarChart3, Layers, Quote } from "lucide-react";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { EvidenceHighlight } from "../components/EvidenceHighlight";
+import { TraitRing } from "../components/TraitRing";
 import { TraitTimeline } from "../components/TraitTimeline";
 import type { ProfileTrait as TraitUnion, T06Profile } from "../components/TraitCard";
 import { Button } from "../components/ui/button";
@@ -11,7 +12,6 @@ import { percent, traitColor, traitName } from "../lib/traits";
 
 type ProfileResponse = components["schemas"]["ProfileResponse"];
 type ProfileTrait = TraitUnion;
-
 type Tab = "traits" | "timeline" | "evidence";
 
 const TABS: { id: Tab; label: string; icon: typeof Layers }[] = [
@@ -91,7 +91,7 @@ export function Dashboard() {
 
   if (error) {
     return (
-      <div className="dm-card flex flex-col items-start gap-3 rounded-2xl p-5 text-sm text-[var(--dm-ink)] sm:flex-row sm:items-center sm:justify-between">
+      <div className="dm-card flex flex-col items-start gap-3 rounded-3xl p-6 text-sm text-[var(--dm-ink)] sm:flex-row sm:items-center sm:justify-between">
         <span>{error}</span>
         <Button onClick={loadProfile} size="sm" type="button" variant="outline">
           Try again
@@ -102,63 +102,61 @@ export function Dashboard() {
 
   if (!profile) {
     return (
-      <div className="rounded-2xl border border-dashed border-[var(--dm-line)] p-10 text-center text-sm text-[var(--dm-ink-2)]">
+      <div className="rounded-3xl border border-dashed border-[var(--dm-line)] p-10 text-center text-sm text-[var(--dm-ink-2)]">
         No profile data yet.
       </div>
     );
   }
 
-  const traitList = (onPick?: () => void) => (
-    <ul className="space-y-1.5">
-      {profile.traits.map((trait) => {
+  const traitRail = (onPick?: () => void) => (
+    <ul className="space-y-2">
+      {profile.traits.map((trait, index) => {
         const active = selectedTrait === trait.trait_id;
         const color = traitColor(trait.trait_id);
 
         return (
-          <li key={trait.trait_id}>
+          <li
+            className="dm-rise"
+            key={trait.trait_id}
+            style={{ "--delay": `${0.05 * index}s` } as React.CSSProperties}
+          >
             <button
-              className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${
+              className={`dm-lift group flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left ${
                 active
-                  ? "border-[var(--dm-accent)] bg-[var(--dm-chip)]"
-                  : "border-transparent hover:border-[var(--dm-line)] hover:bg-[var(--dm-surface-2)]"
+                  ? "border-transparent bg-[var(--dm-surface)] shadow-[var(--dm-shadow-soft)]"
+                  : "border-transparent hover:bg-[var(--dm-surface-2)]"
               }`}
               onClick={() => {
                 setSelectedTrait(trait.trait_id);
                 onPick?.();
               }}
+              style={
+                active
+                  ? { boxShadow: `inset 0 0 0 1px ${color}, 0 18px 40px -24px ${color}` }
+                  : undefined
+              }
               type="button"
             >
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-semibold text-[var(--dm-ink)]">
+              <TraitRing
+                color={color}
+                delay={0.08 * index}
+                size={58}
+                stroke={5}
+                value={isT06(trait) ? null : scoreOf(trait)}
+              />
+
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-[var(--dm-ink)]">
                   {traitName(trait.trait_id)}
                 </span>
-                <span className="text-xs font-semibold" style={{ color }}>
-                  {isT06(trait) ? "per trait" : percent(scoreOf(trait))}
-                </span>
-              </div>
-
-              {isT06(trait) ? (
-                <p className="mt-1 text-[11px] text-[var(--dm-ink-2)]">
-                  {trait.states.length} traits compared
-                </p>
-              ) : (
-                <>
-                  <div className="mt-2 h-1 overflow-hidden rounded-full bg-[var(--dm-line)]">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.round((scoreOf(trait) ?? 0) * 100)}%`,
-                        backgroundColor: color,
-                      }}
-                    />
-                  </div>
-                  <p className="mt-1 text-[11px] text-[var(--dm-ink-2)]">
-                    {confidenceOf(trait) === null
+                <span className="mt-0.5 block text-[11px] text-[var(--dm-ink-2)]">
+                  {isT06(trait)
+                    ? `${trait.states.length} traits compared`
+                    : confidenceOf(trait) === null
                       ? "not enough decisions yet"
                       : `${percent(confidenceOf(trait))} confidence`}
-                  </p>
-                </>
-              )}
+                </span>
+              </span>
             </button>
           </li>
         );
@@ -179,11 +177,16 @@ export function Dashboard() {
       ) : (
         evidenceFor.map((source, index) => (
           <article
-            className="rounded-xl border border-[var(--dm-line)] dm-surface-2 p-4"
+            className="dm-fade-in rounded-2xl border p-4"
             key={`${source.source}-${index}`}
+            style={{
+              borderColor: `color-mix(in srgb, ${traitColor(selectedTrait)} 35%, transparent)`,
+              background: "var(--dm-surface-2)",
+              boxShadow: `0 20px 50px -34px ${traitColor(selectedTrait)}`,
+            }}
           >
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--dm-ink-2)]">
-              {source.source === "quiz" ? "Reflection" : `Decision ${index + 1}`}
+            <p className="dm-eyebrow mb-2">
+              {source.source === "quiz" ? "From the reflection" : `Decision ${index + 1}`}
             </p>
             <EvidenceHighlight evidence={source.observations} text={source.text} />
           </article>
@@ -192,73 +195,106 @@ export function Dashboard() {
     </div>
   );
 
-  return (
-    <div className="space-y-4">
-      {/* Status strip */}
-      <section className="dm-card rounded-2xl px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-[var(--dm-ink)]">
-              Profile workspace
-            </h1>
-            <p className="text-xs text-[var(--dm-ink-2)]">
-              {profile.traits.length} traits · {decisionCount} decision
-              {decisionCount === 1 ? "" : "s"} · {profile.description}
+  const hero = (
+    <section className="dm-card dm-rise relative overflow-hidden rounded-[30px] p-6 md:p-9">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-24 -top-28 h-64 w-64 rounded-full opacity-60 blur-3xl"
+        style={{ background: `radial-gradient(circle, ${traitColor(selectedTrait ?? "T02")}, transparent 70%)` }}
+      />
+
+      <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+        <div className="max-w-2xl">
+          <p className="dm-eyebrow">Decision profile</p>
+
+          <h1 className="dm-display dm-display-xl mt-3 text-[var(--dm-ink)]">
+            The shape of how you decide.
+          </h1>
+
+          <p className="mt-4 text-sm leading-7 text-[var(--dm-ink-2)]">
+            {profile.description || "Not enough decisions yet."}
+          </p>
+        </div>
+
+        {selectedTrait && (
+          <div className="flex items-center gap-4 md:flex-col md:items-center md:gap-2">
+            <TraitRing
+              color={traitColor(selectedTrait)}
+              delay={0.25}
+              size={132}
+              stroke={9}
+              value={scoreOf(
+                profile.traits.find((t) => t.trait_id === selectedTrait) as ProfileTrait,
+              )}
+            />
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--dm-ink-2)]">
+              {traitName(selectedTrait)}
             </p>
           </div>
+        )}
+      </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-[var(--dm-line)] p-1 lg:hidden">
-            {TABS.map((item) => {
-              const Icon = item.icon;
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        <span className="dm-chip rounded-full px-3 py-1.5 text-xs font-semibold">
+          {profile.traits.length} traits
+        </span>
+        <span className="dm-chip rounded-full px-3 py-1.5 text-xs font-semibold">
+          {decisionCount} decision{decisionCount === 1 ? "" : "s"}
+        </span>
+      </div>
+    </section>
+  );
 
-              return (
-                <button
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    tab === item.id
-                      ? "bg-[var(--dm-chip)] text-[var(--dm-ink)]"
-                      : "text-[var(--dm-ink-2)]"
-                  }`}
-                  key={item.id}
-                  onClick={() => setTab(item.id)}
-                  type="button"
-                >
-                  <Icon size={14} />
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+  return (
+    <div className="space-y-4">
+      {hero}
 
-      {/* Desktop: rail + panels. Phone: one tab at a time */}
-      <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
+      <div className="flex items-center gap-1 rounded-2xl border border-[var(--dm-line)] dm-surface-2 p-1 lg:hidden">
+        {TABS.map((item) => {
+          const Icon = item.icon;
+
+          return (
+            <button
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                tab === item.id
+                  ? "bg-[var(--dm-surface)] text-[var(--dm-ink)] shadow-[var(--dm-shadow-soft)]"
+                  : "text-[var(--dm-ink-2)]"
+              }`}
+              key={item.id}
+              onClick={() => setTab(item.id)}
+              type="button"
+            >
+              <Icon size={14} />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <section
-          className={`dm-card rounded-2xl p-4 ${tab === "traits" ? "" : "hidden lg:block"}`}
+          className={`dm-card dm-rise rounded-[26px] p-4 ${tab === "traits" ? "" : "hidden lg:block"}`}
+          style={{ "--delay": "0.1s" } as React.CSSProperties}
         >
-          <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--dm-ink-2)]">
-            Traits
-          </h2>
-          {traitList()}
+          <h2 className="dm-eyebrow mb-3">Traits</h2>
+          {traitRail()}
         </section>
 
         <div className="space-y-4">
           <section
-            className={`dm-card rounded-2xl p-4 ${tab === "timeline" ? "" : "hidden lg:block"}`}
+            className={`dm-card dm-rise rounded-[26px] p-5 ${tab === "timeline" ? "" : "hidden lg:block"}`}
+            style={{ "--delay": "0.2s" } as React.CSSProperties}
           >
-            <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--dm-ink-2)]">
-              Trait history
-            </h2>
+            <h2 className="dm-eyebrow mb-4">Trait history</h2>
             <TraitTimeline />
           </section>
 
           <section
-            className={`dm-card rounded-2xl p-4 ${tab === "evidence" ? "" : "hidden lg:block"}`}
+            className={`dm-card dm-rise rounded-[26px] p-5 ${tab === "evidence" ? "" : "hidden lg:block"}`}
+            style={{ "--delay": "0.3s" } as React.CSSProperties}
           >
             <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h2 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--dm-ink-2)]">
-                Evidence
-              </h2>
+              <h2 className="dm-eyebrow">Evidence</h2>
               {selectedTrait && (
                 <span
                   className="text-xs font-semibold"
@@ -271,13 +307,10 @@ export function Dashboard() {
             {evidencePanel}
           </section>
 
-          {/* Phone-only trait picker inside the evidence tab */}
           {tab === "evidence" && (
-            <section className="dm-card rounded-2xl p-4 lg:hidden">
-              <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--dm-ink-2)]">
-                Switch trait
-              </h2>
-              {traitList()}
+            <section className="dm-card rounded-[26px] p-4 lg:hidden">
+              <h2 className="dm-eyebrow mb-3">Switch trait</h2>
+              {traitRail()}
             </section>
           )}
         </div>

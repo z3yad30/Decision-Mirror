@@ -171,7 +171,7 @@ export function History() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-[var(--dm-ink)]">
+        <h1 className="dm-display text-3xl text-[var(--dm-ink)]">
           Decision History
         </h1>
         <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
