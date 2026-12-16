@@ -484,6 +484,28 @@ def send_message(
     )
 
 
+_BASIS_QUOTES_PER_SOURCE = 4
+
+
+def _distinct_quotes(quotes: list[str]) -> list[str]:
+    """Each quote once, and nothing that is only part of a longer quote.
+
+    The extraction can return the same sentence under two observations of one
+    decision, and a short quote often sits inside a longer one; the panel must
+    show neither twice.
+    """
+    cleaned: list[str] = []
+    for quote in quotes:
+        text = " ".join((quote or "").split())
+        if text and text not in cleaned:
+            cleaned.append(text)
+    kept: list[str] = []
+    for text in sorted(cleaned, key=len, reverse=True):
+        if not any(text in longer for longer in kept):
+            kept.append(text)
+    return [text for text in cleaned if text in kept]
+
+
 def _advice_basis(user_id: str) -> list[AdviceBasis]:
     """The person's own words behind the profile the advisor was given."""
     store = _service_store()
@@ -491,32 +513,38 @@ def _advice_basis(user_id: str) -> list[AdviceBasis]:
     for session in reversed(store.list_sessions(user_id)):
         if session.status != SessionStatus.APPROVED:
             continue
-        quotes = [
-            quote
-            for observation in session.observations
-            if observation.source == Source.DECISION
-            for quote in observation.evidence
-        ]
+        quotes = _distinct_quotes(
+            [
+                quote
+                for observation in session.observations
+                if observation.source == Source.DECISION
+                for quote in observation.evidence
+            ]
+        )
         if quotes:
             basis.append(
                 AdviceBasis(
+                    # The label, not the transcript: the panel shows the quotes
+                    # this decision contributed, not the whole decision again.
                     source="decision",
-                    text=session.decision_text,
-                    evidence=quotes[:6],
+                    text=session.name or "An earlier decision",
+                    evidence=quotes[:_BASIS_QUOTES_PER_SOURCE],
                 )
             )
-    quiz_quotes = [
-        quote
-        for observation in store.list_user_observations(user_id)
-        if observation.source == Source.QUIZ
-        for quote in observation.evidence
-    ]
+    quiz_quotes = _distinct_quotes(
+        [
+            quote
+            for observation in store.list_user_observations(user_id)
+            if observation.source == Source.QUIZ
+            for quote in observation.evidence
+        ]
+    )
     if quiz_quotes:
         basis.append(
             AdviceBasis(
                 source="quiz",
                 text="Your reflection answers",
-                evidence=quiz_quotes[:6],
+                evidence=quiz_quotes[:_BASIS_QUOTES_PER_SOURCE],
             )
         )
     return basis[:8]
