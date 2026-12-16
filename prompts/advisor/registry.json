@@ -80,6 +80,16 @@
       "created": "2026-12-17",
       "placeholder": false,
       "summary": "v0.7 plus the meaning of the raised option: it makes the condition unnecessary instead of satisfying it, and a reading that says the option satisfies or meets the condition is rejected."
+    },
+    {
+      "version": "v0.9",
+      "file": "v0.9.md",
+      "sha256": "1a02de6acd85fd376917147fb06852b3f17d8a5716ab98c53add8e2ba743097e",
+      "status": "draft",
+      "parent": "v0.8",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "Restatement becomes an information test instead of a phrase list, the model is given the four computed parts P1 to P4 and connects them, every sentence about the person must rest on a part or a quote, and the worked example is one that obeys all of it."
     }
   ]
 }

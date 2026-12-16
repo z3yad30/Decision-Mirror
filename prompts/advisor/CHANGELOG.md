@@ -48,3 +48,10 @@
   condition they attached, it makes it unnecessary. The reading has to say what
   choosing it removes, never that it satisfies, meets, fulfils or achieves the
   condition, and the validator rejects the wrong wording.
+- **v0.9 — draft (C5):** The phrase list is gone. A sentence restates the
+  person only when all of its information is already theirs in their own order;
+  adding one thing is enough to pass, so "you also" is allowed when it carries
+  news. The model is handed four computed parts (P1 condition, P2 raised option,
+  P3 what P2 makes unnecessary, P4 the open question) and connects them, and every
+  sentence about the person must rest on a part or a quote. The worked example is
+  rewritten to obey this.
