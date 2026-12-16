@@ -126,48 +126,88 @@ _describer: Describer | None = None
 
 logger = logging.getLogger(__name__)
 
-# The current sentence, used whenever no description can be produced.
-_PROFILE_DESCRIPTION_FALLBACK = (
-    "Scores are computed from this user's saved observations."
+# Shown where the paragraph goes when no written summary is stored for this
+# profile. The paragraph is written once per approval, never on page load, so a
+# dead model or an exhausted key cannot change what the page says.
+_PROFILE_DESCRIPTION_UNAVAILABLE = (
+    "The written summary of your profile is not available right now."
 )
 
-# GET /profile is read on every dashboard load, so the same profile must not pay
-# for a model call twice, and a failing model must not be called again on every
-# request: the service holds one global lock while it waits. Both caches are
-# keyed by the user and by the exact scores and confidences that are sent, are
-# small, and live at module level on purpose: configure_services runs on every
-# request and must not empty them.
-_DESCRIPTION_CACHE_LIMIT = 128
-_description_cache: dict[tuple[Any, ...], str] = {}
-# A failure is remembered for a short while, then the model is tried again.
-_FAILURE_CACHE_SECONDS = 30.0
-_failure_cache: dict[tuple[Any, ...], float] = {}
 
-# Module level so a test can move time without sleeping.
-_monotonic: Callable[[], float] = time.monotonic
+def _stored_profile_description(user_id: str) -> str:
+    """The paragraph written for this user's last approved decision."""
+    row = _service_store().get_profile_description(user_id)
+    return row["description"] if row is not None else ""
 
 
-def _clear_description_cache() -> None:
-    """Forget the cached descriptions and failures (tests, prompt change)."""
-    _description_cache.clear()
-    _failure_cache.clear()
+def _profile_description(traits: list[TraitProfile]) -> str:
+    """One honest line for a profile whose scores have no stored paragraph.
+
+    A profile with no score at all keeps the empty-profile sentence: there is
+    nothing for a summary to describe yet.
+    """
+    described = describer_role.prepare_traits(traits)
+    if not describer_role.has_scores(described):
+        return describer_role.EMPTY_PROFILE_TEXT
+    return _PROFILE_DESCRIPTION_UNAVAILABLE
 
 
-def _failure_is_fresh(key: tuple[Any, ...]) -> bool:
-    """True while a recent failure for this key is still worth remembering."""
-    deadline = _failure_cache.get(key)
-    if deadline is None:
-        return False
-    if _monotonic() >= deadline:
-        _failure_cache.pop(key, None)
-        return False
-    return True
+def _profile_traits(user_id: str) -> list[TraitProfile]:
+    """The trait scores the profile paragraph is written from."""
+    observations = _service_store().list_user_observations(user_id)
+    profile = _compute_profile(observations, Settings())
+    return [
+        TraitProfile(
+            trait_id=trait_id.value,
+            score=state.score,
+            confidence=(state.confidence if state.n_decision > 0 else None),
+            status=state.status,
+            n_observations_used=state.n_observations_used,
+        )
+        for trait_id, state in profile.items()
+    ]
 
 
-def _remember_failure(key: tuple[Any, ...]) -> None:
-    if len(_failure_cache) >= _DESCRIPTION_CACHE_LIMIT:
-        _failure_cache.clear()
-    _failure_cache[key] = _monotonic() + _FAILURE_CACHE_SECONDS
+def _regenerate_profile_description(user_id: str) -> str | None:
+    """Write the profile paragraph now, once, and store it.
+
+    Called from the approval path: a new approved decision changes the scores,
+    so the paragraph that describes them is written again and replaces the
+    stored one. A failure stores nothing and leaves the page saying the summary
+    is unavailable, because an older paragraph would describe other scores.
+    """
+    store = _service_store()
+    traits = _profile_traits(user_id)
+    described = describer_role.prepare_traits(traits)
+    if not describer_role.has_scores(described) or _describer is None:
+        return None
+
+    evidence = _profile_evidence(user_id)
+    try:
+        if hasattr(_describer, "describe_person"):
+            text = _describer.describe_person(traits, evidence)
+        else:
+            text = _describer.describe(traits)
+    except Exception as error:  # the scores must still be returned
+        logger.warning("Profile description failed: %s", type(error).__name__)
+        store.clear_profile_description(user_id)
+        return None
+
+    store.save_profile_description(
+        user_id,
+        text,
+        getattr(_describer, "prompt_version", None),
+        _clock().isoformat(),
+    )
+    return text
+
+
+def _refresh_profile_description(user_id: str) -> None:
+    """Write the paragraph after an approval; never fail the approval itself."""
+    try:
+        _regenerate_profile_description(user_id)
+    except Exception as error:  # noqa: BLE001 - the approval already happened
+        logger.warning("Profile description skipped: %s", type(error).__name__)
 
 
 def _default_find_relevant(
@@ -657,6 +697,7 @@ def approve(
     if session.status == SessionStatus.PENDING:
         _consolidate_decision_text(session)
     _approval_pipeline.approve(user_id, session.decision_id)
+    _refresh_profile_description(user_id)
     return _action_response(user_id, session_id)
 
 
@@ -706,60 +747,6 @@ def _profile_evidence(user_id: str) -> list[str]:
     return list(dict.fromkeys(q.strip() for q in quotes if q and q.strip()))[:10]
 
 
-def _profile_description(
-    user_id: str, traits: list[TraitProfile], evidence: Sequence[str] = ()
-) -> str:
-    """Describe the trait scores, or return a neutral sentence instead.
-
-    Only the supplied scores and confidences reach the model. A missing
-    describer, a failing client and a rejected reply all leave the request at
-    200 with the scores and the fallback sentence; nothing but the error type
-    is logged. A profile with no score at all is answered with the Describer's
-    own empty-profile sentence and no model call. A failure is remembered for
-    ``_FAILURE_CACHE_SECONDS`` so the next request does not wait on the model
-    again; a success is remembered until the scores change.
-    """
-    try:
-        described = describer_role.prepare_traits(traits)
-    except (TypeError, ValueError):
-        logger.warning("Profile description skipped: unusable trait values")
-        return _PROFILE_DESCRIPTION_FALLBACK
-    if not describer_role.has_scores(described):
-        return describer_role.EMPTY_PROFILE_TEXT
-
-    key = (
-        user_id,
-        tuple(
-            (item.trait_id.value, item.score, item.confidence)
-            for item in described
-        ),
-        tuple(evidence),
-    )
-    cached = _description_cache.get(key)
-    if cached is not None:
-        return cached
-    if _failure_is_fresh(key):
-        return _PROFILE_DESCRIPTION_FALLBACK
-    if _describer is None:
-        return _PROFILE_DESCRIPTION_FALLBACK
-
-    try:
-        if hasattr(_describer, "describe_person"):
-            text = _describer.describe_person(traits, evidence)
-        else:
-            text = _describer.describe(traits)
-    except Exception as error:  # the scores must still be returned
-        logger.warning(
-            "Profile description failed: %s", type(error).__name__
-        )
-        _remember_failure(key)
-        return _PROFILE_DESCRIPTION_FALLBACK
-
-    if len(_description_cache) >= _DESCRIPTION_CACHE_LIMIT:
-        _description_cache.clear()
-    _description_cache[key] = text
-    return text
-
 
 def get_profile(user_id: str) -> ProfileResponse:
     """Return this user's profile and evidence snippets for the dashboard."""
@@ -781,8 +768,9 @@ def get_profile(user_id: str) -> ProfileResponse:
         )
         for trait_id, state in profile.items()
     ]
-    description = _profile_description(
-        user_id, traits, _profile_evidence(user_id)
+    # The paragraph is stored by the approval path; the page never writes one.
+    description = _stored_profile_description(user_id) or _profile_description(
+        traits
     )
 
     # T06 is per trait, from the stored history (docs/design/t06_policy.md).

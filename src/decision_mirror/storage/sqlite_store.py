@@ -152,6 +152,58 @@ class SQLiteStore(
             timezone.utc
         ).isoformat()
 
+    def get_profile_description(self, user_id: str) -> dict | None:
+        """The paragraph written for this user's last approved decision."""
+        self._require_user(user_id)
+
+        row = self.connection.execute(
+            """
+            SELECT description, prompt_version, created_at
+            FROM profile_descriptions
+            WHERE user_id = ?
+            """,
+            (user_id,),
+        ).fetchone()
+
+        return dict(row) if row is not None else None
+
+    def save_profile_description(
+        self,
+        user_id: str,
+        description: str,
+        prompt_version: str | None,
+        created_at: str,
+    ) -> None:
+        """Replace the stored paragraph; one row per user."""
+        self._require_user(user_id)
+
+        self.connection.execute(
+            """
+            INSERT INTO profile_descriptions (
+                user_id, description, prompt_version, created_at
+            )
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                description = excluded.description,
+                prompt_version = excluded.prompt_version,
+                created_at = excluded.created_at
+            """,
+            (user_id, description, prompt_version, created_at),
+        )
+
+        self._commit()
+
+    def clear_profile_description(self, user_id: str) -> None:
+        """Forget the stored paragraph, so it cannot outlive the scores."""
+        self._require_user(user_id)
+
+        self.connection.execute(
+            "DELETE FROM profile_descriptions WHERE user_id = ?",
+            (user_id,),
+        )
+
+        self._commit()
+
     def _create_schema(self) -> None:
         self.connection.executescript(
             """
@@ -166,6 +218,13 @@ class SQLiteStore(
                 token_hash TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
                 expires_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS profile_descriptions (
+                user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+                description TEXT NOT NULL,
+                prompt_version TEXT,
+                created_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS account_deletion_marker (
