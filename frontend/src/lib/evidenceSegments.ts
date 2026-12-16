@@ -103,3 +103,17 @@ export function buildEvidenceLayout(
     suffix: text.slice(lastEnd),
   };
 }
+
+/**
+ * Whether any of the supplied quotes actually appears in the text. The evidence
+ * panel uses this to leave out a source it cannot quote at all, instead of
+ * showing the decision with nothing highlighted under it.
+ */
+export function hasMatchingQuote(
+  text: string,
+  evidence: EvidenceItem[],
+): boolean {
+  return buildEvidenceLayout(text, evidence).segments.some(
+    (segment) => segment.matches.length > 0,
+  );
+}
