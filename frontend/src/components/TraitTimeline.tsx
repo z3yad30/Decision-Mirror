@@ -410,6 +410,106 @@ export function TraitTimeline({
     setVisibleTraits((prev) => ({ ...prev, [traitId]: !prev[traitId] }));
   }
 
+  const dataPointsControl = (
+    <>
+<div className="flex flex-wrap items-center gap-3">
+  <Button
+    type="button"
+    size="sm"
+    variant="outline"
+    onClick={() => setShowDataPoints(true)}
+  >
+    {decisionRows.length === 1
+      ? "Show the decision behind these numbers"
+      : `Show the ${decisionRows.length} decisions behind these numbers`}
+  </Button>
+  <span className="text-xs text-[var(--dm-ink-2)]">
+    One row each, with the traits it fed.
+  </span>
+</div>
+
+{showDataPoints &&
+  createPortal(
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+    onClick={() => setShowDataPoints(false)}
+    role="presentation"
+  >
+    <div
+      aria-label="Trait data points"
+      aria-modal="true"
+      className="flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-[var(--dm-line)] dm-surface shadow-2xl"
+      onClick={(event) => event.stopPropagation()}
+      role="dialog"
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-[var(--dm-line)] px-5 py-4">
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--dm-ink)]">
+            The decisions behind these numbers
+          </h3>
+          <p className="mt-0.5 text-xs text-[var(--dm-ink-2)]">
+            {decisionRows.length}{" "}
+            {decisionRows.length === 1 ? "decision" : "decisions"},
+            oldest first. Each row is that decision's own reading of
+            the traits it spoke to; the score beside a trait in the
+            rail averages every decision behind it.
+          </p>
+        </div>
+
+        <button
+          aria-label="Close"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--dm-line)] text-[var(--dm-ink-2)] transition hover:bg-[var(--dm-surface-2)] hover:text-[var(--dm-ink)]"
+          onClick={() => setShowDataPoints(false)}
+          type="button"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div className="overflow-y-auto px-2 py-2">
+        <ul className="divide-y divide-[var(--dm-line)]">
+  {decisionRows.map((row) => {
+    const known = decisions[row.id];
+
+    return (
+      <li
+        className="px-4 py-3 text-xs text-[var(--dm-ink-2)]"
+        key={row.id}
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="text-sm font-semibold text-[var(--dm-ink)]">
+            {known?.name ?? "A decision from this period"}
+          </span>
+          <span>{formatFullDate(row.observedAt)}</span>
+        </div>
+
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {row.traits.map((trait) => (
+            <span className="inline-flex items-center gap-1.5" key={trait.traitId}>
+              <span
+                className={`h-2 w-2 rounded-full ${TRAIT_STYLES[trait.traitId].dot}`}
+              />
+              <span className="text-[var(--dm-ink)]">
+                {traitName(trait.traitId)}
+              </span>
+              <strong className="text-[var(--dm-ink)]">
+                {Math.round(trait.score * 100)}%
+              </strong>
+            </span>
+          ))}
+        </div>
+      </li>
+    );
+  })}
+        </ul>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )}
+    </>
+  );
+
   return (
     <section
       aria-label="Trait score timeline"
@@ -528,101 +628,7 @@ export function TraitTimeline({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setShowDataPoints(true)}
-            >
-              {decisionRows.length === 1
-                ? "Show the decision behind these numbers"
-                : `Show the ${decisionRows.length} decisions behind these numbers`}
-            </Button>
-            <span className="text-xs text-[var(--dm-ink-2)]">
-              One row each, with the traits it fed.
-            </span>
-          </div>
-
-          {showDataPoints &&
-            createPortal(
-              <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-              onClick={() => setShowDataPoints(false)}
-              role="presentation"
-            >
-              <div
-                aria-label="Trait data points"
-                aria-modal="true"
-                className="flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-[var(--dm-line)] dm-surface shadow-2xl"
-                onClick={(event) => event.stopPropagation()}
-                role="dialog"
-              >
-                <div className="flex items-center justify-between gap-3 border-b border-[var(--dm-line)] px-5 py-4">
-                  <div>
-                    <h3 className="text-sm font-semibold text-[var(--dm-ink)]">
-                      The decisions behind these numbers
-                    </h3>
-                    <p className="mt-0.5 text-xs text-[var(--dm-ink-2)]">
-                      {decisionRows.length}{" "}
-                      {decisionRows.length === 1 ? "decision" : "decisions"},
-                      oldest first. Each row is that decision's own reading of
-                      the traits it spoke to; the score beside a trait in the
-                      rail averages every decision behind it.
-                    </p>
-                  </div>
-
-                  <button
-                    aria-label="Close"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--dm-line)] text-[var(--dm-ink-2)] transition hover:bg-[var(--dm-surface-2)] hover:text-[var(--dm-ink)]"
-                    onClick={() => setShowDataPoints(false)}
-                    type="button"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                <div className="overflow-y-auto px-2 py-2">
-                  <ul className="divide-y divide-[var(--dm-line)]">
-            {decisionRows.map((row) => {
-              const known = decisions[row.id];
-
-              return (
-                <li
-                  className="px-4 py-3 text-xs text-[var(--dm-ink-2)]"
-                  key={row.id}
-                >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-sm font-semibold text-[var(--dm-ink)]">
-                      {known?.name ?? "A decision from this period"}
-                    </span>
-                    <span>{formatFullDate(row.observedAt)}</span>
-                  </div>
-
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {row.traits.map((trait) => (
-                      <span className="inline-flex items-center gap-1.5" key={trait.traitId}>
-                        <span
-                          className={`h-2 w-2 rounded-full ${TRAIT_STYLES[trait.traitId].dot}`}
-                        />
-                        <span className="text-[var(--dm-ink)]">
-                          {traitName(trait.traitId)}
-                        </span>
-                        <strong className="text-[var(--dm-ink)]">
-                          {Math.round(trait.score * 100)}%
-                        </strong>
-                      </span>
-                    ))}
-                  </div>
-                </li>
-              );
-            })}
-                  </ul>
-                  </div>
-                </div>
-              </div>,
-              document.body,
-            )}
+          {dataPointsControl}
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--dm-line)] bg-[var(--dm-surface-2)] px-4 py-2.5 text-xs text-[var(--dm-ink-2)]">
             <span>
@@ -855,6 +861,7 @@ export function TraitTimeline({
               {validEntries.length === 1 ? "data point" : "data points"}
             </span>
           </div>
+          {dataPointsControl}
         </div>
       )}
     </section>
