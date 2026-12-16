@@ -620,9 +620,12 @@ def validate_advice(
         )
 
     # 5b. a past decision may only be the one that was actually sent
+    # Only explicit references to a past decision count; a bare "before" is
+    # ordinary prose and was rejecting good readings.
     past_claim = re.compile(
-        r"\b(?:past decision|past choice|last time|before|earlier decision|"
-        r"that mirrors|a similar decision|you chose)\b",
+        r"\b(?:past decision|past choice|earlier decision|last time|"
+        r"that mirrors|a similar decision|when you chose|in a past|"
+        r"a decision you made|your past)\b",
         re.IGNORECASE,
     )
     known = [_content_words(text) for text in (decision_texts or ())]
