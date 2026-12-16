@@ -5,7 +5,6 @@ import { BarChart3, Layers, Quote } from "lucide-react";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { EvidenceHighlight } from "../components/EvidenceHighlight";
-import { hasMatchingQuote } from "../lib/evidenceSegments";
 import { TraitRing } from "../components/TraitRing";
 import { TraitTimeline } from "../components/TraitTimeline";
 import type { ProfileTrait as TraitUnion, T06Profile } from "../components/TraitCard";
@@ -108,10 +107,6 @@ export function Dashboard() {
                 "\n",
               )
             : source.text;
-
-        // A source whose quotes are not in its own text has nothing to point at,
-        // so it is left out rather than shown as an empty card.
-        if (!hasMatchingQuote(text, observations)) return null;
 
         return { ...source, observations, text };
       })

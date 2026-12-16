@@ -21,6 +21,7 @@ from decision_mirror.extraction.validation import (
     classify_api_error,
     classify_response,
 )
+from decision_mirror.extraction.verbatim import enforce_verbatim
 from decision_mirror.profiling.aggregation import (
     TraitState,
     compute_profile,
@@ -281,6 +282,15 @@ class ApprovalPipeline:
             return False
 
         result = ExtractionResult.model_validate(envelope)
+        # The evidence panel promises the person's own words, so a quote the
+        # decision text does not contain never reaches the store.
+        result = result.model_copy(
+            update={
+                "traits": enforce_verbatim(
+                    session.decision_text, result.traits or []
+                )
+            }
+        )
         self.store.save_extraction_result(
             session.user_id,
             session.decision_id,
