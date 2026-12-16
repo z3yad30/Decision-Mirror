@@ -61,7 +61,7 @@ def rejected(name, text, *fragments):
 
 def test_a_basic_description_is_returned_with_the_prompt_version():
     client, result = run("sufficient")
-    loaded = load_prompt("describer")
+    loaded = load_prompt("describer", "v0.1")
     assert result.text == FIXTURES["sufficient"]["reply"]
     assert result.used_model
     assert result.prompt_version == loaded.version

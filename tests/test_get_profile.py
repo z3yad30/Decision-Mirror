@@ -289,11 +289,12 @@ def test_get_profile_requires_a_configured_store(monkeypatch):
 
 FALLBACK_DESCRIPTION = "Scores are computed from this user's saved observations."
 
-# Two sentences, no numbers, no trait wording, no judgment words: the Describer
-# validator accepts it for any supplied profile.
+# Two sentences, no numbers, no trait wording, no judgment words and no
+# mention of the profile itself: the person-facing Describer accepts it for any
+# supplied set of tendencies.
 DESCRIBER_REPLY = (
-    "This profile is still forming, and more information may sharpen it. "
-    "It is an early picture rather than a settled one."
+    "You weigh what is steady against what could grow. "
+    "This is still an early picture rather than a settled one."
 )
 
 
@@ -342,8 +343,9 @@ def _add_quiz_observation(store, user_id, observation_id, score):
 
 
 def _described_traits(client):
+    """The areas sent to the person-facing describer, by their plain names."""
     payload = json.loads(client.calls[0]["messages"][1]["content"])
-    return [item["trait_id"] for item in payload["traits"]]
+    return [item["area"] for item in payload["tendencies"]]
 
 
 def test_describer_success_sets_the_profile_description(
@@ -355,7 +357,13 @@ def test_describer_success_sets_the_profile_description(
 
     assert response.description == DESCRIBER_REPLY
     assert client.call_count == 1
-    assert _described_traits(client) == ["T01", "T02", "T03", "T04", "T05"]
+    assert _described_traits(client) == [
+        "Risk Tolerance",
+        "Time Horizon",
+        "Locus of Priority",
+        "Decisiveness Speed",
+        "Emotional vs. Analytical Weighting",
+    ]
     assert _trait(response, "T01").score is not None
 
 

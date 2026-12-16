@@ -42,8 +42,10 @@ class _StubGroq:
 
     last_instance = None
 
-    def __init__(self, api_key):
+    def __init__(self, api_key, timeout=None, max_retries=None):
         self.api_key = api_key
+        self.timeout = timeout
+        self.max_retries = max_retries
         self.reply = "stub reply"
         self.last_call = None
         self.chat = type("Chat", (), {"completions": _StubCompletions(self)})()
@@ -191,7 +193,7 @@ def test_groq_checks_sdk_supports_required_parameters(monkeypatch):
             pass
 
     class OldGroq:
-        def __init__(self, api_key):
+        def __init__(self, api_key, timeout=None, max_retries=None):
             self.chat = type("Chat", (), {"completions": OldCompletions()})()
 
     monkeypatch.setattr(llm, "Groq", OldGroq)

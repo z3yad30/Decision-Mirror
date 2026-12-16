@@ -58,6 +58,9 @@ export function Chat() {
     .find((message) => message.text.startsWith("Here's what I'm noticing:"));
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  // One advice request at a time: a click and the automatic request after a
+  // ready turn must not both ask for a reading.
+  const adviceInFlight = useRef(false);
 
   /**
    * Ask the API to open the conversation. The assistant already has the
@@ -229,11 +232,12 @@ export function Chat() {
 
   // Request advice from the API
   async function handleGetAdvice() {
-    if (!sessionId || loadingAdvice) {
+    if (!sessionId || loadingAdvice || adviceInFlight.current) {
       return;
     }
 
     try {
+      adviceInFlight.current = true;
       setLoadingAdvice(true);
       setError("");
 
@@ -271,6 +275,7 @@ export function Chat() {
           : "Something went wrong while generating advice."
       );
     } finally {
+      adviceInFlight.current = false;
       setLoadingAdvice(false);
     }
   }

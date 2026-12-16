@@ -305,6 +305,27 @@ export function History() {
                   </p>
                 </div>
 
+                {(() => {
+                  const reading = [...selectedDetail.saved_chat]
+                    .reverse()
+                    .find((message) =>
+                      message.text.startsWith("Here's what I'm noticing:"),
+                    );
+
+                  if (!reading) return null;
+
+                  return (
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
+                        The reading
+                      </h3>
+                      <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dm-ink)]">
+                        {reading.text}
+                      </p>
+                    </div>
+                  );
+                })()}
+
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
                     Decision

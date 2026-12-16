@@ -266,6 +266,124 @@ _MARKDOWN_RE = re.compile(r"```|\*\*|^\s*(?:[-*#>]|\d+\.)\s", re.MULTILINE)
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 
 
+# --- the person-facing description (v0.2) ---------------------------------
+# The dashboard summary describes how the person decides, not the numbers: no
+# trait ids, no scores, no "towards the X end". It is written from the same
+# evidence the profile rests on, so it reads like the reading does.
+PERSON_PROMPT_VERSION = "v0.2"
+PERSON_MAX_CHARS = 320
+PERSON_MIN_SENTENCES = 2
+PERSON_MAX_SENTENCES = 4
+_PERSON_BANNED_RE = re.compile(
+    r"\bT0[1-6]\b|risk[- ]tolerance|time[- ]horizon|locus of priority|decisiveness"
+    r"|self[- ]consistency|emotional weighting|\bprofiles?\b|\bscores?\b|\btraits?\b"
+    r"|\bdata\b|\bpercent\w*|toward[s]? the [\w-]+ end",
+    re.IGNORECASE,
+)
+_PERSON_DIGITS_RE = re.compile(r"\d")
+
+
+def build_person_payload(
+    traits: Sequence[TraitInput], evidence: Sequence[str]
+) -> dict[str, Any]:
+    """What the person-facing describer sees: areas, their strength, and quotes."""
+    return {
+        "tendencies": [
+            {
+                "area": item.name,
+                "strength": item.score,
+                "evidence": (
+                    "none"
+                    if item.score is None
+                    else "thin"
+                    if item.low_confidence
+                    else "adequate"
+                ),
+            }
+            for item in traits
+        ],
+        "evidence": [quote for quote in evidence if isinstance(quote, str) and quote.strip()][:10],
+    }
+
+
+def validate_person_description(text: Any) -> str:
+    """Check the person-facing summary and return it cleaned."""
+    if not isinstance(text, str) or not text.strip():
+        raise DescriberOutputError(["the description must be a non-empty string"])
+    cleaned = " ".join(text.split())
+    errors: list[str] = []
+    if len(cleaned) > PERSON_MAX_CHARS:
+        errors.append(
+            f"description is longer than {PERSON_MAX_CHARS} characters ({len(cleaned)})"
+        )
+    if _MARKDOWN_RE.search(cleaned):
+        errors.append("description must be plain text without markdown or lists")
+    if _PERSON_DIGITS_RE.search(cleaned):
+        errors.append("description must not contain numbers")
+    for match in sorted({m.group(0) for m in _PERSON_BANNED_RE.finditer(cleaned)}):
+        errors.append(f"mentions a trait, a score or the profile: {match!r}")
+    for word in sorted({m.group(1).lower() for m in _JUDGMENT_RE.finditer(cleaned)}):
+        errors.append(f"uses judgment language: {word!r}")
+    for match in _UNSUPPORTED_RE.finditer(cleaned):
+        errors.append(f"makes a claim that was not supplied: {match.group(0)!r}")
+    sentences = [s for s in _SENTENCE_SPLIT_RE.split(cleaned) if s.strip()]
+    if not PERSON_MIN_SENTENCES <= len(sentences) <= PERSON_MAX_SENTENCES:
+        errors.append(
+            f"description must have {PERSON_MIN_SENTENCES} to {PERSON_MAX_SENTENCES} "
+            f"sentences (found {len(sentences)})"
+        )
+    if errors:
+        raise DescriberOutputError(list(dict.fromkeys(errors)))
+    return cleaned
+
+
+def describe_person(
+    client: ChatClient,
+    profile: Mapping[Any, Any] | Sequence[Any],
+    evidence: Sequence[str] = (),
+    *,
+    retries: int = DEFAULT_RETRIES,
+    prompt: LoadedPrompt | None = None,
+    low_confidence_below: float = LOW_CONFIDENCE_BELOW,
+) -> Description:
+    """Describe how this person decides, from their traits and their own words."""
+    traits = prepare_traits(profile, low_confidence_below=low_confidence_below)
+    if not has_scores(traits):
+        return Description(EMPTY_PROFILE_TEXT, None, None, False)
+
+    prompt = prompt or load_prompt("describer", PERSON_PROMPT_VERSION)
+    messages: list[Message] = [
+        {"role": "system", "content": prompt.text},
+        {
+            "role": "user",
+            "content": json.dumps(
+                build_person_payload(traits, evidence), ensure_ascii=False
+            ),
+        },
+    ]
+    last_error: DescriberOutputError | None = None
+    for _ in range(retries + 1):
+        raw = client.complete(messages, temperature=DESCRIBE_TEMPERATURE)
+        try:
+            text = validate_person_description(_parse_reply(raw))
+            return Description(text, prompt.version, prompt.sha256, True)
+        except DescriberOutputError as error:
+            last_error = error
+            messages = [
+                *messages,
+                {"role": "assistant", "content": raw if isinstance(raw, str) else ""},
+                {
+                    "role": "user",
+                    "content": (
+                        "Your reply was rejected: " + "; ".join(error.errors)
+                        + ". Reply again with only the corrected JSON object."
+                    ),
+                },
+            ]
+    assert last_error is not None
+    raise last_error
+
+
 def _allowed_numbers(traits: Sequence[TraitInput]) -> tuple[set[Decimal], set[int]]:
     """Decimals as sent (``0.62``) and whole percentages of them (``62%``)."""
     decimals: set[Decimal] = set()
@@ -420,7 +538,7 @@ def describe(
     if not has_scores(traits):
         return Description(EMPTY_PROFILE_TEXT, None, None, False)
 
-    prompt = prompt or load_prompt("describer")
+    prompt = prompt or load_prompt("describer", "v0.1")
     messages: list[Message] = [
         {"role": "system", "content": prompt.text},
         {"role": "user", "content": json.dumps(build_payload(traits), ensure_ascii=False)},

@@ -229,6 +229,14 @@ class ChatDescriber:
             self._client, profile, **self._extra
         ).text
 
+    def describe_person(
+        self, profile: Sequence[Any], evidence: Sequence[str] = ()
+    ) -> str:
+        """How this person decides, written from their traits and their words."""
+        return describer_role.describe_person(
+            self._client, profile, evidence, **self._extra
+        ).text
+
 
 _STUB_QUESTIONS = (
     "What matters most to you in this decision?",

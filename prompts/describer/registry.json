@@ -10,6 +10,16 @@
       "created": "2026-12-06",
       "placeholder": false,
       "summary": "Draft, with one sentence per trait in the profile's trait order. The F3 rejects were the validator's edge rules against a free paragraph, so the shape is fixed instead of the wording: one sentence per trait, id first, tentative wording for low confidence, id only for a trait with no score. See the CHANGELOG."
+    },
+    {
+      "version": "v0.2",
+      "file": "v0.2.md",
+      "sha256": "63fa81693225f21e5edcacdee27dc6f2acd32ac2a3165893f42a682ec3107a26",
+      "status": "draft",
+      "parent": "v0.1",
+      "created": "2026-12-16",
+      "placeholder": false,
+      "summary": "The dashboard summary describes how the person decides in two or three plain sentences, written from their own answers and decisions: no trait ids, no scores, no numbers, the register of the reading."
     }
   ]
 }

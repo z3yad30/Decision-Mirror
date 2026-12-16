@@ -132,7 +132,7 @@ def test_chat_client_keeps_injections_in_user_messages_without_network_calls(
     class StubGroq:
         last_instance = None
 
-        def __init__(self, api_key):
+        def __init__(self, api_key, timeout=None, max_retries=None):
             del api_key
             self.completions = StubCompletions()
             self.chat = SimpleNamespace(completions=self.completions)

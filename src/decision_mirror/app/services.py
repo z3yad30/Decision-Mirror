@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import datetime, timedelta, timezone
+from collections.abc import Sequence
 from typing import Any, Callable, Protocol
 from uuid import uuid4
 
@@ -575,9 +576,41 @@ def _store_assistant_message(
     return ChatMessage(role="system", text=text, created_at=at)
 
 
+def _stored_reading(
+    user_id: str, session: DecisionRecord, history: list[dict]
+) -> AdviceResponse | None:
+    """The reading already in the conversation, if the last message is one.
+
+    A second request for the same turn (a double click, a retried POST, two
+    views asking at once) must not add a second reading or a different one.
+    """
+    if not history:
+        return None
+    last = history[-1]
+    if last["role"] != "system" or not last["text"].startswith(ADVICE_OPENING):
+        return None
+    body = last["text"][len(ADVICE_OPENING):].strip()
+    pattern, _, tension = body.partition("\n\n")
+    return AdviceResponse(
+        pattern=pattern.strip(),
+        tension=tension.strip(),
+        options=list(session.options or []),
+        ranked_options=[],
+        basis=_advice_basis(user_id),
+    )
+
+
 def get_advice(user_id: str, session_id: str) -> AdviceResponse:
-    """Give the session one reading and put it in the conversation."""
+    """Give the session one reading and put it in the conversation.
+
+    One reading per turn: while the last message is still that reading, the
+    stored one is returned instead of asking the model for another.
+    """
     session = _find_session(user_id, session_id)
+    history = _service_store().list_chat_messages(user_id, session_id)
+    existing = _stored_reading(user_id, session, history)
+    if existing is not None:
+        return existing
     advice = _advise(user_id, session)
     _store_assistant_message(user_id, session_id, _advice_text(advice))
     return advice
@@ -629,7 +662,25 @@ def get_session(user_id: str, session_id: str) -> SessionDetailResponse:
     return _detail(_find_session(user_id, session_id), _clock())
 
 
-def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
+def _profile_evidence(user_id: str) -> list[str]:
+    """The person's own words behind the profile: reflection answers, decisions."""
+    store = _service_store()
+    quotes: list[str] = []
+    for observation in store.list_user_observations(user_id):
+        if observation.source == Source.QUIZ:
+            quotes.extend(observation.evidence[:2])
+    for session in store.list_sessions(user_id):
+        if session.status != SessionStatus.APPROVED:
+            continue
+        for observation in session.observations:
+            if observation.source == Source.DECISION:
+                quotes.extend(observation.evidence[:2])
+    return list(dict.fromkeys(q.strip() for q in quotes if q and q.strip()))[:10]
+
+
+def _profile_description(
+    user_id: str, traits: list[TraitProfile], evidence: Sequence[str] = ()
+) -> str:
     """Describe the trait scores, or return a neutral sentence instead.
 
     Only the supplied scores and confidences reach the model. A missing
@@ -654,6 +705,7 @@ def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
             (item.trait_id.value, item.score, item.confidence)
             for item in described
         ),
+        tuple(evidence),
     )
     cached = _description_cache.get(key)
     if cached is not None:
@@ -664,7 +716,10 @@ def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
         return _PROFILE_DESCRIPTION_FALLBACK
 
     try:
-        text = _describer.describe(traits)
+        if hasattr(_describer, "describe_person"):
+            text = _describer.describe_person(traits, evidence)
+        else:
+            text = _describer.describe(traits)
     except Exception as error:  # the scores must still be returned
         logger.warning(
             "Profile description failed: %s", type(error).__name__
@@ -698,7 +753,9 @@ def get_profile(user_id: str) -> ProfileResponse:
         )
         for trait_id, state in profile.items()
     ]
-    description = _profile_description(user_id, traits)
+    description = _profile_description(
+        user_id, traits, _profile_evidence(user_id)
+    )
 
     # T06 is per trait, from the stored history (docs/design/t06_policy.md).
     t06_states = compute_t06(
