@@ -51,17 +51,13 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
         </section>
       </div>
 
-      <section className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-5">
-        <h3 className="dm-eyebrow mb-1">What this rests on</h3>
-        <p className="mb-3 text-xs leading-6 text-[var(--dm-ink-2)]">
-          Your own words, the ones the ranking was built from.
-        </p>
-
-        {basis.length === 0 ? (
-          <p className="text-sm text-[var(--dm-ink-2)]">
-            The advisor did not report the evidence behind this ranking.
+      {basis.length > 0 && (
+        <section className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-5">
+          <h3 className="dm-eyebrow mb-1">What this rests on</h3>
+          <p className="mb-3 text-xs leading-6 text-[var(--dm-ink-2)]">
+            Your own words, the ones the ranking was built from.
           </p>
-        ) : (
+
           <div className="space-y-3">
             {basis.map((item, index) => (
               <article
@@ -91,8 +87,8 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
               </article>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {ordered.length > 0 && (
       <section className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-5">
