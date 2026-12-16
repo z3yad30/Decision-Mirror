@@ -145,7 +145,7 @@ def test_groq_uses_the_project_model_by_default(groq_stub):
     assert call["model"] == "openai/gpt-oss-120b"
     assert call["messages"] == USER
     assert call["temperature"] == 0.0
-    assert call["max_completion_tokens"] == 4096
+    assert call["max_completion_tokens"] == 8192
     assert call["reasoning_effort"] == "medium"
     assert call["response_format"] is None
 
