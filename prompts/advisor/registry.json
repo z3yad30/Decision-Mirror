@@ -44,12 +44,12 @@
     {
       "version": "v0.5",
       "file": "v0.5.md",
-      "sha256": "6bc5b19946c299725c63058050249a96ca8e6c703558b4578d53caa5e749ce02",
+      "sha256": "499f0c22bbed1e21311636c8c3ecd819e2b3a045026f1458a41b2b283f9df1e0",
       "status": "draft",
       "parent": "v0.4",
       "created": "2026-12-17",
       "placeholder": false,
-      "summary": "v0.4 with the recap closed off: no opening or sentence built from the person's answers, no dashes, and the reading ends on the open question itself rather than announcing it. Tested on the promotion session: it uses the option the person dropped and ends on whether they move without the backing they asked for."
+      "summary": "v0.4 with the recap closed off: no opening or sentence built from the person's answers, no dashes, and the reading ends on the open question itself rather than announcing it. Tested on the promotion session: it uses the option the person dropped and ends on whether they move without the backing they asked for. The register's sentence limit is 18 words, the same number the validator enforces; it said 22 before and real readings were rejected for it."
     }
   ]
 }

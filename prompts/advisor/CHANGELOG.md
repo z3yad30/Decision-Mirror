@@ -27,3 +27,6 @@
   First live run on the promotion session: no recap opening, the third option
   the person raised is used, and it closes on whether they move without the
   backing they asked for.
+- **v0.5 — fix (C5):** The register said no sentence longer than 22 words while
+  the validator rejects anything over 18, and a real session lost two readings to
+  that gap. The prompt now says 18 and tells the model the validator counts.
