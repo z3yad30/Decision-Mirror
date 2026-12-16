@@ -586,14 +586,19 @@ def validate_advice(
     whole = f"{data['pattern']}\n{data['tension']}"
     session_text = " ".join([*(session_text or ()), *(person_words or ())]).lower()
     quotes = [q.strip() for q in _QUOTED.findall(whole)]
-    verbatim = [q for q in quotes if q and q.lower() in session_text]
+    trimmed = {q: q.strip(" \t\n,.;:!?") for q in quotes}
+    verbatim = [q for q in quotes if trimmed[q] and trimmed[q].lower() in session_text]
     for quoted in quotes:
-        if quoted and quoted.lower() not in session_text:
+        if quoted and trimmed[quoted].lower() not in session_text:
             errors.append(
                 "the reading quotes words the person never wrote: "
                 f"{quoted[:60]!r}"
             )
-    their_quotes = [q for q in verbatim if any(q.lower() in (turn or "").lower() for turn in person_words)]
+    their_quotes = [
+        q
+        for q in verbatim
+        if any(trimmed[q].lower() in (turn or "").lower() for turn in person_words)
+    ]
     if len(their_quotes) > 1:
         errors.append(
             "the reading quotes the person's own answers more than once; one "

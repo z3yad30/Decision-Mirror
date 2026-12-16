@@ -103,3 +103,14 @@ def test_a_past_decision_that_was_sent_is_allowed():
     response = check(raw)
 
     assert "two friends" in response.pattern
+
+
+def test_a_quote_closed_with_a_comma_still_counts_as_verbatim():
+    raw = reply(
+        'You wait for someone else to speak first.\n'
+        '"I would want my manager to back it," you wrote.\n\n'
+        "That condition is still open. The third way you raised would settle it.",
+        "The role is yours if you take it without the team to manage.",
+    )
+    result = check(raw)
+    assert "back it" in result.pattern
