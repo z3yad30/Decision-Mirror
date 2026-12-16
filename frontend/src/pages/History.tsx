@@ -155,6 +155,13 @@ export function History() {
         ),
       );
 
+      // The list comes back from the server, so history and the session agree.
+      const refreshed = await api.GET("/sessions", { headers: getAuthHeaders() });
+
+      if (refreshed.data) {
+        setSessions(refreshed.data.sessions);
+      }
+
       setSelectedDetail((prev) =>
         prev && prev.session_id === sessionId
           ? { ...prev, status: data.status, reminder_due: false }

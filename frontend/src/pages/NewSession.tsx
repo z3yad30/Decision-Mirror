@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { Button } from "../components/ui/button";
@@ -204,6 +204,7 @@ export function NewSession() {
   const [options, setOptions] = useState(["", ""]);
 
   const [loading, setLoading] = useState(false);
+  const submitting = useRef(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
 
@@ -225,6 +226,12 @@ export function NewSession() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    // One session per submit: a second click while the first request is still
+    // open must not create another session with the same name.
+    if (submitting.current) return;
+    submitting.current = true;
+
     setErrorMessage("");
 
     const cleanedOptions = options
@@ -265,6 +272,7 @@ export function NewSession() {
     } catch {
       setErrorMessage("Something went wrong. Please try again.");
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   }

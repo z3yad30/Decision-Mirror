@@ -57,6 +57,24 @@ export function Chat() {
     .reverse()
     .find((message) => message.text.startsWith("Here's what I'm noticing:"));
 
+  /**
+   * The stored reading as the panel needs it. Opening the panel shows what is
+   * already in the conversation; it never asks the model for anything.
+   */
+  function readingFromMessage(text: string): AdviceData | null {
+    const body = text.replace(/^Here's what I'm noticing:\s*/, "").trim();
+
+    if (!body) return null;
+
+    const [pattern, ...rest] = body.split("\n\n");
+
+    return {
+      pattern: pattern.trim(),
+      tension: rest.join("\n\n").trim(),
+      options: session?.options ?? [],
+    };
+  }
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // One advice request at a time: a click and the automatic request after a
   // ready turn must not both ask for a reading.
@@ -312,6 +330,18 @@ export function Chat() {
       );
 
       setDecisionMessage("Your decision has been approved successfully.");
+
+      // Read the session back, so the page shows what the server stored (the
+      // status, the conversation and the reading) instead of a guess that only
+      // catches up on the next visit.
+      const refreshed = await api.GET("/sessions/{session_id}", {
+        params: { path: { session_id: sessionId } },
+      });
+
+      if (refreshed.data) {
+        setSession(refreshed.data);
+        setMessages(refreshed.data.saved_chat ?? []);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -355,6 +385,15 @@ export function Chat() {
       );
 
       setDecisionMessage("Your decision has been rejected.");
+
+      const refreshed = await api.GET("/sessions/{session_id}", {
+        params: { path: { session_id: sessionId } },
+      });
+
+      if (refreshed.data) {
+        setSession(refreshed.data);
+        setMessages(refreshed.data.saved_chat ?? []);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -682,11 +721,16 @@ export function Chat() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => void handleGetAdvice()}
-                      disabled={loadingAdvice}
-                      className="mt-4 rounded-xl bg-[var(--dm-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                      onClick={() => {
+                        const stored = lastReading
+                          ? readingFromMessage(lastReading.text)
+                          : null;
+
+                        if (stored) setAdvice(stored);
+                      }}
+                      className="mt-4 rounded-xl bg-[var(--dm-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
                     >
-                      {loadingAdvice ? "Reading..." : "Open the reading panel"}
+                      Open the reading panel
                     </button>
                   </div>
                 )}
