@@ -7,6 +7,7 @@ from typing import Any, Callable, Protocol
 from uuid import uuid4
 
 from decision_mirror.advisory import describer as describer_role
+from decision_mirror.advisory.elicitation import MAX_QUESTIONS
 from decision_mirror.common.config import Settings
 from decision_mirror.common.models import (
     DecisionRecord,
@@ -63,6 +64,15 @@ from decision_mirror.retrieval.retrieval import RelevantDecision, RetrievedTrait
 from decision_mirror.quiz.scoring import score_answers
 from decision_mirror.sessions.approval import ApprovalPipeline
 from decision_mirror.sessions.state import apply_event, is_reminder_due
+
+# The reading opens the way the use case does, and always says what can happen
+# next, so the conversation never stops without telling the person their move.
+ADVICE_OPENING = "Here's what I'm noticing:"
+ADVICE_NEXT_STEP = (
+    "You can approve or reject this decision here in the chat, or from the "
+    "advice panel below. You can also keep talking and ask me for another "
+    "reading."
+)
 
 
 class _ProfileStore(Protocol):
@@ -446,10 +456,20 @@ def send_message(
     history.append(
         {"role": "user", "text": text, "created_at": user_at.isoformat()}
     )
+    # Each reading starts a new round of questions, so the conversation can go
+    # on after the advice instead of stopping at the first budget.
+    readings = sum(
+        1 for message in history if message["text"].startswith(ADVICE_OPENING)
+    )
+    if readings and hasattr(_elicitation, "max_questions"):
+        _elicitation.max_questions = MAX_QUESTIONS * (readings + 1)
+
     try:
         turn = _elicitation.next_turn(session, history)
     except Exception as error:
         raise RoleUnavailableError("The assistant is unavailable; retry") from error
+
+    reply = turn.text
 
     assistant_at = user_at
     with store.transaction():  # both messages, or neither
@@ -459,13 +479,11 @@ def send_message(
         )
         store.append_chat_message(
             user_id, session_id, f"msg-{sequence + 1:06d}-{uuid4().hex[:12]}",
-            "system", turn.text, assistant_at.isoformat(),
+            "system", reply, assistant_at.isoformat(),
         )
     return ChatResponse(
         user_message=ChatMessage(role="user", text=text, created_at=user_at),
-        assistant_message=ChatMessage(
-            role="system", text=turn.text, created_at=assistant_at
-        ),
+        assistant_message=ChatMessage(role="system", text=reply, created_at=assistant_at),
         ready_to_consolidate=turn.ready_to_consolidate,
     )
 
@@ -508,9 +526,8 @@ def _advice_basis(user_id: str) -> list[AdviceBasis]:
     return basis[:8]
 
 
-def get_advice(user_id: str, session_id: str) -> AdviceResponse:
-    """Return the pattern, tension, and ranked options for a user's session."""
-    session = _find_session(user_id, session_id)
+def _advise(user_id: str, session: DecisionRecord) -> AdviceResponse:
+    """Ask the advisor for one reading of this session."""
     if not session.options:
         raise ValueError("The session has no options to advise on")
     store = _service_store()
@@ -529,8 +546,46 @@ def get_advice(user_id: str, session_id: str) -> AdviceResponse:
         # Say what the ranking rests on, so the advice can be read against the
         # words it came from instead of on trust.
         return advice.model_copy(update={"basis": _advice_basis(user_id)})
+    except RoleUnavailableError:
+        raise
     except Exception as error:
         raise RoleUnavailableError("The advisor is unavailable; retry") from error
+
+
+def _advice_text(advice: AdviceResponse) -> str:
+    """The reading as the person reads it in the conversation."""
+    return f"{ADVICE_OPENING} {advice.pattern}\n\n{advice.tension}\n\n{ADVICE_NEXT_STEP}"
+
+
+def _store_assistant_message(
+    user_id: str, session_id: str, text: str
+) -> ChatMessage:
+    store = _service_store()
+    history = store.list_chat_messages(user_id, session_id)
+    at = _clock().replace(microsecond=0)
+    if history:
+        at = max(
+            at,
+            datetime.fromisoformat(history[-1]["created_at"].replace("Z", "+00:00")),
+        )
+    sequence = len(history)
+    store.append_chat_message(
+        user_id,
+        session_id,
+        f"msg-{sequence:06d}-{uuid4().hex[:12]}",
+        "system",
+        text,
+        at.isoformat(),
+    )
+    return ChatMessage(role="system", text=text, created_at=at)
+
+
+def get_advice(user_id: str, session_id: str) -> AdviceResponse:
+    """Give the session one reading and put it in the conversation."""
+    session = _find_session(user_id, session_id)
+    advice = _advise(user_id, session)
+    _store_assistant_message(user_id, session_id, _advice_text(advice))
+    return advice
 
 
 def approve(
@@ -684,6 +739,9 @@ def get_profile(user_id: str) -> ProfileResponse:
                 ProfileEvidenceSource(
                     source="decision",
                     text=session.decision_text,
+                    name=session.name,
+                    session_id=session.session_id,
+                    decision_id=session.decision_id,
                     observations=[
                         ProfileEvidence(
                             trait_id=observation.trait_id,

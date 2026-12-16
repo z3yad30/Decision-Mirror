@@ -53,6 +53,10 @@ export function Chat() {
   const [advice, setAdvice] = useState<AdviceData | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
 
+  const lastReading = [...messages]
+    .reverse()
+    .find((message) => message.text.startsWith("Here's what I'm noticing:"));
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -220,6 +224,12 @@ export function Chat() {
         `decision_mirror_ready_${sessionId}`,
         String(data.ready_to_consolidate)
       );
+
+      // The interviewer never just stops: when it has what it needs, the
+      // reading is written into the conversation straight away.
+      if (data.ready_to_consolidate) {
+        void handleGetAdvice();
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -259,6 +269,15 @@ export function Chat() {
       }
 
       setAdvice(data);
+
+      // The reading is also written into the conversation, so pull it in.
+      const refreshed = await api.GET("/sessions/{session_id}", {
+        params: { path: { session_id: sessionId } },
+      });
+
+      if (refreshed.data) {
+        setMessages(refreshed.data.saved_chat ?? []);
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -679,9 +698,26 @@ export function Chat() {
             </form>
 
             {/* Advice Result and Decision Actions */}
-            {advice && (
+            {(advice || lastReading) && (
               <div className="border-t border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-4 md:p-6">
-                <AdviceCard advice={advice} />
+                {advice ? (
+                  <AdviceCard advice={advice} />
+                ) : (
+                  <div className="dm-card rounded-2xl p-5">
+                    <p className="dm-eyebrow mb-2">The reading</p>
+                    <p className="whitespace-pre-wrap text-sm leading-7 text-[var(--dm-ink)]">
+                      {lastReading?.text}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleGetAdvice()}
+                      disabled={loadingAdvice}
+                      className="mt-4 rounded-xl bg-[var(--dm-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                    >
+                      {loadingAdvice ? "Reading..." : "Read it again with the numbers"}
+                    </button>
+                  </div>
+                )}
 
                 {session?.status === "pending" && (
                   <div className="mt-6 rounded-2xl border border-[var(--dm-line)] dm-surface p-6">

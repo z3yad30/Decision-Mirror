@@ -130,16 +130,22 @@ class ChatElicitation:
             self._extra["retries"] = retries
         if prompt is not None:
             self._extra["prompt"] = prompt
+        # Raised after a reading so the conversation can carry on with new
+        # questions instead of stopping at the first budget.
+        self.max_questions: int | None = None
 
     def next_turn(
         self, session: DecisionRecord, messages: list[dict]
     ) -> ElicitationTurn:
+        extra = dict(self._extra)
+        if self.max_questions is not None:
+            extra["max_questions"] = self.max_questions
         turn = chat_elicitation.next_turn(
             self._client,
             context_paragraph=session.context_paragraph or "",
             options=session.options or [],
             chat=messages,
-            **self._extra,
+            **extra,
         )
         if turn.ready:
             return ElicitationTurn(READY_MESSAGE, True)

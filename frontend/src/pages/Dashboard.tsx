@@ -88,9 +88,15 @@ export function Dashboard() {
 
   const evidenceFor = useMemo(() => {
     if (!profile || !selectedTrait) return [];
-    return profile.evidence_sources.filter((source) =>
+    const used = profile.evidence_sources.filter((source) =>
       source.observations.some((observation) => observation.trait_id === selectedTrait),
     );
+
+    // What the person decided comes first; the reflection sits below it.
+    return [...used].sort((a, b) => {
+      if (a.source === b.source) return 0;
+      return a.source === "decision" ? -1 : 1;
+    });
   }, [profile, selectedTrait]);
 
   const approvedCount = useMemo(
@@ -162,12 +168,23 @@ export function Dashboard() {
                 <span className="block truncate text-sm font-semibold text-[var(--dm-ink)]">
                   {traitName(trait.trait_id)}
                 </span>
-                <span className="mt-0.5 block text-[11px] text-[var(--dm-ink-2)]">
-                  {isT06(trait)
-                    ? `${trait.states.length} traits compared`
-                    : confidenceOf(trait) === null
-                      ? "not enough decisions yet"
-                      : `${percent(confidenceOf(trait))} confidence`}
+                <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[var(--dm-ink-2)]">
+                  {!isT06(trait) && scoreOf(trait) !== null && (
+                    <span
+                      className="text-sm font-semibold"
+                      style={{ color }}
+                    >
+                      {Math.round(scoreOf(trait) as number)}
+                    </span>
+                  )}
+
+                  <span>
+                    {isT06(trait)
+                      ? `${trait.states.length} traits compared`
+                      : confidenceOf(trait) === null
+                        ? "not enough decisions yet"
+                        : `${percent(confidenceOf(trait))} confidence`}
+                  </span>
                 </span>
               </span>
             </button>
@@ -199,7 +216,11 @@ export function Dashboard() {
             }}
           >
             <p className="dm-eyebrow mb-2">
-              {source.source === "quiz" ? "From the reflection" : `Decision ${index + 1}`}
+              {source.source === "quiz"
+                ? "From the reflection"
+                : source.name
+                  ? `Decision · ${source.name}`
+                  : "Decision"}
             </p>
             <EvidenceHighlight evidence={source.observations} text={source.text} />
           </article>

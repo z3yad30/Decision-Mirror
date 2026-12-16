@@ -229,6 +229,11 @@ class ProfileEvidenceSource(BaseModel):
     source: Literal["quiz", "decision"]
     text: str
     observations: list[ProfileEvidence]
+    # For a decision: what it was called and which session it came from, so the
+    # profile can name it instead of numbering it.
+    name: str | None = None
+    session_id: str | None = None
+    decision_id: str | None = None
 
 
 class ProfileResponse(BaseModel):
@@ -273,3 +278,4 @@ class HistoryResponse(BaseModel):
 
 class DeleteAccountResponse(BaseModel):
     deleted: bool
+

@@ -151,7 +151,11 @@ def test_omar_end_to_end_through_the_api(env):
     assert not session["decision_id"].lower().startswith("syn")
     detail = get(env, who, url)
     assert detail["status"] == "approved"
-    assert [m["role"] for m in detail["saved_chat"]] == ["user", "system", "user", "system"]
+    chat = detail["saved_chat"]
+    assert [m["role"] for m in chat[:4]] == ["user", "system", "user", "system"]
+    # The advice is written into the conversation, after the two exchanges.
+    assert [m["role"] for m in chat[4:]] == ["system"]
+    assert chat[4]["text"].startswith("Here's what I'm noticing:")
     assert detail["decision_text"] == " ".join(LIVE_MESSAGES)
     listed = get(env, who, "/sessions")["sessions"]
     assert len(listed) == 9  # the live decision (newest) and the eight stored ones

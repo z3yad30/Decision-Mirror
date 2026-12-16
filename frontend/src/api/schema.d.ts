@@ -387,8 +387,14 @@ export interface components {
         };
         /** ProfileEvidenceSource */
         ProfileEvidenceSource: {
+            /** Decision Id */
+            decision_id?: string | null;
+            /** Name */
+            name?: string | null;
             /** Observations */
             observations: components["schemas"]["ProfileEvidence"][];
+            /** Session Id */
+            session_id?: string | null;
             /**
              * Source
              * @enum {string}

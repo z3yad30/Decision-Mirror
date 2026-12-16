@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { Button } from "../components/ui/button";
 
@@ -205,6 +205,7 @@ export function NewSession() {
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
 
   function updateOption(index: number, value: string) {
     setOptions((current) =>
@@ -256,7 +257,10 @@ export function NewSession() {
         return;
       }
 
-      navigate(`/sessions/${data.session_id}`);
+      // Straight into the session. If the router cannot move for any reason,
+      // the link below is still there to open it.
+      setCreatedSessionId(data.session_id);
+      navigate(`/sessions/${data.session_id}`, { replace: true });
 
     } catch {
       setErrorMessage("Something went wrong. Please try again.");
@@ -412,6 +416,18 @@ export function NewSession() {
                 className="rounded-xl bg-red-50 dark:bg-red-500/15 p-3 text-sm text-red-600 dark:text-red-300"
               >
                 {errorMessage}
+              </p>
+            )}
+
+            {createdSessionId && (
+              <p className="rounded-xl bg-[var(--dm-chip)] p-3 text-sm font-medium text-[var(--dm-accent)]">
+                Your session is ready.{" "}
+                <Link
+                  className="underline"
+                  to={`/sessions/${createdSessionId}`}
+                >
+                  Open the conversation
+                </Link>
               </p>
             )}
 

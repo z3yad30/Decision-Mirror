@@ -272,6 +272,7 @@ def next_turn(
     similar_past_decisions: Sequence[Any] | None = None,
     retries: int = DEFAULT_RETRIES,
     prompt: LoadedPrompt | None = None,
+    max_questions: int = MAX_QUESTIONS,
 ) -> NextTurn:
     """Return the next open question, or a ready signal.
 
@@ -283,7 +284,7 @@ def next_turn(
     prompt = prompt or load_prompt("elicitation")
     has_user_message = bool(_user_texts(chat))
     asked = sum(1 for turn in chat if _turn_role(turn) != "user")
-    if has_user_message and asked >= MAX_QUESTIONS:
+    if has_user_message and asked >= max_questions:
         return NextTurn(True, None, prompt.version, prompt.sha256)
 
     def validate(raw: str) -> NextTurn:
