@@ -1,27 +1,28 @@
-"""Advisor role (C5): ranks a user's options from the evidence it was sent.
+"""Advisor role (C5): writes one reading of the decision in front of the person.
 
-The Advisor is a recommendation role. It receives the profile (T01-T05 states
-and T06 states), the similar past decisions returned by C3 ``find_relevant``,
-the current context and the options, asks the model through the shared
-``ChatClient`` and returns the existing ``AdviceResponse`` (pattern, tension,
-ranked options).
+The Advisor is descriptive, not a recommender. It receives the profile
+(T01-T05 states and T06 states), the similar past decisions returned by C3
+``find_relevant``, the current context, the options, this session's chat, and the
+reading inputs worked out in code (``reading_inputs``: the condition the person
+attached, the option they raised, the listed option that removes that condition,
+and their own sentences as evidence). It asks the model through the shared
+``ChatClient`` and returns an ``AdviceResponse`` of two fields: ``pattern`` and
+``tension``. It never ranks the options and never tells the person what to do.
 
 What it never does:
   * It has no storage, no embedder and no network handle. Everything it needs
     is passed in, and the only outside call is ``client.complete``.
   * It does not return what the model said without checking it. Validation is
     plain Python (``validate_advice``), not a request to the model.
+  * It does not let the model decide what the session contains. The condition,
+    the raised option and the evidence are computed here, and the reading has to
+    name them.
 
-Citations. A justification (and the pattern and tension) may cite evidence only
-in square brackets, for example ``[T01]`` or ``[SYN_OMAR_03]``. Every bracket
-must hold a trait id or a decision id that was sent as citable. A bracket with
-anything else, or an unsent T01-T06 id written anywhere in the text, rejects
-the reply.
-
-Failure handling follows extraction: a reply that fails validation is never
-returned. ``advise`` retries once with the list of problems and then raises
-``AdvisorOutputError`` whose ``failure_type`` is one of ``empty_response``,
-``not_json``, ``schema_violation``, ``semantic_violation`` or ``api_error``.
+Failure handling follows extraction: a reply that fails validation is retried
+once with the list of problems, and if both attempts fail the attempt with the
+fewest problems is shown so the session still has a reading, and the rejection is
+logged. ``AdvisorOutputError`` carries ``empty_response``, ``not_json``,
+``schema_violation``, ``semantic_violation`` or ``api_error``.
 """
 from __future__ import annotations
 
@@ -42,7 +43,7 @@ from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
-ADVISOR_PROMPT_VERSION = "v0.6"
+ADVISOR_PROMPT_VERSION = "v0.7"
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
@@ -677,10 +678,12 @@ def validate_advice(
             "the reading quotes the person's own answers more than once; one "
             "quote is evidence, more is restatement"
         )
-    if len(_RECAP_OPENING.findall(whole)) > 1:
+    recaps = _RECAP_OPENING.findall(whole)
+    if recaps:
         errors.append(
-            "the reading restates the person's answers more than once "
-            "('you said', 'you also', 'you keep'); it must say something new"
+            "the reading hands the person their own words back "
+            f"({', '.join(sorted({r.lower() for r in recaps}))}); it must say "
+            "something new"
         )
     person_words_set = _content_words(" ".join(person_words or ()))
     fresh = False

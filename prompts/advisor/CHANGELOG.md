@@ -37,3 +37,10 @@
   reading must name that option, and any sentence about how the person decides
   must rest on one of their sentences, so a trait number can no longer become a
   claim about who they are. Everything else is v0.5 unchanged.
+- **v0.7 — draft (C5):** Every rule now says the same thing as the validator.
+  The worked example no longer opens with a banned phrase ("You keep ...") that
+  the section above forbids; a reading carries at most one quote and never as
+  its opening; the banned recap phrases are listed in full and any occurrence is
+  rejected; a sentence about how the person decides is allowed only where one of
+  their own sentences supports it, so a trait number can never become a claim
+  about who they are; and the reading speaks only in the second person.

@@ -78,7 +78,7 @@ def test_two_recap_phrases_are_rejected():
     with pytest.raises(AdvisorOutputError) as error:
         check(raw)
 
-    assert any("restates the person's answers more than once" in item for item in error.value.errors)
+    assert any("hands the person their own words back" in item for item in error.value.errors)
 
 
 def test_a_past_decision_that_was_not_sent_is_rejected():
@@ -147,3 +147,47 @@ def test_the_reading_must_name_the_option_the_person_raised():
     )
     result = check(naming, reading=reading)
     assert "raised" in result.pattern
+
+
+def test_the_worked_example_in_the_prompt_obeys_every_rule():
+    """The example must not teach what the rules above it forbid."""
+    import re as _re
+
+    from decision_mirror.advisory.advisor import load_advisor_prompt, reading_inputs
+
+    text, _ = load_advisor_prompt()
+    block = text.split("This is the shape, written for a different decision.")[1]
+    block = block.split("Follow that register")[0]
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for line in block.splitlines():
+        if line.startswith("> "):
+            current.append(line[2:].strip())
+        elif line.strip() == ">":
+            if current:
+                paragraphs.append(" ".join(current))
+                current = []
+        elif not line.startswith(">"):
+            continue
+    if current:
+        paragraphs.append(" ".join(current))
+    assert len(paragraphs) == 3, paragraphs
+
+    context = "I could keep the flat in Cairo for a year while I try the move."
+    options = ["Move to Berlin", "Stay in Cairo", "Keep the flat in Cairo for a year"]
+    person = [
+        "I don't want to be the one who left.",
+        "There is a way I keep coming back to. I could keep the flat in Cairo for a year.",
+    ]
+    reading = reading_inputs(context=context, options=options, person_words=person)
+    validate_advice(
+        reply("\n\n".join(paragraphs[:2]), paragraphs[2]),
+        options=options,
+        citable_trait_ids=[],
+        citable_decision_ids=[],
+        required=[],
+        person_words=person,
+        session_text=[context, *options],
+        decision_texts=[],
+        reading=reading,
+    )
