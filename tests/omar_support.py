@@ -184,16 +184,17 @@ def advice_reply(messages):
     answers = [
         turn["text"] for turn in payload.get("chat", []) if turn["role"] == "user"
     ]
-    quote = answers[0] if answers else payload["context"]
+    quote = (answers[0] if answers else payload["context"]).split(".")[0][:60]
     pattern = (
-        f'You wrote "{quote}", and that is where this starts. '
-        "The pattern is to weigh what is familiar against what would stretch you.\n\n"
-        "What that implies here is a choice about which of the two you are willing "
-        "to disappoint, not about which one is safer."
+        f'You wrote "{quote}". '
+        "You keep weighing what is familiar against what would stretch you.\n\n"
+        "That is the shape of this decision. "
+        "It is about which of the two you can bear to disappoint."
     )
     tension = (
-        "Your profile leans towards the familiar, while your own words keep "
-        "returning to the thing that would stretch you."
+        "Your history leans towards the familiar. "
+        "Your own words keep returning to the stretch. "
+        "The choice sits between those two."
     )
     return json.dumps({"pattern": pattern, "tension": tension})
 

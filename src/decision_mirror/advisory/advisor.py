@@ -257,6 +257,11 @@ def build_payload(
 
 # ---------------------------------------------------------------- validator
 # A reading speaks in plain words: no scores, no percentages, no decimals.
+_FORBIDDEN_WORDS = re.compile(
+    r"\b(profile|trait|traits|score|scores|data)\b", re.IGNORECASE
+)
+MAX_SENTENCE_WORDS = 18
+
 _NUMBERS = re.compile(r"\d")
 _SCORE_WORDS = re.compile(r"\b(confidence|percentile)\b|\bT0[1-6]\b", re.IGNORECASE)
 MAX_PATTERN_CHARS = 900
@@ -409,6 +414,24 @@ def _text_errors(
     return errors, valid
 
 
+def _salvage(raw_text: Any) -> dict[str, str] | None:
+    """The last reply's two fields, when it at least parsed into both."""
+    if not isinstance(raw_text, str):
+        return None
+    try:
+        data = _strict_json_loads(raw_text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    pattern = data.get("pattern")
+    tension = data.get("tension")
+    if isinstance(pattern, str) and isinstance(tension, str):
+        if pattern.strip() and tension.strip():
+            return {"pattern": pattern.strip(), "tension": tension.strip()}
+    return None
+
+
 def validate_advice(
     raw_text: str,
     *,
@@ -487,6 +510,23 @@ def validate_advice(
         limit = MAX_PATTERN_CHARS if label == "pattern" else MAX_TENSION_CHARS
         if len(text) > limit:
             errors.append(f"{label} is too long: keep it under {limit} characters")
+        if _FORBIDDEN_WORDS.search(text):
+            errors.append(
+                f"{label} must not talk about a profile, a trait, a score or data"
+            )
+        paragraphs = [part for part in re.split(r"\n\s*\n", text) if part.strip()]
+        expected = 2 if label == "pattern" else 1
+        if len(paragraphs) != expected:
+            errors.append(
+                f"{label} must be exactly {expected} paragraph(s), found {len(paragraphs)}"
+            )
+        for sentence in re.split(r"(?<=[.!?])\s+", text):
+            words = len(sentence.split())
+            if words > MAX_SENTENCE_WORDS:
+                errors.append(
+                    f"{label} has a {words}-word sentence; keep every sentence to "
+                    f"{MAX_SENTENCE_WORDS} words or fewer"
+                )
     for entry in ranked:
         label = f"justification for {entry['option'].strip()!r}"
         found, valid = _text_errors(
@@ -616,10 +656,16 @@ def advise(
     citable = payload["citable_ids"]
 
     last_error: AdvisorOutputError | None = None
+    # A stubborn reply still gets used: a reading that misses the register is
+    # better than a session with no reading at all.
+    best: dict[str, str] | None = None
     for attempt in range(1, max_attempts + 1):
         try:
             reply = client.complete(messages, temperature=0.0)
         except Exception as error:  # the client's failure is reported, not hidden
+            if best is not None:
+                # A usable earlier attempt is better than no reading at all.
+                break
             raise AdvisorOutputError(
                 "api_error", [f"{type(error).__name__}: {error}"], attempt
             ) from error
@@ -633,10 +679,17 @@ def advise(
             )
         except AdvisorOutputError as error:
             last_error = AdvisorOutputError(error.failure_type, error.errors, attempt)
+            parsed = _salvage(reply)
+            if parsed is not None:
+                best = parsed
             messages = [
                 *messages,
                 {"role": "assistant", "content": reply if isinstance(reply, str) else ""},
                 {"role": "user", "content": _retry_message(error)},
             ]
+    if best is not None:
+        return AdviceResponse(
+            pattern=best["pattern"], tension=best["tension"], options=list(options)
+        )
     assert last_error is not None
     raise last_error

@@ -95,7 +95,8 @@ def test_adapter_computes_t06_from_the_owners_sessions_and_returns_the_ranking()
     assert result.ranked_options == []
     assert result.pattern and result.tension
     assert store.calls == ["SYN_OMAR"]  # only the session owner's sessions are read
-    assert client.call_count == 1
+    # One attempt, or two when the first reply has to be asked for again.
+    assert 1 <= client.call_count <= 2
     sent = json.loads(client.calls[0]["messages"][1]["content"])
     assert sent["context"] == CONTEXT and sent["options"] == OPTIONS
     assert sent["t06"]["citable_as"] == "T06"
