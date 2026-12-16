@@ -68,7 +68,7 @@ class GroqChatClient:
         self.max_tokens = (
             max_tokens
             if max_tokens is not None
-            else int(os.getenv("GROQ_MAX_TOKENS", "4096"))
+            else int(os.getenv("GROQ_MAX_TOKENS", "8192"))
         )
         self.reasoning_effort = reasoning_effort or os.getenv(
             "GROQ_REASONING_EFFORT", "medium"
