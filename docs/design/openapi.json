@@ -68,8 +68,7 @@
         "required": [
           "pattern",
           "tension",
-          "options",
-          "ranked_options"
+          "options"
         ],
         "title": "AdviceResponse",
         "type": "object"

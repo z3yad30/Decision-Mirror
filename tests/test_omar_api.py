@@ -129,8 +129,9 @@ def test_omar_end_to_end_through_the_api(env):
     assert (first["ready_to_consolidate"], second["ready_to_consolidate"]) == (False, True)
 
     advice = post(env, who, f"{url}/advice")
-    assert sorted(i["option"] for i in advice["ranked_options"]) == sorted(LIVE_OPTIONS)
-    assert [i["rank"] for i in advice["ranked_options"]] == [1, 2, 3]
+    # The reading names the pattern and the tension; it does not rank.
+    assert advice["pattern"].strip() and advice["tension"].strip()
+    assert advice["ranked_options"] == []
     sent = json.loads(env.runtime.chat_client.calls[2]["messages"][1]["content"])
     ids = {item["decision_id"] for item in sent["similar_decisions"]}
     assert ids and all(i.startswith("SYN_OMAR_") for i in ids)

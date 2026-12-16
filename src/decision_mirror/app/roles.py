@@ -195,8 +195,12 @@ class ChatAdvisor:
         relevant: list[RelevantDecision],
     ) -> AdviceResponse:
         t06 = compute_t06(self._store.list_sessions(session.user_id), self._settings)
+        # The person's own answers in this session: the reading quotes them.
+        reader = getattr(self._store, "list_chat_messages", None)
+        chat = reader(session.user_id, session.session_id) if reader else []
         return advisor_role.advise(
             client=self._client,
+            chat=chat,
             context=session.context_paragraph or session.decision_text,
             options=session.options or [],
             profile=profile,
@@ -262,15 +266,14 @@ class StubAdvisor:
     ) -> AdviceResponse:
         options = list(session.options or [])
         return AdviceResponse(
-            pattern="Placeholder advice (stub advisor, no model call).",
-            tension="Placeholder tension (stub advisor, no model call).",
+            pattern=(
+                "Placeholder reading (stub advisor, no model call): the pattern "
+                "in your own words would be described here."
+            ),
+            tension=(
+                "Placeholder tension (stub advisor, no model call): where your "
+                "profile and what you wrote pull apart would be named here."
+            ),
             options=options,
-            ranked_options=[
-                RankedOption(
-                    option=option,
-                    rank=position,
-                    justification="Placeholder ranking (stub advisor).",
-                )
-                for position, option in enumerate(options, start=1)
-            ],
+            ranked_options=[],
         )

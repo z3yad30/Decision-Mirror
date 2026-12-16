@@ -41,7 +41,7 @@ from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
-ADVISOR_PROMPT_VERSION = "v0.1"
+ADVISOR_PROMPT_VERSION = "v0.2"
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
@@ -181,6 +181,7 @@ def build_payload(
     t06: Mapping[TraitId, T06State],
     similar: Sequence[RelevantDecision],
     history: HistoryAssessment,
+    chat: Sequence[Any] = (),
 ) -> dict[str, Any]:
     """The only data the model sees. It holds no user id, name or contact."""
     profile_view: dict[str, Any] = {}
@@ -239,15 +240,24 @@ def build_payload(
             "decision_count": history.decision_count,
             "similar_decisions_found": len(similar),
         },
-        "citable_ids": {
-            "traits": list(_citable_traits(profile, t06)),
-            "decisions": [item.decision_id for item in similar],
-        },
-        "required_sentences": list(required_sentences(history, len(similar))),
+        "citable_ids": {"traits": [], "decisions": []},
+        # A reading carries no boilerplate sentences: the prompt asks for prose.
+        "required_sentences": [],
+        # The person's own answers in this session, oldest first. The reading
+        # quotes these, not a summary of them.
+        "chat": [
+            {
+                "role": turn["role"] if isinstance(turn, Mapping) else getattr(turn, "role", ""),
+                "text": turn["text"] if isinstance(turn, Mapping) else getattr(turn, "text", ""),
+            }
+            for turn in chat
+        ],
     }
 
 
 # ---------------------------------------------------------------- validator
+_THIRD_PERSON = re.compile(r"\bthe user\b|\buser's\b|\bthe person\b", re.IGNORECASE)
+
 _JUDGMENT_WORDS = (
     "good",
     "bad",
@@ -290,7 +300,8 @@ _HISTORY_CLAIM_RES = tuple(
     )
 )
 
-_RESPONSE_KEYS = {"pattern", "tension", "ranked_options"}
+_RESPONSE_KEYS = {"pattern", "tension"}
+_REQUIRED_RESPONSE_KEYS = {"pattern", "tension"}
 _RANK_KEYS = {"option", "rank", "justification"}
 
 
@@ -319,7 +330,7 @@ def _schema_errors(data: Any) -> list[str]:
     if not isinstance(data, dict):
         return ["the reply must be one JSON object"]
     errors: list[str] = []
-    for key in sorted(_RESPONSE_KEYS - set(data)):
+    for key in sorted(_REQUIRED_RESPONSE_KEYS - set(data)):
         errors.append(f"missing required field: {key}")
     for key in sorted(set(data) - _RESPONSE_KEYS):
         errors.append(f"unexpected field: {key}")
@@ -431,7 +442,8 @@ def validate_advice(
     allowed_ids = allowed_traits | frozenset(citable_decision_ids)
     errors: list[str] = []
 
-    ranked = data["ranked_options"]
+    # A reading does not rank the options; the schema rejects a reply that does.
+    ranked: list[Any] = []
     names = [entry["option"].strip() for entry in ranked]
     seen: set[str] = set()
     for name in names:
@@ -440,16 +452,17 @@ def validate_advice(
         seen.add(name)
         if name not in canonical:
             errors.append(f"option was not offered: {name!r}")
-    for name in canonical:
-        if name not in seen:
-            errors.append(f"option is missing from the ranking: {name!r}")
-    ranks = sorted(entry["rank"] for entry in ranked)
-    if ranks != list(range(1, len(ranked) + 1)):
-        errors.append("ranks must be 1..n with no gaps or repeats")
-    elif len(ranked) != len(canonical):
-        errors.append(
-            f"the ranking has {len(ranked)} entries for {len(canonical)} options"
-        )
+    if ranked:
+        for name in canonical:
+            if name not in seen:
+                errors.append(f"option is missing from the ranking: {name!r}")
+        ranks = sorted(entry["rank"] for entry in ranked)
+        if ranks != list(range(1, len(ranked) + 1)):
+            errors.append("ranks must be 1..n with no gaps or repeats")
+        elif len(ranked) != len(canonical):
+            errors.append(
+                f"the ranking has {len(ranked)} entries for {len(canonical)} options"
+            )
 
     need_citation = bool(allowed_ids)
     for label, text in (("pattern", data["pattern"]), ("tension", data["tension"])):
@@ -457,6 +470,10 @@ def validate_advice(
             label, text, allowed_ids=allowed_ids, allowed_traits=allowed_traits
         )
         errors.extend(found)
+        if _THIRD_PERSON.search(text):
+            errors.append(
+                f"{label} must speak to the person as 'you', not about 'the user'"
+            )
     for entry in ranked:
         label = f"justification for {entry['option'].strip()!r}"
         found, valid = _text_errors(
@@ -476,7 +493,9 @@ def validate_advice(
 
     if not citable_decision_ids:
         remainder = data["pattern"]
-        for sentence in required:
+        # The fixed uncertainty sentences talk about the absence of history on
+        # purpose; they are not a claim that past decisions exist.
+        for sentence in (*required, SENTENCE_NO_DATA, SENTENCE_QUIZ_ONLY, SENTENCE_NO_SIMILAR):
             remainder = re.sub(re.escape(sentence), " ", remainder, flags=re.IGNORECASE)
         texts = {
             "pattern": remainder,
@@ -548,6 +567,7 @@ def advise(
     profile: Mapping[TraitId, TraitState],
     t06: Mapping[TraitId, T06State],
     similar: Sequence[RelevantDecision],
+    chat: Sequence[Any] = (),
     settings: Settings | None = None,
     prompt: str | None = None,
     max_attempts: int = 2,
@@ -573,6 +593,7 @@ def advise(
         t06=t06,
         similar=similar,
         history=history,
+        chat=chat,
     )
     system_text = prompt if prompt is not None else load_advisor_prompt()[0]
     messages: list[Message] = [

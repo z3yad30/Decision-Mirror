@@ -27,11 +27,12 @@ type AdviceData = {
   pattern: string;
   tension: string;
   options: string[];
-  ranked_options: {
+  ranked_options?: {
     option: string;
     rank: number;
     justification: string;
   }[];
+  basis?: { source: "quiz" | "decision"; text: string; evidence: string[] }[];
 };
 
 export function Chat() {

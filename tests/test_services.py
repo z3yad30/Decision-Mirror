@@ -343,7 +343,9 @@ def test_get_advice_ranks_every_option_and_is_user_scoped(env):
     advice = services.get_advice(owner, session.session_id)
 
     assert advice.options == ["Accept", "Decline"]
-    assert [r.rank for r in advice.ranked_options] == [1, 2]
+    # A reading describes the pattern and the tension; the stub ranks nothing.
+    assert advice.ranked_options == []
+    assert advice.pattern and advice.tension
     with pytest.raises(services.NotFoundError):
         services.get_advice(other, session.session_id)
 

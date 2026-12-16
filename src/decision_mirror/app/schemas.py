@@ -123,7 +123,9 @@ class AdviceResponse(BaseModel):
     pattern: str
     tension: str
     options: list[str] = Field(min_length=1)
-    ranked_options: list[RankedOption]
+    # A reading describes the pattern and the tension; it does not have to
+    # rank the options. An empty list means "not ranked".
+    ranked_options: list[RankedOption] = Field(default_factory=list)
     # What the ranking rests on: the person's own words that fed the profile.
     # Empty for a role that does not report its evidence.
     basis: list[AdviceBasis] = Field(default_factory=list)
@@ -132,6 +134,8 @@ class AdviceResponse(BaseModel):
     def validate_ranked_options(self) -> AdviceResponse:
         if len(set(self.options)) != len(self.options):
             raise ValueError("options must be unique")
+        if not self.ranked_options:
+            return self
         ranked_names = [item.option for item in self.ranked_options]
         if len(ranked_names) != len(set(ranked_names)):
             raise ValueError("each option must appear exactly once")

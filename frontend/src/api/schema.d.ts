@@ -271,7 +271,7 @@ export interface components {
             /** Pattern */
             pattern: string;
             /** Ranked Options */
-            ranked_options: components["schemas"]["RankedOption"][];
+            ranked_options?: components["schemas"]["RankedOption"][];
             /** Tension */
             tension: string;
         };

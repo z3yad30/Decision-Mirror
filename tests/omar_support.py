@@ -179,31 +179,23 @@ class ScriptedExtraction:
 
 
 def advice_reply(messages):
-    """A valid Advisor reply built from the payload the role sent."""
+    """A valid reading built from the payload the role sent."""
     payload = json.loads(messages[1]["content"])
-    traits = payload["citable_ids"]["traits"]
-    decisions = payload["citable_ids"]["decisions"]
-    first_trait = traits[0] if traits else None
-    cite = [f"[{item}]" for item in ([first_trait] if first_trait else []) + decisions[:1]]
-    suffix = (" " + " ".join(cite)) if cite else ""
-    tension_cite = f" [{traits[-1]}]" if traits else ""
-    pattern = " ".join(
-        [*payload["required_sentences"], f"The scores below come from saved history{suffix}."]
+    answers = [
+        turn["text"] for turn in payload.get("chat", []) if turn["role"] == "user"
+    ]
+    quote = answers[0] if answers else payload["context"]
+    pattern = (
+        f'You wrote "{quote}", and that is where this starts. '
+        "The pattern is to weigh what is familiar against what would stretch you.\n\n"
+        "What that implies here is a choice about which of the two you are willing "
+        "to disappoint, not about which one is safer."
     )
-    return json.dumps(
-        {
-            "pattern": pattern,
-            "tension": f"The options pull in different directions{tension_cite}.",
-            "ranked_options": [
-                {
-                    "option": option,
-                    "rank": index,
-                    "justification": f"This option fits the saved scores{suffix}.",
-                }
-                for index, option in enumerate(payload["options"], start=1)
-            ],
-        }
+    tension = (
+        "Your profile leans towards the familiar, while your own words keep "
+        "returning to the thing that would stretch you."
     )
+    return json.dumps({"pattern": pattern, "tension": tension})
 
 
 def chat_replies():

@@ -319,15 +319,22 @@ def test_model_failure_in_chat_is_a_clear_retryable_error_and_saves_nothing(env)
 # ------------------------------------------------ POST /sessions/{id}/advice
 
 
-def test_advice_success_ranks_every_option(env):
+def test_advice_success_returns_a_reading_and_writes_it_into_the_chat(env):
     who = user(env)
     session = open_session(env, who)
     response = env.client.post(
         f"/sessions/{session['session_id']}/advice", headers=who["headers"]
     )
     assert response.status_code == 200
-    ranked = response.json()["ranked_options"]
-    assert sorted(item["option"] for item in ranked) == ["Accept", "Decline"]
+    body = response.json()
+    assert body["pattern"].strip() and body["tension"].strip()
+    assert body["options"] == ["Accept", "Decline"]
+    # The reading is part of the conversation, not a hidden payload.
+    detail = env.client.get(
+        f"/sessions/{session['session_id']}", headers=who["headers"]
+    ).json()
+    assert detail["saved_chat"][-1]["role"] == "system"
+    assert detail["saved_chat"][-1]["text"].startswith("Here's what I'm noticing:")
 
 
 def test_advice_failure_unknown_session_and_advisor_error(env):

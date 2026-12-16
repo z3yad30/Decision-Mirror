@@ -41,16 +41,8 @@ OPTIONS = ["Accept", "Decline"]
 
 
 def advice_reply(pattern: str, tension: str = "The evidence does not pull in different directions.") -> str:
-    return json.dumps(
-        {
-            "pattern": pattern,
-            "tension": tension,
-            "ranked_options": [
-                {"option": "Decline", "rank": 1, "justification": "The context describes a smaller team."},
-                {"option": "Accept", "rank": 2, "justification": "The context describes a new role."},
-            ],
-        }
-    )
+    # A reading has two fields and no ranking.
+    return json.dumps({"pattern": pattern, "tension": tension})
 
 
 NO_EVIDENCE_PATTERN = f"{SENTENCE_NO_DATA} {SENTENCE_NO_SIMILAR}"
@@ -90,12 +82,7 @@ def test_adapter_computes_t06_from_the_owners_sessions_and_returns_the_ranking()
     expected = compute_t06(deepcopy(omar["decisions"]), SETTINGS)
     store = FakeSessionStore(deepcopy(omar["decisions"]))
     client = FakeChatClient(
-        [
-            advice_reply(
-                NO_EVIDENCE_PATTERN,
-                "Self-consistency [T06] is the only evidence sent.",
-            ).replace("The context describes", "The context [T06] describes")
-        ]
+        [advice_reply(NO_EVIDENCE_PATTERN, "The two answers pull apart.")]
     )
     profile = compute_profile([], SETTINGS)  # no scores, so T06 is the citable evidence
 
@@ -104,12 +91,15 @@ def test_adapter_computes_t06_from_the_owners_sessions_and_returns_the_ranking()
     )
 
     assert isinstance(result, AdviceResponse)
-    assert [item.option for item in result.ranked_options] == ["Decline", "Accept"]
+    # A reading describes; it does not rank.
+    assert result.ranked_options == []
+    assert result.pattern and result.tension
     assert store.calls == ["SYN_OMAR"]  # only the session owner's sessions are read
     assert client.call_count == 1
     sent = json.loads(client.calls[0]["messages"][1]["content"])
     assert sent["context"] == CONTEXT and sent["options"] == OPTIONS
     assert sent["t06"]["citable_as"] == "T06"
+    assert sent["citable_ids"] == {"traits": [], "decisions": []}
     assert (
         sent["t06"]["per_trait"]["T01"]["usable_decisions"]
         == expected[TraitId.T01].usable_count
@@ -228,7 +218,8 @@ def test_advice_endpoint_returns_the_real_advisor_not_the_placeholder(client):
     body = response.json()
     assert body["pattern"] == NO_EVIDENCE_PATTERN
     assert "Placeholder" not in json.dumps(body)
-    assert [item["option"] for item in body["ranked_options"]] == ["Decline", "Accept"]
+    # A reading carries no ranking.
+    assert body["ranked_options"] == []
 
 
 def test_advice_endpoint_answers_503_when_the_model_reply_is_unusable(client):

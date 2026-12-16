@@ -10,6 +10,16 @@
       "created": "2026-12-06",
       "placeholder": false,
       "summary": "First prompt text for the Advisor role (C5): ranks every option once from the profile, T06 and similar past decisions, cites only the ids it was sent, copies the required limited-history sentences, and avoids judgment language."
+    },
+    {
+      "version": "v0.2",
+      "file": "v0.2.md",
+      "sha256": "8e81640ce954ae80c54dd91925c63ccd0553ec3e7856c8f8064696ae4fce205c",
+      "status": "draft",
+      "parent": "v0.1",
+      "created": "2026-12-16",
+      "placeholder": false,
+      "summary": "Descriptive reading for the Advisor role (C5): two short paragraphs naming the pattern and the tension in the person's own words, grounded in the context, their answers and their past decisions. No ranking, no citations, no instructions."
     }
   ]
 }

@@ -9,7 +9,7 @@ type AdviceCardProps = {
     pattern: string;
     tension: string;
     options: string[];
-    ranked_options: {
+    ranked_options?: {
       option: string;
       rank: number;
       justification: string;
@@ -25,7 +25,7 @@ type AdviceCardProps = {
 export default function AdviceCard({ advice }: AdviceCardProps) {
   const basis = advice.basis ?? [];
   const fromStub = /stub advisor|no model call/i.test(advice.pattern);
-  const ordered = [...advice.ranked_options].sort((a, b) => a.rank - b.rank);
+  const ordered = [...(advice.ranked_options ?? [])].sort((a, b) => a.rank - b.rank);
 
   return (
     <div className="dm-fade-in space-y-5">
@@ -41,13 +41,13 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
 
       <div className="grid gap-3 md:grid-cols-2">
         <section className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-5">
-          <h3 className="dm-eyebrow mb-2">Your pattern</h3>
-          <p className="text-sm leading-7 text-[var(--dm-ink)]">{advice.pattern}</p>
+          <h3 className="dm-eyebrow mb-2">What I'm noticing</h3>
+          <p className="whitespace-pre-wrap text-sm leading-7 text-[var(--dm-ink)]">{advice.pattern}</p>
         </section>
 
         <section className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-5">
           <h3 className="dm-eyebrow mb-2">The tension</h3>
-          <p className="text-sm leading-7 text-[var(--dm-ink)]">{advice.tension}</p>
+          <p className="whitespace-pre-wrap text-sm leading-7 text-[var(--dm-ink)]">{advice.tension}</p>
         </section>
       </div>
 
@@ -94,6 +94,7 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
         )}
       </section>
 
+      {ordered.length > 0 && (
       <section className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-5">
         <h3 className="dm-eyebrow mb-3">The options it weighed</h3>
 
@@ -119,6 +120,7 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
           ))}
         </ul>
       </section>
+      )}
     </div>
   );
 }
