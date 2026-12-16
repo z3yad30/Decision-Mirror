@@ -179,23 +179,25 @@ class ScriptedExtraction:
 
 
 def advice_reply(messages):
-    """A valid reading built from the payload the role sent."""
+    """A valid reading built from the payload the role sent.
+
+    It follows the rules the validator enforces: it never hands the person their
+    own words back, it names the option the person raised when the payload has
+    one, and it ends on the open question.
+    """
     payload = json.loads(messages[1]["content"])
-    answers = [
-        turn["text"] for turn in payload.get("chat", []) if turn["role"] == "user"
-    ]
-    quote = (answers[0] if answers else payload["context"]).split(".")[0][:60]
+    reading = payload.get("reading_inputs") or {}
+    raised = reading.get("raised_option")
+    condition = reading.get("open_condition")
     pattern = (
-        f'You wrote "{quote}". '
-        "You keep weighing what is familiar against what would stretch you.\n\n"
-        "That is the shape of this decision. "
-        "It is about which of the two you can bear to disappoint."
+        "The part this decision turns on is what you are willing to trade.\n\n"
+        "That trade is not named yet, and it is the thing that decides it."
     )
-    tension = (
-        "Your history leans towards the familiar. "
-        "Your own words keep returning to the stretch. "
-        "The choice sits between those two."
-    )
+    tension = "The choice sits between the familiar and the stretch."
+    if raised:
+        tension = f"Choosing {raised} would remove the condition that holds this decision."
+    elif condition:
+        tension = "The condition you attached is still open, and nothing settles it yet."
     return json.dumps({"pattern": pattern, "tension": tension})
 
 
