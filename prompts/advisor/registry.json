@@ -30,6 +30,16 @@
       "created": "2026-12-16",
       "placeholder": false,
       "summary": "A reading written after a previous reading answers the person's latest message first, takes a correction as given and never repeats an earlier reading's sentences. Everything else is v0.2."
+    },
+    {
+      "version": "v0.4",
+      "file": "v0.4.md",
+      "sha256": "ff8534dde6b19f94062d109d5e542cf18b49d10ea178db6fdde1950b1993e521",
+      "status": "draft",
+      "parent": "v0.3",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "The reading must add something the person did not say: it may not restate their answers as its substance, carries at most one short quote and only as evidence for something unseen, names the unresolved condition, the listed-then-ignored option or the unpriced cost, says so when one of their own options dissolves the tension, and ends on the open question rather than a summary. Everything else is v0.3."
     }
   ]
 }

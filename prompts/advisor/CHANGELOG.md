@@ -13,3 +13,10 @@
   the person's latest message first, takes a correction as given, drops a quote
   the person contradicts, and never repeats a sentence from the earlier reading.
   Everything else is v0.2 unchanged.
+- **v0.4 — draft (C5):** A reading may not restate what the person said as its
+  substance: at most one short quote, used only as evidence for something they
+  have not noticed. It must add one thing they did not say (an unresolved
+  condition, an option they listed and then dropped, or a cost they described
+  without pricing it), must say so when one of their own options dissolves the
+  tension, and ends on the open question rather than a summary. The register is
+  unchanged from v0.3.

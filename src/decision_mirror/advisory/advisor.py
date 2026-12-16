@@ -42,7 +42,7 @@ from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
-ADVISOR_PROMPT_VERSION = "v0.2"
+ADVISOR_PROMPT_VERSION = "v0.4"
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
