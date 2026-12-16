@@ -43,7 +43,7 @@ from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
-ADVISOR_PROMPT_VERSION = "v0.8"
+ADVISOR_PROMPT_VERSION = "v0.9"
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
@@ -189,11 +189,31 @@ class ReadingInputs:
     raised_option: str | None
     evidence: tuple[str, ...]
 
+    def parts(self) -> tuple[tuple[str, str], ...]:
+        """The four parts of the reading, worked out here, not by the model."""
+        items: list[tuple[str, str]] = []
+        if self.open_condition:
+            items.append(("P1", self.open_condition))
+        if self.raised_option:
+            items.append(("P2", self.raised_option))
+        if self.raised_option and self.open_condition:
+            items.append(
+                (
+                    "P3",
+                    f"{self.raised_option} makes this unnecessary: "
+                    f"{self.open_condition}",
+                )
+            )
+        if self.open_condition:
+            items.append(("P4", f"the question still open: {self.open_condition}"))
+        return tuple(items)
+
     def as_payload(self) -> dict[str, Any]:
         return {
             "open_condition": self.open_condition,
             "raised_option_sentence": self.raised_option_sentence,
             "raised_option": self.raised_option,
+            "parts": [{"id": pid, "text": text} for pid, text in self.parts()],
             "evidence": [
                 {"id": f"E{index}", "text": text}
                 for index, text in enumerate(self.evidence, start=1)
@@ -506,12 +526,55 @@ def _salvage(raw_text: Any) -> dict[str, str] | None:
     return None
 
 
-# A reading that opens by handing the person their own words back teaches them
-# nothing, so the opening is checked rather than hoped for.
-_RECAP_OPENING = re.compile(
-    r"\byou\s+(?:said|say|mentioned|mention|also|keep|kept|noted|note|added|add|told me)\b",
-    re.IGNORECASE,
+# A reading hands the person their own words back when a sentence says nothing
+# they did not already say. That is an information test, not a phrase list: the
+# sentence's content words are matched, in order, against theirs.
+RESTATEMENT_OVERLAP = 0.8
+MIN_CONTENT_WORDS_FOR_RESTATEMENT = 3
+# Words that carry no information of their own. They are dropped before the
+# comparison so a sentence is not made to look new by its grammar.
+_FILLER_WORDS = frozenset(
+    """
+    about above after again against all also always am an and another any are
+    because been before being below between both but by can could did do does
+    doing done down during each even ever every few for from further had has
+    have having he her here hers him his how if in into is it its just may me
+    might more most much must my neither never no nor not now of off on once
+    only or other our ours out over own same shall she should since so some
+    still such than that the their them then there these they this those
+    through to too under until up upon us very was we were what when where
+    which while who whom why will with within would yet you your yours
+    """.split()
 )
+
+
+def _lcs_length(left: Sequence[str], right: Sequence[str]) -> int:
+    """Longest common subsequence of two word sequences, order preserved."""
+    if not left or not right:
+        return 0
+    previous = [0] * (len(right) + 1)
+    for word in left:
+        current = [0]
+        for index, other in enumerate(right, start=1):
+            if word == other:
+                current.append(previous[index - 1] + 1)
+            else:
+                current.append(max(previous[index], current[index - 1]))
+        previous = current
+    return previous[-1]
+
+
+def _restates(sentence: str, person_sequence: Sequence[str]) -> bool:
+    """True when every content word of the sentence is theirs, in their order."""
+    words = [
+        word
+        for word in re.findall(r"[a-z']+", sentence.lower())
+        if len(word) >= 3 and word not in _FILLER_WORDS
+    ]
+    if len(words) < MIN_CONTENT_WORDS_FOR_RESTATEMENT:
+        return False
+    shared = _lcs_length(words, list(person_sequence))
+    return shared / len(words) >= RESTATEMENT_OVERLAP
 _QUOTED = re.compile(r"[\"\u201c]([^\"\u201d]{12,})[\"\u201d]")
 _CONDITION = re.compile(r"\b(?:if|unless|as long as|only if|provided that)\b", re.IGNORECASE)
 _RAISED_OPTION = re.compile(
@@ -678,12 +741,38 @@ def validate_advice(
             "the reading quotes the person's own answers more than once; one "
             "quote is evidence, more is restatement"
         )
-    recaps = _RECAP_OPENING.findall(whole)
-    if recaps:
+    person_sequence: list[str] = []
+    for text in (*(session_text or ()), *(person_words or ())):
+        for word in re.findall(r"[a-z']+", (text or "").lower()):
+            if len(word) >= 3 and word not in _FILLER_WORDS:
+                person_sequence.append(word)
+    person_vocabulary = set(person_sequence)
+    restating = [
+        sentence.strip()
+        for sentence in re.split(r"(?<=[.!?])\s+", whole)
+        if _restates(sentence, person_sequence)
+    ]
+    if restating:
         errors.append(
-            "the reading hands the person their own words back "
-            f"({', '.join(sorted({r.lower() for r in recaps}))}); it must say "
-            "something new"
+            "the reading hands the person their own words back, sentence by "
+            f"sentence: {restating[0][:70]!r} says only what they already said"
+        )
+    adds_something = any(
+        len(
+            {
+                word
+                for word in re.findall(r"[a-z']+", sentence.lower())
+                if len(word) >= 3 and word not in _FILLER_WORDS
+            }
+            - person_vocabulary
+        )
+        >= 2
+        for sentence in re.split(r"(?<=[.!?])\s+", whole)
+    )
+    if not adds_something:
+        errors.append(
+            "every sentence of the reading is built out of words the person "
+            "already used; at least one sentence must carry something new"
         )
     person_words_set = _content_words(" ".join(person_words or ()))
     fresh = False
@@ -699,6 +788,35 @@ def validate_advice(
             "every sentence of the reading repeats what the person already "
             "said; at least one sentence must say something they did not"
         )
+
+    # 5a. every sentence about the person rests on a computed part or a quote
+    if reading is not None:
+        part_words = [
+            {word for word in re.findall(r"[a-z']+", text.lower())
+             if len(word) >= 3 and word not in _FILLER_WORDS}
+            for _, text in reading.parts()
+        ]
+        quoted_in_reading = [
+            trimmed[q] for q in quotes if trimmed[q] and trimmed[q].lower() in whole.lower()
+        ]
+        for sentence in re.split(r"(?<=[.!?])\s+", whole):
+            if not re.search(r"\byou\b|\byour\b|\byours\b", sentence, re.IGNORECASE):
+                continue
+            words = {
+                word
+                for word in re.findall(r"[a-z']+", sentence.lower())
+                if len(word) >= 3 and word not in _FILLER_WORDS
+            }
+            if len(words) < 3:
+                continue
+            if any(quote.lower() in sentence.lower() for quote in quoted_in_reading):
+                continue
+            if any(len(words & part) >= 2 for part in part_words):
+                continue
+            errors.append(
+                "this sentence says something about the person that no computed "
+                f"part or quote supports: {sentence.strip()[:70]!r}"
+            )
 
     # 5b. a past decision may only be the one that was actually sent
     # Only explicit references to a past decision count; a bare "before" is

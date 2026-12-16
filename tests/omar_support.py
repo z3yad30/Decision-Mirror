@@ -181,23 +181,37 @@ class ScriptedExtraction:
 def advice_reply(messages):
     """A valid reading built from the payload the role sent.
 
-    It follows the rules the validator enforces: it never hands the person their
-    own words back, it names the option the person raised when the payload has
-    one, and it ends on the open question.
+    It follows the rules the validator enforces: no sentence repeats the person
+    without adding anything, every sentence about them rests on a computed part
+    or a quote, the option they raised is named, and it ends on the open question.
     """
     payload = json.loads(messages[1]["content"])
     reading = payload.get("reading_inputs") or {}
     raised = reading.get("raised_option")
     condition = reading.get("open_condition")
     pattern = (
-        "The part this decision turns on is what you are willing to trade.\n\n"
-        "That trade is not named yet, and it is the thing that decides it."
+        "The trade this decision turns on has not been named yet.\n\n"
+        "Naming it is what would move this forward."
     )
     tension = "The choice sits between the familiar and the stretch."
-    if raised:
-        tension = f"Choosing {raised} would remove the condition that holds this decision."
+    if raised and condition:
+        pattern = (
+            f"Choosing {raised} makes that condition unnecessary.\n\n"
+            "What it leaves open is the part that decides it."
+        )
+        tension = f"Whether {raised} is still the thing you want stays open."
+    elif raised:
+        pattern = (
+            f"Choosing {raised} changes the shape of this decision.\n\n"
+            "What it leaves open is the part that decides it."
+        )
+        tension = f"Whether {raised} is still the thing you want stays open."
     elif condition:
-        tension = "The condition you attached is still open, and nothing settles it yet."
+        pattern = (
+            "The condition you attached is what holds this decision.\n\n"
+            "Nothing in the material settles it yet."
+        )
+        tension = "Whether that condition can be met is what stays open."
     return json.dumps({"pattern": pattern, "tension": tension})
 
 
