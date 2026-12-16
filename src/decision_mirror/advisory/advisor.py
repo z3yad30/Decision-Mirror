@@ -433,6 +433,56 @@ def _salvage(raw_text: Any) -> dict[str, str] | None:
     return None
 
 
+# A reading that opens by handing the person their own words back teaches them
+# nothing, so the opening is checked rather than hoped for.
+_RECAP_OPENING = re.compile(
+    r"\byou\s+(?:said|say|mentioned|mention|also|keep|kept|noted|note|added|add|told me)\b",
+    re.IGNORECASE,
+)
+_QUOTED = re.compile(r"[\"\u201c]([^\"\u201d]{12,})[\"\u201d]")
+_CONDITION = re.compile(r"\b(?:if|unless|as long as|only if|provided that)\b", re.IGNORECASE)
+_RAISED_OPTION = re.compile(
+    r"\b(?:i could|another way|third (?:way|option)|or i could|what if i|there is a third)\b",
+    re.IGNORECASE,
+)
+_ELEMENT_STOPWORDS = frozenset(
+    "about after again against also another because before being could would should "
+    "there these thing think those through under where which while with your yours "
+    "want wants going have has that this from they them then than just like".split()
+)
+
+
+def _content_words(value: str) -> set[str]:
+    words = re.findall(r"[a-z']+", value.lower())
+    return {word for word in words if len(word) > 3 and word not in _ELEMENT_STOPWORDS}
+
+
+def required_elements(person_words: Sequence[str]) -> list[tuple[str, str]]:
+    """The condition the person attached, and the option they raised and dropped.
+
+    Both are things the person said once and never resolved. A reading that
+    names neither is a recap, whatever else it does well.
+    """
+    found: list[tuple[str, str]] = []
+    for turn in person_words:
+        for sentence in re.split(r"(?<=[.!?])\s+", turn or ""):
+            text = sentence.strip()
+            if len(text) < 15:
+                continue
+            if _CONDITION.search(text):
+                found.append(("condition", text))
+            elif _RAISED_OPTION.search(text):
+                found.append(("option", text))
+    return found
+
+
+def _names_element(reading: str, element: str, minimum: int = 2) -> bool:
+    wanted = _content_words(element)
+    if not wanted:
+        return True
+    return len(wanted & _content_words(reading)) >= minimum
+
+
 def validate_advice(
     raw_text: str,
     *,
@@ -440,6 +490,9 @@ def validate_advice(
     citable_trait_ids: Sequence[str],
     citable_decision_ids: Sequence[str],
     required: Sequence[str] = (),
+    person_words: Sequence[str] = (),
+    session_text: Sequence[str] = (),
+    decision_texts: Sequence[str] = (),
 ) -> AdviceResponse:
     """Check a model reply and return it as an ``AdviceResponse``.
 
@@ -528,6 +581,74 @@ def validate_advice(
                     f"{label} has a {words}-word sentence; keep every sentence to "
                     f"{MAX_SENTENCE_WORDS} words or fewer"
                 )
+    # 5. quotes are allowed, but only the person's own words and only once:
+    #    the reading has to earn them by saying something they did not say.
+    whole = f"{data['pattern']}\n{data['tension']}"
+    session_text = " ".join([*(session_text or ()), *(person_words or ())]).lower()
+    quotes = [q.strip() for q in _QUOTED.findall(whole)]
+    verbatim = [q for q in quotes if q and q.lower() in session_text]
+    for quoted in quotes:
+        if quoted and quoted.lower() not in session_text:
+            errors.append(
+                "the reading quotes words the person never wrote: "
+                f"{quoted[:60]!r}"
+            )
+    their_quotes = [q for q in verbatim if any(q.lower() in (turn or "").lower() for turn in person_words)]
+    if len(their_quotes) > 1:
+        errors.append(
+            "the reading quotes the person's own answers more than once; one "
+            "quote is evidence, more is restatement"
+        )
+    if len(_RECAP_OPENING.findall(whole)) > 1:
+        errors.append(
+            "the reading restates the person's answers more than once "
+            "('you said', 'you also', 'you keep'); it must say something new"
+        )
+    person_words_set = _content_words(" ".join(person_words or ()))
+    fresh = False
+    for sentence in re.split(r"(?<=[.!?])\s+", whole):
+        words = _content_words(sentence)
+        if not words:
+            continue
+        if len(words & person_words_set) <= max(1, len(words) // 2):
+            fresh = True
+            break
+    if not fresh:
+        errors.append(
+            "every sentence of the reading repeats what the person already "
+            "said; at least one sentence must say something they did not"
+        )
+
+    # 5b. a past decision may only be the one that was actually sent
+    past_claim = re.compile(
+        r"\b(?:past decision|past choice|last time|before|earlier decision|"
+        r"that mirrors|a similar decision|you chose)\b",
+        re.IGNORECASE,
+    )
+    known = [_content_words(text) for text in (decision_texts or ())]
+    for sentence in re.split(r"(?<=[.!?])\s+", whole):
+        if not past_claim.search(sentence):
+            continue
+        words = _content_words(sentence)
+        if not any(len(words & known_words) >= 2 for known_words in known):
+            errors.append(
+                "the reading refers to a past decision that was not sent: "
+                f"{sentence.strip()[:70]!r}"
+            )
+            break
+
+    # 6. the condition they left open, or the option they raised and dropped
+    elements = required_elements(person_words)
+    if elements:
+        whole = f"{data['pattern']}\n{data['tension']}"
+        if not any(_names_element(whole, element) for _, element in elements):
+            kinds = ", ".join(sorted({kind for kind, _ in elements}))
+            errors.append(
+                "the reading never names what the person left open "
+                f"({kinds}); name the unresolved condition or the option they "
+                "raised and then dropped"
+            )
+
     for entry in ranked:
         label = f"justification for {entry['option'].strip()!r}"
         found, valid = _text_errors(
@@ -643,6 +764,12 @@ def advise(
     clean_options = _clean_options(options)
 
     history = assess_history(profile, settings)
+    person_words = [
+        turn.get("text", "") if isinstance(turn, Mapping) else getattr(turn, "text", "")
+        for turn in chat
+        if (turn.get("role") if isinstance(turn, Mapping) else getattr(turn, "role", ""))
+        == "user"
+    ]
     payload = build_payload(
         context=context.strip(),
         options=clean_options,
@@ -663,6 +790,7 @@ def advise(
     # A stubborn reply still gets used: a reading that misses the register is
     # better than a session with no reading at all.
     best: dict[str, str] | None = None
+    best_problems: int | None = None
     for attempt in range(1, max_attempts + 1):
         try:
             reply = client.complete(messages, temperature=0.0)
@@ -680,6 +808,9 @@ def advise(
                 citable_trait_ids=citable["traits"],
                 citable_decision_ids=citable["decisions"],
                 required=payload["required_sentences"],
+                person_words=person_words,
+                session_text=[context, *clean_options],
+                decision_texts=[item.text for item in similar],
             )
         except AdvisorOutputError as error:
             # Say which rule rejected this attempt, so a session without a
@@ -693,14 +824,22 @@ def advise(
             )
             last_error = AdvisorOutputError(error.failure_type, error.errors, attempt)
             parsed = _salvage(reply)
-            if parsed is not None:
+            if parsed is not None and (
+                best_problems is None or len(error.errors) < best_problems
+            ):
                 best = parsed
+                best_problems = len(error.errors)
             messages = [
                 *messages,
                 {"role": "assistant", "content": reply if isinstance(reply, str) else ""},
                 {"role": "user", "content": _retry_message(error)},
             ]
     if best is not None:
+        logger.warning(
+            "Advisor showed an attempt that failed validation (%s problems); "
+            "the reply is used so the session still has a reading",
+            best_problems,
+        )
         return AdviceResponse(
             pattern=best["pattern"], tension=best["tension"], options=list(options)
         )
