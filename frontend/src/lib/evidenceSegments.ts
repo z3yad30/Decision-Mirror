@@ -20,17 +20,10 @@ export type EvidenceSegment = {
   matches: EvidenceMatch[];
 };
 
-export type UnmatchedQuote = EvidenceItem & {
-  quote: string;
-  key: string;
-  reason: "empty" | "not-found";
-};
-
 export type EvidenceLayout = {
   prefix: string;
   segments: EvidenceSegment[];
   suffix: string;
-  unmatched: UnmatchedQuote[];
 };
 
 type Span = {
@@ -51,23 +44,19 @@ export function buildEvidenceLayout(
 ): EvidenceLayout {
   const normalized = normalizeQuoteWithOffsets(text);
   const spans: Span[] = [];
-  const unmatched: UnmatchedQuote[] = [];
 
   evidence.forEach((item, itemIndex) => {
     item.evidence.forEach((quote, quoteIndex) => {
       const key = `${itemIndex}-${quoteIndex}-${item.trait_id}`;
+      // A quote the decision text does not contain is dropped here rather than
+      // listed with a reason: the card only ever shows evidence it can point to.
       const normalizedQuote = normalizeQuote(quote);
-      if (!normalizedQuote) {
-        unmatched.push({ ...item, quote, key, reason: "empty" });
-        return;
-      }
+      if (!normalizedQuote) return;
 
-      let found = false;
       let from = 0;
       for (;;) {
         const start = normalized.value.indexOf(normalizedQuote, from);
         if (start === -1) break;
-        found = true;
         spans.push({
           start,
           end: start + normalizedQuote.length,
@@ -75,10 +64,6 @@ export function buildEvidenceLayout(
         });
         // Step one unit so repeated occurrences of the same quote are all kept.
         from = start + 1;
-      }
-
-      if (!found) {
-        unmatched.push({ ...item, quote, key, reason: "not-found" });
       }
     });
   });
@@ -116,6 +101,5 @@ export function buildEvidenceLayout(
     prefix: text.slice(0, firstStart),
     segments,
     suffix: text.slice(lastEnd),
-    unmatched,
   };
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
-import { traitName } from "../lib/traits";
+import { percent, traitName } from "../lib/traits";
 import { Button } from "./ui/button";
 
 export type HistoryEntry = components["schemas"]["HistoryEntry"];
@@ -240,8 +240,6 @@ export function TraitTimeline({
   }, [externalEntries, period, previewSynthetic]);
 
   useEffect(() => {
-    if (!showDataPoints) return;
-
     let cancelled = false;
 
     async function loadDecisions() {
@@ -263,7 +261,7 @@ export function TraitTimeline({
     return () => {
       cancelled = true;
     };
-  }, [showDataPoints]);
+  }, []);
 
   useEffect(() => {
     if (!showDataPoints) return;
@@ -653,7 +651,7 @@ export function TraitTimeline({
                   onClick={() => toggleTrait(traitId)}
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                     !hasData
-                      ? "cursor-not-allowed border-[var(--dm-line)] bg-[var(--dm-surface-2)] text-white/70"
+                      ? "cursor-not-allowed border-dashed border-[var(--dm-line)] bg-[var(--dm-surface-2)] text-[var(--dm-ink-2)]/70"
                       : isVisible
                         ? style.pillActive
                         : "border-[var(--dm-line)] dm-surface text-[var(--dm-ink-2)] hover:bg-[var(--dm-surface-2)]"
@@ -668,7 +666,7 @@ export function TraitTimeline({
                           : style.dot
                     }`}
                   />
-                  {traitId}
+                  {traitName(traitId)}
                 </button>
               );
             })}
@@ -803,7 +801,7 @@ export function TraitTimeline({
                             onClick={() => setActivePoint(pt)}
                           >
                             <title>
-                              {`${pt.entry.trait_id}: ${Math.round(clampUnit(pt.score) * 100)}% (Confidence ${Math.round(clampUnit(pt.entry.confidence) * 100)}%) on ${formatFullDate(pt.entry.observed_at)}`}
+                              {`${traitName(pt.entry.trait_id)}: ${percent(pt.score)} reading on ${formatFullDate(pt.entry.observed_at)}, ${percent(pt.entry.confidence)} confidence`}
                             </title>
                           </circle>
                         );
@@ -819,20 +817,19 @@ export function TraitTimeline({
             {activePoint ? (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className="font-semibold text-[var(--dm-ink)]">
-                  {activePoint.entry.trait_id}
+                  {traitName(activePoint.entry.trait_id)}
                 </span>
                 <span>
-                  Score:{" "}
+                  This decision's reading:{" "}
                   <strong className="text-[var(--dm-ink)]">
-                    {Math.round(clampUnit(activePoint.score) * 100)}%
-                  </strong>{" "}
-                  ({activePoint.score.toFixed(2)})
-                </span>
-                <span>
-                  Confidence:{" "}
-                  <strong className="text-[var(--dm-ink)]">
-                    {Math.round(clampUnit(activePoint.entry.confidence) * 100)}%
+                    {percent(activePoint.score)}
                   </strong>
+                </span>
+                <span>
+                  <strong className="text-[var(--dm-ink)]">
+                    {percent(activePoint.entry.confidence)}
+                  </strong>{" "}
+                  confidence
                 </span>
                 <span>
                   Decision date:{" "}
@@ -840,11 +837,12 @@ export function TraitTimeline({
                     {formatFullDate(activePoint.entry.observed_at)}
                   </strong>
                 </span>
-                {activePoint.entry.decision_id && (
-                  <span className="text-[var(--dm-ink-2)]">
-                    ID: {activePoint.entry.decision_id}
-                  </span>
-                )}
+                {activePoint.entry.decision_id &&
+                  decisions[activePoint.entry.decision_id] && (
+                    <span className="text-[var(--dm-ink-2)]">
+                      {decisions[activePoint.entry.decision_id].name}
+                    </span>
+                  )}
               </div>
             ) : (
               <span>
