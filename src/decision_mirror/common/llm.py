@@ -76,7 +76,13 @@ class GroqChatClient:
         # None means plain text (Elicitation, Describer). The Advisor can
         # pass {"type": "json_object"} to get strict JSON.
         self.response_format = response_format
-        self._client = Groq(api_key=api_key)
+        # A provider call that never answers must not hold the request open:
+        # the timeout and one SDK retry bound the worst case.
+        self._client = Groq(
+            api_key=api_key,
+            timeout=float(os.getenv("GROQ_TIMEOUT", "45")),
+            max_retries=int(os.getenv("GROQ_SDK_RETRIES", "1")),
+        )
         self._verify_parameters()
 
     def _verify_parameters(self) -> None:

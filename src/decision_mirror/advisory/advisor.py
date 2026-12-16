@@ -26,6 +26,7 @@ returned. ``advise`` retries once with the list of problems and then raises
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -602,6 +603,9 @@ def _clean_options(options: Sequence[str]) -> list[str]:
     return cleaned
 
 
+logger = logging.getLogger(__name__)
+
+
 def _retry_message(error: AdvisorOutputError) -> str:
     problems = "\n".join(f"- {line}" for line in error.errors)
     return (
@@ -678,6 +682,15 @@ def advise(
                 required=payload["required_sentences"],
             )
         except AdvisorOutputError as error:
+            # Say which rule rejected this attempt, so a session without a
+            # reading can be traced to the check that kept refusing it.
+            logger.warning(
+                "Advisor attempt %s of %s rejected (%s): %s",
+                attempt,
+                max_attempts,
+                error.failure_type,
+                "; ".join(error.errors),
+            )
             last_error = AdvisorOutputError(error.failure_type, error.errors, attempt)
             parsed = _salvage(reply)
             if parsed is not None:
