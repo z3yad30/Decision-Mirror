@@ -199,9 +199,20 @@ export function Chat() {
       return;
     }
 
+    // The person's own message appears the moment they send it, so a slow reply
+    // never looks like a lost message. It is replaced by the stored pair when
+    // the reply lands, and taken back out if the send fails.
+    const pendingMessage: ChatMessage = {
+      created_at: new Date().toISOString(),
+      role: "user",
+      text: message,
+    };
+
     try {
       setSending(true);
       setError("");
+      setMessages((previousMessages) => [...previousMessages, pendingMessage]);
+      setInput("");
 
       const { data, error } = await api.POST(
         "/sessions/{session_id}/messages",
@@ -224,12 +235,10 @@ export function Chat() {
       }
 
       setMessages((previousMessages) => [
-        ...previousMessages,
+        ...previousMessages.filter((item) => item !== pendingMessage),
         data.user_message,
         data.assistant_message,
       ]);
-
-      setInput("");
 
       // The interviewer never just stops: when it has what it needs it says it
       // is writing the reading, and the reading is written into the
@@ -238,6 +247,10 @@ export function Chat() {
         void handleGetAdvice();
       }
     } catch (err) {
+      setMessages((previousMessages) =>
+        previousMessages.filter((item) => item !== pendingMessage)
+      );
+      setInput(message);
       setError(
         err instanceof Error
           ? err.message
