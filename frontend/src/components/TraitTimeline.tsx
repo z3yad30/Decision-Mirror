@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { Button } from "./ui/button";
@@ -154,6 +155,9 @@ export function TraitTimeline({
 }: TraitTimelineProps) {
   const [period, setPeriod] = useState<HistoryPeriod>(initialPeriod);
   const [fetchedEntries, setFetchedEntries] = useState<HistoryEntry[]>([]);
+  // The list of every data point lives behind a button: it grows with every
+  // session, so it does not belong on the page by default.
+  const [showDataPoints, setShowDataPoints] = useState(false);
   const [loading, setLoading] = useState(!externalEntries);
   const [error, setError] = useState<string | null>(null);
   const [previewSynthetic, setPreviewSynthetic] = useState(false);
@@ -231,6 +235,17 @@ export function TraitTimeline({
       active = false;
     };
   }, [externalEntries, period, previewSynthetic]);
+
+  useEffect(() => {
+    if (!showDataPoints) return;
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setShowDataPoints(false);
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showDataPoints]);
 
   const rawEntries = useMemo(() => {
     if (previewSynthetic) {
@@ -467,7 +482,59 @@ export function TraitTimeline({
             </p>
           </div>
 
-          <ul className="divide-y divide-[var(--dm-line)] rounded-2xl border border-[var(--dm-line)] dm-surface">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShowDataPoints(true)}
+            >
+              Show the {validEntries.length}{" "}
+              {validEntries.length === 1 ? "data point" : "data points"}
+            </Button>
+            <span className="text-xs text-[var(--dm-ink-2)]">
+              Every decision behind these numbers, one row each.
+            </span>
+          </div>
+
+          {showDataPoints &&
+            createPortal(
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+              onClick={() => setShowDataPoints(false)}
+              role="presentation"
+            >
+              <div
+                aria-label="Trait data points"
+                aria-modal="true"
+                className="flex max-h-[80vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-[var(--dm-line)] dm-surface shadow-2xl"
+                onClick={(event) => event.stopPropagation()}
+                role="dialog"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-[var(--dm-line)] px-5 py-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--dm-ink)]">
+                      Trait data points
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[var(--dm-ink-2)]">
+                      {validEntries.length}{" "}
+                      {validEntries.length === 1 ? "entry" : "entries"}, newest
+                      last.
+                    </p>
+                  </div>
+
+                  <button
+                    aria-label="Close"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--dm-line)] text-[var(--dm-ink-2)] transition hover:bg-[var(--dm-surface-2)] hover:text-[var(--dm-ink)]"
+                    onClick={() => setShowDataPoints(false)}
+                    type="button"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="overflow-y-auto px-2 py-2">
+                  <ul className="divide-y divide-[var(--dm-line)]">
             {validEntries.map((entry, idx) => (
               <li
                 key={`${entry.trait_id}-${entry.decision_id ?? "none"}-${entry.observed_at}-${idx}`}
@@ -504,7 +571,12 @@ export function TraitTimeline({
                 </div>
               </li>
             ))}
-          </ul>
+                  </ul>
+                  </div>
+                </div>
+              </div>,
+              document.body,
+            )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--dm-line)] bg-[var(--dm-surface-2)] px-4 py-2.5 text-xs text-[var(--dm-ink-2)]">
             <span>

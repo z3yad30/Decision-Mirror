@@ -716,8 +716,10 @@ export function Chat() {
                 ) : (
                   <div className="dm-card rounded-2xl p-5">
                     <p className="dm-eyebrow mb-2">The reading</p>
-                    <p className="whitespace-pre-wrap text-sm leading-7 text-[var(--dm-ink)]">
-                      {lastReading?.text}
+                    {/* The reading is already in the conversation above; this
+                        block offers it again without printing it twice. */}
+                    <p className="text-sm leading-7 text-[var(--dm-ink-2)]">
+                      The interviewer has written it in the conversation above.
                     </p>
                     <button
                       type="button"

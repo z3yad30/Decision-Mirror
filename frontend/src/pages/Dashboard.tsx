@@ -192,7 +192,9 @@ export function Dashboard() {
                       className="text-sm font-semibold"
                       style={{ color }}
                     >
-                      {Math.round(scoreOf(trait) as number)}
+                      {/* The score runs from 0 to 1: show it as the same
+                          percentage the ring draws, and say what it is. */}
+                      {percent(scoreOf(trait))} score
                     </span>
                   )}
 
