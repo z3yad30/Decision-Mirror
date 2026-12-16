@@ -5,3 +5,11 @@
   text: rules for one open, non-leading question per turn, a ready signal, and
   consolidation from the person's own words only. The registry entry is no
   longer marked as a placeholder and its hash was updated. Still a draft.
+- **v0.2 — draft:** The interviewer writes its own turn when it stops asking:
+  the ready signal now carries a `reply` closing line ("I have enough, give me a
+  moment and I will write it"), so the role never substitutes a fixed sentence
+  for the interviewer. A `wrap_up` flag makes the model close the round instead
+  of the code returning a canned line at the question budget, and a new section
+  says how to answer a message that comes after a reading: one follow-up
+  question about what the person just said, or a closing line that names it.
+  Never a generic line, never a sentence already used in the conversation.

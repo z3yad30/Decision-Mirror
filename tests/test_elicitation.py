@@ -28,7 +28,8 @@ def ask(question):
     return reply(action="ask", question=question)
 
 
-READY = reply(action="ready")
+CLOSING = "That is enough for me. Give me a moment and I will put it together."
+READY = reply(action="ready", reply=CLOSING)
 GOOD_QUESTION = "What is making this decision hard right now?"
 
 
@@ -102,6 +103,8 @@ def test_ready_signal_after_the_person_has_answered():
 
     assert turn.ready
     assert turn.question is None
+    # The turn is the interviewer's own line, never a sentence the role supplies.
+    assert turn.reply == CLOSING
 
 
 def test_ready_is_refused_before_any_answer():
@@ -113,17 +116,34 @@ def test_ready_is_refused_before_any_answer():
     assert client.call_count == 2  # the first reply and one retry
 
 
-def test_role_says_ready_without_calling_the_model_after_the_maximum_questions():
+def test_the_model_wraps_up_with_its_own_line_after_the_maximum_questions():
     chat = []
     for index in range(MAX_QUESTIONS):
         chat.append({"role": "system", "text": f"Question {index}?"})
         chat.append({"role": "user", "text": f"Answer {index}."})
-    client = FakeChatClient(["should never be used"])
+    client = FakeChatClient([READY])
 
     turn = next_turn(client, chat=chat)
 
     assert turn.ready
-    assert client.call_count == 0
+    assert turn.reply == CLOSING
+    # The model still writes the turn, so the closing line is never canned.
+    assert client.call_count == 1
+    assert payload_sent(client)["wrap_up"] is True
+
+
+def test_another_question_is_refused_once_the_round_must_wrap_up():
+    chat = []
+    for index in range(MAX_QUESTIONS):
+        chat.append({"role": "system", "text": f"Question {index}?"})
+        chat.append({"role": "user", "text": f"Answer {index}."})
+    client = FakeChatClient([ask(GOOD_QUESTION), READY])
+
+    turn = next_turn(client, chat=chat)
+
+    assert turn.ready and turn.reply == CLOSING
+    assert client.call_count == 2
+    assert "enough questions" in client.calls[1]["messages"][-1]["content"]
 
 
 # --- question style guard ------------------------------------------------------------
@@ -196,6 +216,11 @@ def test_replies_that_are_not_valid_output_are_rejected():
         reply(action="ask"),
         reply(action="ask", question=GOOD_QUESTION, extra="x"),
         reply(action="ready", question=GOOD_QUESTION),
+        reply(action="ready"),
+        reply(action="ready", reply=""),
+        reply(action="ready", reply="Want me to write it now?"),
+        reply(action="ready", reply="Your risk tolerance is enough, give me a moment."),
+        reply(action="ready", reply="x" * 400),
         reply(action="think"),
         reply(action="ask", question=5),
     ]

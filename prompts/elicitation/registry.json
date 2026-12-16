@@ -10,6 +10,16 @@
       "created": "2026-12-06",
       "placeholder": false,
       "summary": "First prompt text for the Elicitation role (C4): one open, non-leading question per turn, a ready signal, and consolidation from the person's own words."
+    },
+    {
+      "version": "v0.2",
+      "file": "v0.2.md",
+      "sha256": "35165fba689355fa2191a6e4b6f10f3248751d08afa7bfa70519752e692ad462",
+      "status": "draft",
+      "parent": "v0.1",
+      "created": "2026-12-16",
+      "placeholder": false,
+      "summary": "The interviewer writes its own closing line while the reading is being written, and answers a reply to a reading as a reply: one follow-up question, or a closing line that names what the person just said. No built-in sentence for the role to fall back on."
     }
   ]
 }

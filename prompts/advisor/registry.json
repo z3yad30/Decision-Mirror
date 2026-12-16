@@ -20,6 +20,16 @@
       "created": "2026-12-16",
       "placeholder": false,
       "summary": "Descriptive reading for the Advisor role (C5): three short paragraphs naming the pattern and the tension in the person's own words, grounded in the context, their answers and their past decisions. No ranking, no citations, no numbers, no instructions."
+    },
+    {
+      "version": "v0.3",
+      "file": "v0.3.md",
+      "sha256": "5f9c9ac7fdcadba5610a900dda8466c28d197f1c62b245a2e5e3060096cec5ea",
+      "status": "draft",
+      "parent": "v0.2",
+      "created": "2026-12-16",
+      "placeholder": false,
+      "summary": "A reading written after a previous reading answers the person's latest message first, takes a correction as given and never repeats an earlier reading's sentences. Everything else is v0.2."
     }
   ]
 }

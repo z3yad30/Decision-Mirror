@@ -50,7 +50,6 @@ export function Chat() {
 
   const [error, setError] = useState("");
   const [decisionMessage, setDecisionMessage] = useState("");
-  const [readyToConsolidate, setReadyToConsolidate] = useState(false);
   const [advice, setAdvice] = useState<AdviceData | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
 
@@ -139,13 +138,6 @@ export function Chat() {
           if (savedMessages.length === 0 && data.status === "pending") {
             void startConversation();
           }
-
-          // Restore chat readiness after refresh
-          const savedReadyState = localStorage.getItem(
-            `decision_mirror_ready_${sessionId}`
-          );
-
-          setReadyToConsolidate(savedReadyState === "true");
         }
       } catch (err) {
         if (!cancelled) {
@@ -218,16 +210,9 @@ export function Chat() {
 
       setInput("");
 
-      // Update and save chat readiness
-      setReadyToConsolidate(data.ready_to_consolidate);
-
-      localStorage.setItem(
-        `decision_mirror_ready_${sessionId}`,
-        String(data.ready_to_consolidate)
-      );
-
-      // The interviewer never just stops: when it has what it needs, the
-      // reading is written into the conversation straight away.
+      // The interviewer never just stops: when it has what it needs it says it
+      // is writing the reading, and the reading is written into the
+      // conversation straight away.
       if (data.ready_to_consolidate) {
         void handleGetAdvice();
       }
@@ -613,8 +598,9 @@ export function Chat() {
                 );
               })}
 
-              {/* Sending Indicator */}
-              {sending && (
+              {/* The interviewer said it is writing the reading; the dots show
+                  it is still working rather than a sentence it did not say. */}
+              {(sending || loadingAdvice) && (
                 <div className="flex items-start gap-3">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--dm-chip)] text-[var(--dm-accent)]">
                     <Sparkles size={17} />
@@ -632,26 +618,6 @@ export function Chat() {
 
               <div ref={messagesEndRef} />
             </div>
-
-            {/* Consolidation Notice */}
-            {readyToConsolidate && (
-              <div className="border-t border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-5">
-                <div className="flex items-start gap-3">
-                  <Sparkles className="mt-1 shrink-0 text-[var(--dm-accent)]" />
-
-                  <div>
-                    <h3 className="font-bold text-[var(--dm-ink)]">
-                      The interviewer has what it needs
-                    </h3>
-
-                    <p className="mt-1 text-sm leading-6 text-[var(--dm-ink-2)]">
-                      Ask for advice whenever you are ready. You can keep
-                      writing here as well.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* Error Message */}
             {error && session && (
@@ -715,7 +681,7 @@ export function Chat() {
                       disabled={loadingAdvice}
                       className="mt-4 rounded-xl bg-[var(--dm-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
                     >
-                      {loadingAdvice ? "Reading..." : "Read it again with the numbers"}
+                      {loadingAdvice ? "Reading..." : "Open the reading panel"}
                     </button>
                   </div>
                 )}

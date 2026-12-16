@@ -753,21 +753,30 @@ def test_a_synthetic_chat_can_hold_the_question_already_asked(gen, runs_dir):
         ), roles
 
 
-def test_the_question_guard_sample_stops_without_calling_the_model(gen):
-    """After MAX_QUESTIONS the role says ready; that state needs a sample."""
+def test_the_question_guard_sample_wraps_up_with_the_models_own_line(gen):
+    """After MAX_QUESTIONS the model closes the round in its own words."""
     corpus = gen._load_synthetic_corpus()
     plan = gen.build_plan("elicitation", corpus, target=20)
     guard = [item for item in plan if item.sample_id.endswith("-qfull")]
     assert guard, "the plan has no sample that has used up its questions"
     assert plan.index(guard[0]) < 5, "the guard sample is easy to reach"
 
-    class NoModel:
-        def complete(self, *args, **kwargs):  # pragma: no cover - never runs
-            raise AssertionError("the model must not be asked once questions run out")
+    class Closing:
+        payloads = []
 
-    output = gen._call_role(guard[0], NoModel())
+        def complete(self, messages, **kwargs):
+            self.payloads.append(json.loads(messages[-1]["content"]))
+            return json.dumps(
+                {"action": "ready", "reply": "That is enough. One moment while I write it."}
+            )
+
+    client = Closing()
+    output = gen._call_role(guard[0], client)
     assert output["ready"] is True
     assert output["question"] is None
+    assert output["reply"] == "That is enough. One moment while I write it."
+    # The turn was written by the model, told to wrap up, not by the role.
+    assert client.payloads and client.payloads[0]["wrap_up"] is True
 
 
 def test_the_loader_refuses_a_chat_turn_with_an_unknown_role(gen, tmp_path):
@@ -918,22 +927,18 @@ def test_a_real_describer_profile_can_have_a_trait_with_no_score(gen, demo_db):
     assert any(card.suffix == "partial" for card in thin)
 
 
-def test_the_question_guard_sample_records_that_no_model_was_called(gen, runs_dir):
-    """It is real output, but it is not a model output and must say so."""
+def test_the_question_guard_sample_records_the_model_that_wrote_it(gen, runs_dir):
+    """The wrap-up turn is model output too, and the record must say so."""
     assert fake(gen, batch_size=10, runs_dir=runs_dir) == 0
     rows = samples_of(only_run_dir(runs_dir))
     guard = [row for row in rows if row["sample_id"].endswith("-qfull")][0]
-    assert guard["model_called"] is False
+    assert guard["model_called"] is True
     # One name for the assistant's side, in the guard sample and everywhere else.
     for row in rows:
         assert all(
             turn["role"] in {"user", "assistant"} for turn in row["input"]["chat"]
         ), row["sample_id"]
-    assert all(
-        row["model_called"] is True
-        for row in rows
-        if not row["sample_id"].endswith("-qfull")
-    )
+    assert all(row["model_called"] is True for row in rows)
 
 
 def test_the_review_sheet_has_no_rows_for_a_rejected_reply(gen, tmp_path):

@@ -9,3 +9,7 @@
   its hash was updated. The code now reads the prompt through
   `prompt_registry.load_prompt`. Still a draft; freezing waits for the F3 human
   evaluation.
+- **v0.3 — draft (C5):** A reading that follows an earlier reading now answers
+  the person's latest message first, takes a correction as given, drops a quote
+  the person contradicts, and never repeats a sentence from the earlier reading.
+  Everything else is v0.2 unchanged.

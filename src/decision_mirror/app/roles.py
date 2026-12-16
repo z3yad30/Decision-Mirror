@@ -39,8 +39,6 @@ from decision_mirror.retrieval.retrieval import (
     find_relevant,
 )
 
-READY_MESSAGE = "Thank you. I have what I need. You can now review and approve."
-
 
 @dataclass(frozen=True)
 class ElicitationTurn:
@@ -148,7 +146,8 @@ class ChatElicitation:
             **extra,
         )
         if turn.ready:
-            return ElicitationTurn(READY_MESSAGE, True)
+            # The closing line is the model's own, written for this conversation.
+            return ElicitationTurn(turn.reply or turn.question or "", True)
         return ElicitationTurn(turn.question or "", False)
 
     def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:
@@ -238,15 +237,33 @@ _STUB_QUESTIONS = (
 )
 
 
+def _stub_closing_line(messages: list[dict]) -> str:
+    """A closing line for the development stub, built from the last answer."""
+    last = next(
+        (m["text"] for m in reversed(messages) if m["role"] == "user"), ""
+    )
+    words = " ".join(str(last).split()[:10]).strip(" .,;:")
+    if words:
+        return (
+            "That is enough for me. Give me a moment and I will write up what "
+            f"you said about {words}."
+        )
+    return "That is enough for me. Give me a moment and I will put it together."
+
+
 class StubElicitation:
-    """Asks fixed questions and is ready after three user messages."""
+    """Asks fixed questions and is ready after three user messages.
+
+    The development stub has no model, so its closing line is built from the
+    person's own last answer: it is never the same sentence twice.
+    """
 
     def next_turn(
         self, session: DecisionRecord, messages: list[dict]
     ) -> ElicitationTurn:
         answered = sum(1 for message in messages if message["role"] == "user")
         if answered >= len(_STUB_QUESTIONS):
-            return ElicitationTurn(READY_MESSAGE, True)
+            return ElicitationTurn(_stub_closing_line(messages), True)
         return ElicitationTurn(_STUB_QUESTIONS[max(answered, 1) - 1], False)
 
     def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:

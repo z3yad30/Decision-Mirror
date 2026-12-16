@@ -100,7 +100,15 @@ class ScriptedReplies:
                 1 for turn in payload.get("chat", []) if turn.get("role") == "user"
             )
             if answered >= self.ANSWERS_BEFORE_READY:
-                return json.dumps({"action": "ready"})
+                last = next(
+                    (turn["text"] for turn in reversed(payload.get("chat", []))
+                     if turn.get("role") == "user"),
+                    "",
+                )
+                return json.dumps({
+                    "action": "ready",
+                    "reply": f"That is enough. Give me a moment and I will write up {last[:40]}.",
+                })
             question = self.QUESTIONS[self.asked % len(self.QUESTIONS)]
             self.asked += 1
             return json.dumps({"action": "ask", "question": question})

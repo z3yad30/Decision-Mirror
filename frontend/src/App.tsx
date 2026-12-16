@@ -8,13 +8,13 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { History as HistoryIcon, LayoutDashboard, LogOut, Plus } from "lucide-react";
-
 import { ApiStatusBanner } from "./components/ApiStatusBanner";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { Button } from "./components/ui/button";
 import { Chat } from "./pages/Chat";
 import { Dashboard } from "./pages/Dashboard";
 import { History } from "./pages/History";
+import { Intro } from "./pages/Intro";
 import { Login } from "./pages/Login";
 import { NewSession } from "./pages/NewSession";
 import { Quiz } from "./pages/Quiz";
@@ -136,7 +136,13 @@ function RequireAccount() {
 
   // Until the reflection is finished it is the only thing to do: no jumping to
   // the profile or the history, and coming back lands on the same question.
-  if (!hasCompletedQuiz() && location.pathname !== "/quiz") {
+  // The intro is allowed too, so a fresh account is told what comes next before
+  // the first question instead of landing in it.
+  if (
+    !hasCompletedQuiz() &&
+    location.pathname !== "/quiz" &&
+    location.pathname !== "/intro"
+  ) {
     return <Navigate replace to="/quiz" />;
   }
 
@@ -176,6 +182,7 @@ export default function App() {
 
         <Route element={<RequireAccount />}>
           <Route element={<ReflectionLayout />}>
+            <Route element={<Intro />} path="/intro" />
             <Route element={<Quiz />} path="/quiz" />
           </Route>
 

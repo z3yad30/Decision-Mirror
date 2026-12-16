@@ -833,7 +833,8 @@ def _plan_questions(cards: Sequence[Card], *, profile_mode: str) -> list[Candida
             )
     ordered = _interleave(by_depth[1], by_depth[2])
     # The guard sample goes early: it is the only one that shows the role
-    # stopping after MAX_QUESTIONS, and it costs no model call.
+    # stopping after MAX_QUESTIONS, with the closing line the model writes for
+    # that turn.
     guard = _plan_question_guard(cards, profile_mode=profile_mode)
     ordered = ordered[:2] + guard + ordered[2:]
     ordered += by_depth[0]
@@ -846,9 +847,10 @@ def _plan_question_guard(
 ) -> list[Candidate]:
     """One sample per session that has already used up its questions.
 
-    ``next_turn`` stops asking after ``MAX_QUESTIONS`` and answers "ready"
-    without calling the model. The chat has to hold the earlier questions for
-    that state to exist at all, so this sample is the one that shows it.
+    After ``MAX_QUESTIONS`` the role tells the model to wrap up (``wrap_up``)
+    and takes the closing line the model writes for that turn. The chat has to
+    hold the earlier questions for that state to exist at all, so this sample is
+    the one that shows it.
     """
     candidates: list[Candidate] = []
     for card in cards:
@@ -1263,6 +1265,25 @@ class OfflineReplies:
         payload = json.loads(messages[-1]["content"])
         mode = payload.get("mode")
         if mode == "next_turn":
+            if payload.get("wrap_up"):
+                said = next(
+                    (
+                        turn["text"]
+                        for turn in reversed(payload.get("chat", []))
+                        if turn.get("role") == "user"
+                    ),
+                    "",
+                )
+                return json.dumps(
+                    {
+                        "action": "ready",
+                        "reply": (
+                            "That is enough for me. Give me a moment and I will "
+                            f"write up what you said about {said[:40]}."
+                        ),
+                    },
+                    ensure_ascii=False,
+                )
             question = self.QUESTIONS[self.asked % len(self.QUESTIONS)]
             self.asked += 1
             return json.dumps({"action": "ask", "question": question})
@@ -1340,6 +1361,7 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
             "kind": "question",
             "ready": turn.ready,
             "question": turn.question,
+            "reply": turn.reply,
             "prompt_version": turn.prompt_version,
             "prompt_sha256": turn.prompt_sha256,
         }
@@ -2197,8 +2219,8 @@ def run_invocation(
         # model (an empty profile), the planned input stands in.
         if tracked.last_payload is not None:
             record["input"] = tracked.last_payload
-        # A sample the role answered without asking the model (it had already
-        # used up its questions) is real output, but it is not a model output.
+        # Every sample is model output now, including the wrap-up turn: the
+        # closing line is written by the model, never supplied by the role.
         record["model_called"] = tracked.last_payload is not None
         record["latency_ms"] = round((time.monotonic() - started) * 1000)
         _append_jsonl(samples_path, record)

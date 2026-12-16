@@ -65,14 +65,9 @@ from decision_mirror.quiz.scoring import score_answers
 from decision_mirror.sessions.approval import ApprovalPipeline
 from decision_mirror.sessions.state import apply_event, is_reminder_due
 
-# The reading opens the way the use case does, and always says what can happen
-# next, so the conversation never stops without telling the person their move.
+# The reading opens the way the use case does. Everything after that opening is
+# the person's own material, so no sentence of the reading is boilerplate.
 ADVICE_OPENING = "Here's what I'm noticing:"
-ADVICE_NEXT_STEP = (
-    "You can approve or reject this decision here in the chat, or from the "
-    "advice panel below. You can also keep talking and ask me for another "
-    "reading."
-)
 
 
 class _ProfileStore(Protocol):
@@ -554,7 +549,7 @@ def _advise(user_id: str, session: DecisionRecord) -> AdviceResponse:
 
 def _advice_text(advice: AdviceResponse) -> str:
     """The reading as the person reads it in the conversation."""
-    return f"{ADVICE_OPENING} {advice.pattern}\n\n{advice.tension}\n\n{ADVICE_NEXT_STEP}"
+    return f"{ADVICE_OPENING} {advice.pattern}\n\n{advice.tension}"
 
 
 def _store_assistant_message(

@@ -4,7 +4,9 @@ Two functions:
 
 - ``next_turn`` takes the chat so far (and, if the caller allows it, a profile
   summary and similar past decisions) and returns the next open, non-leading
-  question, or a ready signal.
+  question, or the interviewer's own closing line while it writes the reading.
+  The closing line comes from the model every time: the role never substitutes a
+  fixed sentence of its own for the interviewer's turn.
 - ``consolidate`` builds one decision text and the option list from the
   person's own words only. The model returns quotes; the code checks that each
   quote is verbatim, using the same normalization as the extraction grounding
@@ -32,6 +34,7 @@ from decision_mirror.extraction.validation import _normalize_quote
 # First guesses, to be reviewed in the human evaluation (F3).
 MAX_QUESTIONS = 6  # after this many questions the role says ready
 MAX_QUESTION_CHARS = 300
+MAX_REPLY_CHARS = 240  # the closing line said while the reading is written
 NEXT_TURN_TEMPERATURE = 0.3
 CONSOLIDATE_TEMPERATURE = 0.0
 DEFAULT_RETRIES = 1  # one corrected retry after a rejected reply
@@ -100,6 +103,9 @@ class NextTurn:
     question: str | None
     prompt_version: str
     prompt_sha256: str
+    # What the interviewer says on the turn it stops asking. The model writes
+    # it; there is no built-in sentence for the role to fall back on.
+    reply: str | None = None
 
 
 @dataclass(frozen=True)
@@ -160,6 +166,7 @@ def _build_messages(
     chat: Sequence[Any],
     profile_summary: Mapping[str, Any] | None = None,
     similar_past_decisions: Sequence[Any] | None = None,
+    wrap_up: bool = False,
 ) -> list[Message]:
     # The person's text travels inside JSON, so nothing in it can close a tag
     # or pose as an instruction; the prompt tells the model it is data.
@@ -179,6 +186,10 @@ def _build_messages(
         payload["profile_summary"] = _summarize_profile(profile_summary)
     if similar_past_decisions is not None:
         payload["similar_past_decisions"] = _summarize_past(similar_past_decisions)
+    if wrap_up:
+        # Enough has been asked: the model still writes the turn, but the only
+        # allowed reply is the ready signal with its own closing line.
+        payload["wrap_up"] = True
     return [
         {"role": "system", "content": prompt.text},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
@@ -231,6 +242,28 @@ def _check_question(question: Any) -> str:
     return question
 
 
+def _check_reply(reply: Any) -> str:
+    """The interviewer's own closing line, said while it writes the reading."""
+    if not isinstance(reply, str) or not reply.strip():
+        raise ElicitationOutputError(
+            "a ready reply must carry the interviewer's own closing line in reply"
+        )
+    reply = reply.strip()
+    if len(reply) > MAX_REPLY_CHARS:
+        raise ElicitationOutputError(
+            f"the closing line is longer than {MAX_REPLY_CHARS} characters"
+        )
+    if any(mark in reply for mark in _QUESTION_MARKS):
+        raise ElicitationOutputError(
+            "the closing line must not ask a question; ask with action ask instead"
+        )
+    if _LEAKED_WORDS.search(reply):
+        raise ElicitationOutputError(
+            "the closing line mentions traits, scores or the profile; do not mention them"
+        )
+    return reply
+
+
 def _call_with_retries(
     client: ChatClient,
     messages: list[Message],
@@ -274,34 +307,47 @@ def next_turn(
     prompt: LoadedPrompt | None = None,
     max_questions: int = MAX_QUESTIONS,
 ) -> NextTurn:
-    """Return the next open question, or a ready signal.
+    """Return the next open question, or the closing line before the reading.
 
     ``profile_summary`` (trait id to a state with ``status`` and ``n_decision``)
     and ``similar_past_decisions`` (items with ``date`` and ``text``) are
-    optional. Leave them out for a chat-only role. After ``MAX_QUESTIONS``
-    questions the role says ready without calling the model.
+    optional. Leave them out for a chat-only role. After ``max_questions``
+    questions the model is told to wrap up, so the closing line is still the
+    interviewer's own words instead of a sentence the role supplies.
     """
     prompt = prompt or load_prompt("elicitation")
     has_user_message = bool(_user_texts(chat))
     asked = sum(1 for turn in chat if _turn_role(turn) != "user")
-    if has_user_message and asked >= max_questions:
-        return NextTurn(True, None, prompt.version, prompt.sha256)
+    wrap_up = has_user_message and asked >= max_questions
 
     def validate(raw: str) -> NextTurn:
         data = _parse_json_object(raw)
         action = data.get("action")
         if action == "ready":
-            if set(data) != {"action"}:
-                raise ElicitationOutputError("a ready reply must be only the action")
+            if set(data) != {"action", "reply"}:
+                raise ElicitationOutputError(
+                    "a ready reply must be exactly action and reply"
+                )
             if not has_user_message:
                 raise ElicitationOutputError(
                     "ready is not allowed before the person has answered a question"
                 )
-            return NextTurn(True, None, prompt.version, prompt.sha256)
+            return NextTurn(
+                True,
+                None,
+                prompt.version,
+                prompt.sha256,
+                _check_reply(data["reply"]),
+            )
         if action == "ask":
             if set(data) != {"action", "question"}:
                 raise ElicitationOutputError(
                     "an ask reply must have exactly action and question"
+                )
+            if wrap_up:
+                raise ElicitationOutputError(
+                    "enough questions have been asked; reply ready with your "
+                    "own closing line"
                 )
             return NextTurn(
                 False, _check_question(data["question"]), prompt.version, prompt.sha256
@@ -316,6 +362,7 @@ def next_turn(
         chat,
         profile_summary,
         similar_past_decisions,
+        wrap_up,
     )
     return _call_with_retries(client, messages, NEXT_TURN_TEMPERATURE, validate, retries)
 

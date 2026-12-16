@@ -9,11 +9,12 @@ import pytest
 
 from decision_mirror.app import auth, services
 from decision_mirror.app.roles import (
-    READY_MESSAGE,
     ChatElicitation,
     ElicitationTurn,
     RetrievalFinder,
 )
+CLOSING = "That is enough for me. Give me a moment and I will put it together."
+
 from decision_mirror.app.schemas import (
     ApproveRequest,
     DeleteAccountRequest,
@@ -650,7 +651,7 @@ def test_send_message_uses_the_real_elicitation_role(env):
         env,
         [
             reply(action="ask", question="What is making this hard right now?"),
-            reply(action="ready"),
+            reply(action="ready", reply=CLOSING),
         ],
     )
     request = SendMessageRequest(message="I want more time with my family.")
@@ -660,7 +661,7 @@ def test_send_message_uses_the_real_elicitation_role(env):
 
     assert first.assistant_message.text == "What is making this hard right now?"
     assert first.ready_to_consolidate is False
-    assert second.assistant_message.text == READY_MESSAGE
+    assert second.assistant_message.text == CLOSING
     assert second.ready_to_consolidate is True
     sent = json.loads(client.calls[1]["messages"][1]["content"])
     assert [turn["role"] for turn in sent["chat"]] == ["user", "assistant", "user"]

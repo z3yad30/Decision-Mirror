@@ -88,15 +88,33 @@ export function Dashboard() {
 
   const evidenceFor = useMemo(() => {
     if (!profile || !selectedTrait) return [];
-    const used = profile.evidence_sources.filter((source) =>
-      source.observations.some((observation) => observation.trait_id === selectedTrait),
-    );
 
-    // What the person decided comes first; the reflection sits below it.
-    return [...used].sort((a, b) => {
-      if (a.source === b.source) return 0;
-      return a.source === "decision" ? -1 : 1;
-    });
+    // Only the evidence that supports the selected trait, from both groups. A
+    // decision or a reflection answer with nothing for this trait is dropped
+    // rather than listed under it, and the reflection shows only the answers
+    // quoted for this trait instead of every answer.
+    return profile.evidence_sources
+      .map((source) => {
+        const observations = source.observations.filter(
+          (observation) => observation.trait_id === selectedTrait,
+        );
+
+        if (observations.length === 0) return null;
+
+        const text =
+          source.source === "quiz"
+            ? Array.from(new Set(observations.flatMap((item) => item.evidence))).join(
+                "\n",
+              )
+            : source.text;
+
+        return { ...source, observations, text };
+      })
+      .filter((source): source is NonNullable<typeof source> => source !== null)
+      .sort((a, b) => {
+        if (a.source === b.source) return 0;
+        return a.source === "decision" ? -1 : 1;
+      });
   }, [profile, selectedTrait]);
 
   const approvedCount = useMemo(

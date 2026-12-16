@@ -123,7 +123,7 @@ def test_gate2_omar_roles_pipeline(offline_store):
     store = offline_store
     client = FakeChatClient([
         json.dumps({"action": "ask", "question": QUESTION}),
-        json.dumps({"action": "ready"}),
+        json.dumps({"action": "ready", "reply": "That is enough for me. Give me a moment and I will put it together."}),
         _advisor_reply,
         json.dumps({"quotes": ANSWERS, "options": OPTIONS}),
         _describer_reply,

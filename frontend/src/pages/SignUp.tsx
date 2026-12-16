@@ -15,13 +15,11 @@ export function SignUp() {
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setErrorMessage("");
-    setSuccessMessage("");
 
     if (!acceptedPrivacy) {
       setErrorMessage("Please accept the Privacy Notice to continue.");
@@ -52,11 +50,10 @@ export function SignUp() {
       // From now on this browser has an account, so it opens on sign-in.
       markAccountCreated();
 
-      setSuccessMessage(
-        `Account created successfully! Your user ID is ${data.user_id}.`,
-      );
-
+      // The account exists: leave this screen entirely. The next screen says
+      // what the reflection is before the first question.
       setPassword("");
+      navigate("/intro", { replace: true });
     } catch {
       setErrorMessage("Something went wrong. Please try again.");
     } finally {
@@ -213,25 +210,6 @@ export function SignUp() {
                 <p role="alert" className="text-sm text-red-600 dark:text-red-300">
                   {errorMessage}
                 </p>
-              )}
-
-              {successMessage && (
-                <div className="space-y-3">
-                  <p
-                    role="status"
-                    className="rounded-xl bg-green-50 dark:bg-emerald-500/15 p-3 text-sm text-green-700 dark:text-emerald-200"
-                  >
-                    {successMessage}
-                  </p>
-
-                  <Button
-                    type="button"
-                    onClick={() => navigate("/quiz")}
-                    className="dm-button w-full border-0"
-                  >
-                    Start Your Reflection →
-                  </Button>
-                </div>
               )}
 
               <Button
