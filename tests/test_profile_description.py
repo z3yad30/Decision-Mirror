@@ -162,3 +162,70 @@ def test_a_profile_with_no_scores_keeps_the_empty_profile_sentence(env):
     user_id = make_user()
 
     assert services.get_profile(user_id).description == EMPTY_PROFILE_TEXT
+
+
+class Clock:
+    """A monotonic clock a test can move without sleeping."""
+
+    def __init__(self, now: float = 1000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_an_existing_account_gets_a_paragraph_on_its_first_load(env):
+    # An account whose decisions were approved before paragraphs were stored.
+    user_id = make_user()
+    approve_one(env, user_id, None)
+    assert env.store.get_profile_description(user_id) is None
+
+    describer = Describer()
+    wire(env, describer)
+
+    assert services.get_profile(user_id).description == WRITTEN
+    assert describer.calls == 1
+    assert env.store.get_profile_description(user_id)["description"] == WRITTEN
+
+    # And it is served from the store from then on.
+    assert services.get_profile(user_id).description == WRITTEN
+    assert describer.calls == 1
+
+
+def test_a_failed_backfill_is_not_retried_on_every_load(env, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(services, "_monotonic", clock)
+    user_id = make_user()
+    approve_one(env, user_id, None)
+
+    describer = Describer(fails=True)
+    wire(env, describer)
+
+    for _ in range(3):
+        assert (
+            services.get_profile(user_id).description
+            == services._PROFILE_DESCRIPTION_UNAVAILABLE
+        )
+    assert describer.calls == 1
+
+    # Once the window passes, the next load tries again.
+    clock.now += services._PROFILE_BACKFILL_WINDOW_SECONDS + 1
+    assert (
+        services.get_profile(user_id).description
+        == services._PROFILE_DESCRIPTION_UNAVAILABLE
+    )
+    assert describer.calls == 2
+
+
+def test_a_new_approval_clears_the_backfill_window(env, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(services, "_monotonic", clock)
+    user_id = make_user()
+    approve_one(env, user_id, None)
+    wire(env, Describer(fails=True))
+    services.get_profile(user_id)  # fails, starts the window
+
+    # The next approval must generate straight away, without waiting it out.
+    approve_one(env, user_id, Describer(SECOND))
+
+    assert services.get_profile(user_id).description == SECOND

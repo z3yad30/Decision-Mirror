@@ -134,6 +134,63 @@ _PROFILE_DESCRIPTION_UNAVAILABLE = (
 )
 
 
+# A paragraph is normally written at approval. An account that predates that
+# gets one on its first profile load instead, so it does not open on the honest
+# line. A failed attempt is remembered for this long, so a broken model cannot
+# turn every page load into a model call.
+_PROFILE_BACKFILL_WINDOW_SECONDS = 30.0
+_backfill_failures: dict[str, float] = {}
+_monotonic: Callable[[], float] = time.monotonic
+
+
+def _backfill_is_cooling(user_id: str) -> bool:
+    """Whether a failed backfill is still inside its wait window."""
+    deadline = _backfill_failures.get(user_id)
+    if deadline is None:
+        return False
+    if _monotonic() >= deadline:
+        _backfill_failures.pop(user_id, None)
+        return False
+    return True
+
+
+def _remember_backfill_failure(user_id: str) -> None:
+    _backfill_failures[user_id] = _monotonic() + _PROFILE_BACKFILL_WINDOW_SECONDS
+
+
+def _forget_backfill_failure(user_id: str) -> None:
+    _backfill_failures.pop(user_id, None)
+
+
+def _backfill_profile_description(
+    user_id: str, traits: list[TraitProfile]
+) -> str:
+    """Write the paragraph once for an account that has none yet.
+
+    This is the only place a profile load may reach the model, it happens once
+    per account, and a failure is remembered so the next loads serve the honest
+    line without calling again.
+    """
+    described = describer_role.prepare_traits(traits)
+    if not describer_role.has_scores(described):
+        return describer_role.EMPTY_PROFILE_TEXT
+    if _describer is None or _backfill_is_cooling(user_id):
+        return _PROFILE_DESCRIPTION_UNAVAILABLE
+
+    try:
+        text = _regenerate_profile_description(user_id)
+    except Exception as error:  # noqa: BLE001 - the page still has to answer
+        logger.warning("Profile description failed: %s", type(error).__name__)
+        text = None
+
+    if text:
+        _forget_backfill_failure(user_id)
+        return text
+
+    _remember_backfill_failure(user_id)
+    return _PROFILE_DESCRIPTION_UNAVAILABLE
+
+
 def _stored_profile_description(user_id: str) -> str:
     """The paragraph written for this user's last approved decision."""
     row = _service_store().get_profile_description(user_id)
@@ -697,6 +754,7 @@ def approve(
     if session.status == SessionStatus.PENDING:
         _consolidate_decision_text(session)
     _approval_pipeline.approve(user_id, session.decision_id)
+    _forget_backfill_failure(user_id)
     _refresh_profile_description(user_id)
     return _action_response(user_id, session_id)
 
@@ -768,10 +826,11 @@ def get_profile(user_id: str) -> ProfileResponse:
         )
         for trait_id, state in profile.items()
     ]
-    # The paragraph is stored by the approval path; the page never writes one.
-    description = _stored_profile_description(user_id) or _profile_description(
-        traits
-    )
+    # The paragraph is written at approval; an account that has none yet gets
+    # one written once here, and never again on every load.
+    description = _stored_profile_description(
+        user_id
+    ) or _backfill_profile_description(user_id, traits)
 
     # T06 is per trait, from the stored history (docs/design/t06_policy.md).
     t06_states = compute_t06(
