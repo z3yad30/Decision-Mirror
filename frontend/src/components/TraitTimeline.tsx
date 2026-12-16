@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
+import { traitName } from "../lib/traits";
 import { Button } from "./ui/button";
 
 export type HistoryEntry = components["schemas"]["HistoryEntry"];
@@ -158,6 +159,8 @@ export function TraitTimeline({
   // The list of every data point lives behind a button: it grows with every
   // session, so it does not belong on the page by default.
   const [showDataPoints, setShowDataPoints] = useState(false);
+  // Decision id to the decision the person would recognise: its name and date.
+  const [decisions, setDecisions] = useState<Record<string, { name: string; date: string }>>({});
   const [loading, setLoading] = useState(!externalEntries);
   const [error, setError] = useState<string | null>(null);
   const [previewSynthetic, setPreviewSynthetic] = useState(false);
@@ -239,6 +242,32 @@ export function TraitTimeline({
   useEffect(() => {
     if (!showDataPoints) return;
 
+    let cancelled = false;
+
+    async function loadDecisions() {
+      const { data } = await api.GET("/sessions", {});
+      if (cancelled || !data) return;
+
+      const byId: Record<string, { name: string; date: string }> = {};
+      for (const session of data.sessions) {
+        byId[session.decision_id] = {
+          name: session.name || "Untitled decision",
+          date: session.decision_date,
+        };
+      }
+      setDecisions(byId);
+    }
+
+    void loadDecisions();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showDataPoints]);
+
+  useEffect(() => {
+    if (!showDataPoints) return;
+
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") setShowDataPoints(false);
     }
@@ -273,6 +302,25 @@ export function TraitTimeline({
       )
       .sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at));
   }, [rawEntries]);
+
+  /** One row per decision: what it was called, when, and the traits it fed. */
+  const decisionRows = useMemo(() => {
+    const rows = new Map<
+      string,
+      { id: string; observedAt: string; traits: Array<{ traitId: TraitId; score: number }> }
+    >();
+
+    for (const entry of validEntries) {
+      const id = entry.decision_id || entry.observed_at;
+      const row = rows.get(id) ?? { id, observedAt: entry.observed_at, traits: [] };
+      row.traits.push({ traitId: entry.trait_id, score: clampUnit(entry.score) });
+      rows.set(id, row);
+    }
+
+    return [...rows.values()].sort(
+      (a, b) => Date.parse(a.observedAt) - Date.parse(b.observedAt),
+    );
+  }, [validEntries]);
 
   const distinctDateCount = useMemo(() => {
     const dates = new Set(
@@ -489,11 +537,12 @@ export function TraitTimeline({
               variant="outline"
               onClick={() => setShowDataPoints(true)}
             >
-              Show the {validEntries.length}{" "}
-              {validEntries.length === 1 ? "data point" : "data points"}
+              {decisionRows.length === 1
+                ? "Show the decision behind these numbers"
+                : `Show the ${decisionRows.length} decisions behind these numbers`}
             </Button>
             <span className="text-xs text-[var(--dm-ink-2)]">
-              Every decision behind these numbers, one row each.
+              One row each, with the traits it fed.
             </span>
           </div>
 
@@ -514,12 +563,14 @@ export function TraitTimeline({
                 <div className="flex items-center justify-between gap-3 border-b border-[var(--dm-line)] px-5 py-4">
                   <div>
                     <h3 className="text-sm font-semibold text-[var(--dm-ink)]">
-                      Trait data points
+                      The decisions behind these numbers
                     </h3>
                     <p className="mt-0.5 text-xs text-[var(--dm-ink-2)]">
-                      {validEntries.length}{" "}
-                      {validEntries.length === 1 ? "entry" : "entries"}, newest
-                      last.
+                      {decisionRows.length}{" "}
+                      {decisionRows.length === 1 ? "decision" : "decisions"},
+                      oldest first. Each row is that decision's own reading of
+                      the traits it spoke to; the score beside a trait in the
+                      rail averages every decision behind it.
                     </p>
                   </div>
 
@@ -535,42 +586,39 @@ export function TraitTimeline({
 
                 <div className="overflow-y-auto px-2 py-2">
                   <ul className="divide-y divide-[var(--dm-line)]">
-            {validEntries.map((entry, idx) => (
-              <li
-                key={`${entry.trait_id}-${entry.decision_id ?? "none"}-${entry.observed_at}-${idx}`}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--dm-ink-2)]"
-              >
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--dm-ink)]">
-                    <span
-                      className={`h-2 w-2 rounded-full ${TRAIT_STYLES[entry.trait_id].dot}`}
-                    />
-                    {entry.trait_id}
-                  </span>
-                  <span>
-                    Score:{" "}
-                    <strong className="text-[var(--dm-ink)]">
-                      {Math.round(clampUnit(entry.score) * 100)}%
-                    </strong>{" "}
-                    ({entry.score.toFixed(2)})
-                  </span>
-                  <span>
-                    Confidence:{" "}
-                    <strong className="text-[var(--dm-ink)]">
-                      {Math.round(clampUnit(entry.confidence) * 100)}%
-                    </strong>
-                  </span>
-                </div>
-                <div className="flex items-center gap-3 text-[var(--dm-ink-2)]">
-                  <span>{formatFullDate(entry.observed_at)}</span>
-                  {entry.decision_id && (
-                    <span className="text-[var(--dm-ink-2)]">
-                      ID: {entry.decision_id}
+            {decisionRows.map((row) => {
+              const known = decisions[row.id];
+
+              return (
+                <li
+                  className="px-4 py-3 text-xs text-[var(--dm-ink-2)]"
+                  key={row.id}
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-sm font-semibold text-[var(--dm-ink)]">
+                      {known?.name ?? "A decision from this period"}
                     </span>
-                  )}
-                </div>
-              </li>
-            ))}
+                    <span>{formatFullDate(row.observedAt)}</span>
+                  </div>
+
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {row.traits.map((trait) => (
+                      <span className="inline-flex items-center gap-1.5" key={trait.traitId}>
+                        <span
+                          className={`h-2 w-2 rounded-full ${TRAIT_STYLES[trait.traitId].dot}`}
+                        />
+                        <span className="text-[var(--dm-ink)]">
+                          {traitName(trait.traitId)}
+                        </span>
+                        <strong className="text-[var(--dm-ink)]">
+                          {Math.round(trait.score * 100)}%
+                        </strong>
+                      </span>
+                    ))}
+                  </div>
+                </li>
+              );
+            })}
                   </ul>
                   </div>
                 </div>
