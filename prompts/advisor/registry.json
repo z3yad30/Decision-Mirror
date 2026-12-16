@@ -70,6 +70,16 @@
       "created": "2026-12-17",
       "placeholder": false,
       "summary": "v0.6 with every rule saying the same thing as the validator: one quote at most and never as the opening, the full banned recap list with any occurrence rejected, a trait claim allowed only where one of the person's own sentences supports it, second person only, and a worked example that itself obeys every rule instead of opening with a banned phrase."
+    },
+    {
+      "version": "v0.8",
+      "file": "v0.8.md",
+      "sha256": "921b76d30b5e85b2b925462e9ed3287ff94d02377c404631417d4c1b6c3dbdf2",
+      "status": "draft",
+      "parent": "v0.7",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "v0.7 plus the meaning of the raised option: it makes the condition unnecessary instead of satisfying it, and a reading that says the option satisfies or meets the condition is rejected."
     }
   ]
 }

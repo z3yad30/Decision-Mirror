@@ -44,3 +44,7 @@
   rejected; a sentence about how the person decides is allowed only where one of
   their own sentences supports it, so a trait number can never become a claim
   about who they are; and the reading speaks only in the second person.
+- **v0.8 — draft (C5):** The option the person raised does not satisfy the
+  condition they attached, it makes it unnecessary. The reading has to say what
+  choosing it removes, never that it satisfies, meets, fulfils or achieves the
+  condition, and the validator rejects the wrong wording.

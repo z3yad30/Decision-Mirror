@@ -191,3 +191,34 @@ def test_the_worked_example_in_the_prompt_obeys_every_rule():
         decision_texts=[],
         reading=reading,
     )
+
+
+def test_the_raised_option_removes_the_condition_instead_of_satisfying_it():
+    from decision_mirror.advisory.advisor import reading_inputs
+
+    reading = reading_inputs(
+        context="My manager is leaving and her boss offered me her job.",
+        options=["Take the job", "Stay where I am", "Ask for the role without the team"],
+        person_words=[
+            "If my manager said it in front of her boss, the team would hear it from her first.",
+            "There is a third way I keep coming back to. I could ask for the role without the team.",
+        ],
+    )
+    wrong = reply(
+        "You wait for someone else to speak first.\n"
+        "That condition is still open for you.\n\n"
+        "Choosing the role without the team would satisfy that need.",
+        "The condition is what holds the decision.",
+    )
+    with pytest.raises(AdvisorOutputError) as caught:
+        check(wrong, reading=reading)
+    assert "satisfies the condition" in str(caught.value)
+
+    right = reply(
+        "You wait for someone else to speak first.\n"
+        "That condition is still open for you.\n\n"
+        "The choice is yours to make either way.",
+        "Choosing the role without the team would make that endorsement irrelevant.",
+    )
+    result = check(right, reading=reading)
+    assert "irrelevant" in result.tension

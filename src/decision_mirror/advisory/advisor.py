@@ -43,7 +43,7 @@ from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
-ADVISOR_PROMPT_VERSION = "v0.7"
+ADVISOR_PROMPT_VERSION = "v0.8"
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
@@ -732,6 +732,22 @@ def validate_advice(
                 f"({kinds}); name the unresolved condition or the option they "
                 "raised and then dropped"
             )
+
+    # 6a. the option removes the condition, it does not satisfy it
+    _SATISFY_RE = re.compile(
+        r"\b(?:satisf\w*|meet|meets|met|fulfil\w*|achiev\w*)\b", re.IGNORECASE
+    )
+    if reading is not None and reading.raised_option:
+        for sentence in re.split(r"(?<=[.!?])\s+", whole):
+            if not _SATISFY_RE.search(sentence):
+                continue
+            if _names_element(sentence, reading.raised_option, minimum=2):
+                errors.append(
+                    "the reading says the raised option satisfies the condition; "
+                    "it makes the condition unnecessary, so say what it removes: "
+                    f"{sentence.strip()[:70]!r}"
+                )
+                break
 
     # 6b. the option the person raised as a way out has to be named
     if reading is not None and reading.raised_option:
