@@ -117,6 +117,30 @@ export function Dashboard() {
       });
   }, [profile, selectedTrait]);
 
+  /**
+   * How many approved decisions stand behind each trait: the same attribution
+   * the evidence panel uses, so the number and the quotes cannot disagree.
+   */
+  const decisionsByTrait = useMemo(() => {
+    const counts: Record<string, Set<string>> = {};
+
+    for (const source of profile?.evidence_sources ?? []) {
+      if (source.source !== "decision") continue;
+
+      const key = source.session_id ?? source.decision_id ?? source.name ?? "";
+      for (const observation of source.observations) {
+        counts[observation.trait_id] ??= new Set<string>();
+        counts[observation.trait_id].add(key);
+      }
+    }
+
+    const result: Record<string, number> = {};
+    for (const [traitId, keys] of Object.entries(counts)) {
+      result[traitId] = keys.size;
+    }
+    return result;
+  }, [profile]);
+
   const approvedCount = useMemo(
     () => sessions.filter((session) => session.status === "approved").length,
     [sessions],
@@ -187,24 +211,23 @@ export function Dashboard() {
                   {traitName(trait.trait_id)}
                 </span>
                 <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[var(--dm-ink-2)]">
-                  {!isT06(trait) && scoreOf(trait) !== null && (
-                    <span
-                      className="text-sm font-semibold"
-                      style={{ color }}
-                    >
-                      {/* The score runs from 0 to 1: show it as the same
-                          percentage the ring draws, and say what it is. */}
-                      {percent(scoreOf(trait))} score
-                    </span>
-                  )}
-
-                  <span>
+                  {/* How many approved decisions stand behind this trait, then
+                      how much evidence there is in total. The score itself is
+                      the ring, so it is not repeated here. */}
+                  <span className="font-semibold text-[var(--dm-ink)]">
                     {isT06(trait)
                       ? `${trait.states.length} traits compared`
-                      : confidenceOf(trait) === null
-                        ? "not enough decisions yet"
-                        : `${percent(confidenceOf(trait))} confidence`}
+                      : (() => {
+                          const count = decisionsByTrait[trait.trait_id] ?? 0;
+
+                          if (count === 0) return "reflection only";
+                          return `${count} ${count === 1 ? "decision" : "decisions"}`;
+                        })()}
                   </span>
+
+                  {!isT06(trait) && confidenceOf(trait) !== null && (
+                    <span>{percent(confidenceOf(trait))} confidence</span>
+                  )}
                 </span>
               </span>
             </button>
