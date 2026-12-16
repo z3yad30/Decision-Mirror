@@ -15,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from decision_mirror.app import services
 from decision_mirror.app.api import app
+from decision_mirror.app import auth
 from decision_mirror.app.auth import (
     authenticate,
     clear_store_cache,
@@ -209,3 +210,49 @@ def test_only_registration_and_login_routes_are_public():
                 assert _depends_on_current_user(route.dependant), route_key
 
     assert observed_public_routes == public_routes
+
+
+def test_default_database_lives_in_the_data_folder():
+    default = auth.DEFAULT_DATABASE_PATH
+
+    assert default.name == "decision_mirror.sqlite3"
+    assert default.parent.name == "database"
+    assert default.parent.parent.name == "data"
+
+
+def test_store_creates_a_missing_database_folder(tmp_path):
+    from decision_mirror.storage.sqlite_store import SQLiteStore
+
+    target = tmp_path / "nested" / "folder" / "local.sqlite3"
+    store = SQLiteStore(str(target))
+    try:
+        assert target.exists()
+    finally:
+        store.close()
+
+
+def test_store_uses_the_default_when_the_variable_is_unset(monkeypatch, tmp_path):
+    target = tmp_path / "from-default" / "db.sqlite3"
+    monkeypatch.setattr(auth, "DEFAULT_DATABASE_PATH", target)
+    monkeypatch.delenv("DM_DATABASE_PATH", raising=False)
+    clear_store_cache()
+
+    try:
+        store = get_store()
+        assert target.exists()
+    finally:
+        clear_store_cache()
+
+
+def test_store_prefers_the_variable_over_the_default(monkeypatch, tmp_path):
+    target = tmp_path / "from-env" / "db.sqlite3"
+    monkeypatch.setattr(auth, "DEFAULT_DATABASE_PATH", tmp_path / "unused.sqlite3")
+    monkeypatch.setenv("DM_DATABASE_PATH", str(target))
+    clear_store_cache()
+
+    try:
+        store = get_store()
+        assert target.exists()
+        assert not (tmp_path / "unused.sqlite3").exists()
+    finally:
+        clear_store_cache()

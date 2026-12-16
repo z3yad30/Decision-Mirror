@@ -9,3 +9,9 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local databases, wherever they are created.
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db

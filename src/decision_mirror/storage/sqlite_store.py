@@ -1,6 +1,7 @@
 import json
 import hashlib
 import sqlite3
+from pathlib import Path
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 
@@ -42,6 +43,13 @@ class SQLiteStore(
     AuthRepository,
 ):
     def __init__(self, database: str = ":memory:") -> None:
+        # A database path that names a folder which does not exist yet is
+        # created here, so a fresh clone needs no setup step.
+        if database != ":memory:":
+            parent = Path(database).expanduser().parent
+            if str(parent) not in ("", "."):
+                parent.mkdir(parents=True, exist_ok=True)
+
         self.connection = sqlite3.connect(database)
         self._transaction_depth = 0
         self.connection.row_factory = sqlite3.Row

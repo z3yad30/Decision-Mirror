@@ -17,6 +17,11 @@ if not exist .env copy .env.example .env
 
 Set `GROQ_API_KEY` in `.env` before running any code that calls the Groq API. Do not commit `.env`.
 
+The app keeps its SQLite database in `data/database/decision_mirror.sqlite3`.
+The folder is created on first use and `data/database/.gitignore` keeps the
+database files out of git, so a local database never shows up as an untracked
+file. Point `DM_DATABASE_PATH` somewhere else to use a different file.
+
 ## Repository layout
 
 See [file_structure.txt](./file_structure.txt) for the generated repository tree.

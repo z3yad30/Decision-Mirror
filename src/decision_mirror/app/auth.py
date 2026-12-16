@@ -5,6 +5,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from pathlib import Path
 from threading import Thread, current_thread
 from uuid import uuid4
 
@@ -18,6 +19,12 @@ from decision_mirror.storage.sqlite_store import SQLiteStore
 _passwords = PasswordHasher()
 _TOKEN_LIFETIME = timedelta(days=365)
 
+# The database belongs with the project's other data, not in the repository
+# root: data/database/ is ignored by git, so a local database never shows up as
+# an untracked file. DM_DATABASE_PATH still overrides it.
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_DATABASE_PATH = _PROJECT_ROOT / "data" / "database" / "decision_mirror.sqlite3"
+
 
 @lru_cache(maxsize=32)
 def _get_store_for_thread(thread: Thread, database: str) -> SQLiteStore:
@@ -26,7 +33,7 @@ def _get_store_for_thread(thread: Thread, database: str) -> SQLiteStore:
 
 def get_store() -> SQLiteStore:
     load_dotenv()
-    database = os.environ.get("DM_DATABASE_PATH", "decision_mirror.sqlite3")
+    database = os.environ.get("DM_DATABASE_PATH") or str(DEFAULT_DATABASE_PATH)
     return _get_store_for_thread(current_thread(), database)
 
 
