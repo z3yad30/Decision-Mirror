@@ -30,3 +30,10 @@
 - **v0.5 — fix (C5):** The register said no sentence longer than 22 words while
   the validator rejects anything over 18, and a real session lost two readings to
   that gap. The prompt now says 18 and tells the model the validator counts.
+- **v0.6 — draft (C5):** The session's own reading inputs are computed in code
+  and sent to the model (`reading_inputs`): the condition the person attached,
+  the sentence where they raised another way, the listed option that matches it
+  and therefore removes that condition, and their own sentences as evidence. The
+  reading must name that option, and any sentence about how the person decides
+  must rest on one of their sentences, so a trait number can no longer become a
+  claim about who they are. Everything else is v0.5 unchanged.

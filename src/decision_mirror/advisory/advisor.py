@@ -42,7 +42,7 @@ from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
-ADVISOR_PROMPT_VERSION = "v0.5"
+ADVISOR_PROMPT_VERSION = "v0.6"
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
@@ -174,6 +174,76 @@ def _citable_traits(
     return tuple(ids)
 
 
+# ---------------------------------------------------------------- reading inputs
+@dataclass(frozen=True)
+class ReadingInputs:
+    """What this session actually holds, worked out in code, not by the model.
+
+    The reading is written from these, so the things a person leaves open do not
+    depend on the model happening to notice them.
+    """
+
+    open_condition: str | None
+    raised_option_sentence: str | None
+    raised_option: str | None
+    evidence: tuple[str, ...]
+
+    def as_payload(self) -> dict[str, Any]:
+        return {
+            "open_condition": self.open_condition,
+            "raised_option_sentence": self.raised_option_sentence,
+            "raised_option": self.raised_option,
+            "evidence": [
+                {"id": f"E{index}", "text": text}
+                for index, text in enumerate(self.evidence, start=1)
+            ],
+        }
+
+
+def _sentences(text: str) -> list[str]:
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+", text or "") if part.strip()]
+
+
+def reading_inputs(
+    *, context: str, options: Sequence[str], person_words: Sequence[str]
+) -> ReadingInputs:
+    """The condition left open, the option the person raised, and their words.
+
+    ``raised_option`` is the listed option that matches the sentence where the
+    person proposed another way. It is the option that can remove the condition
+    they attached, and the reading has to name it instead of guessing.
+    """
+    sentences: list[str] = []
+    for text in (context, *person_words):
+        sentences.extend(_sentences(text))
+    condition = next(
+        (item for item in sentences if _CONDITION.search(item) and len(item) >= 15),
+        None,
+    )
+    # Every sentence where the person proposed another way; the one that
+    # actually matches a listed option is the way out, not the one that merely
+    # announces it.
+    raised: str | None = None
+    raised_option: str | None = None
+    best: tuple[int, str, str] | None = None
+    for item in sentences:
+        if not _RAISED_OPTION.search(item) or len(item) < 15:
+            continue
+        words = _content_words(item)
+        for option in options:
+            overlap = len(words & _content_words(option))
+            if overlap >= 2 and (best is None or overlap > best[0]):
+                best = (overlap, option, item)
+    if best is not None:
+        _, raised_option, raised = best
+    evidence: list[str] = []
+    for text in (context, *person_words):
+        for sentence in _sentences(text):
+            if len(sentence.split()) >= 4 and sentence not in evidence:
+                evidence.append(sentence)
+    return ReadingInputs(condition, raised, raised_option, tuple(evidence[:12]))
+
+
 def build_payload(
     *,
     context: str,
@@ -183,6 +253,7 @@ def build_payload(
     similar: Sequence[RelevantDecision],
     history: HistoryAssessment,
     chat: Sequence[Any] = (),
+    reading: ReadingInputs | None = None,
 ) -> dict[str, Any]:
     """The only data the model sees. It holds no user id, name or contact."""
     profile_view: dict[str, Any] = {}
@@ -236,6 +307,7 @@ def build_payload(
             }
             for item in similar
         ],
+        "reading_inputs": reading.as_payload() if reading is not None else None,
         "history": {
             "level": history.level,
             "decision_count": history.decision_count,
@@ -493,6 +565,7 @@ def validate_advice(
     person_words: Sequence[str] = (),
     session_text: Sequence[str] = (),
     decision_texts: Sequence[str] = (),
+    reading: ReadingInputs | None = None,
 ) -> AdviceResponse:
     """Check a model reply and return it as an ``AdviceResponse``.
 
@@ -657,6 +730,15 @@ def validate_advice(
                 "raised and then dropped"
             )
 
+    # 6b. the option the person raised as a way out has to be named
+    if reading is not None and reading.raised_option:
+        if not _names_element(whole, reading.raised_option, minimum=2):
+            errors.append(
+                "the reading never names the option the person raised as a way "
+                f"out ({reading.raised_option!r}); say what choosing it would "
+                "settle"
+            )
+
     for entry in ranked:
         label = f"justification for {entry['option'].strip()!r}"
         found, valid = _text_errors(
@@ -778,6 +860,9 @@ def advise(
         if (turn.get("role") if isinstance(turn, Mapping) else getattr(turn, "role", ""))
         == "user"
     ]
+    reading = reading_inputs(
+        context=context.strip(), options=clean_options, person_words=person_words
+    )
     payload = build_payload(
         context=context.strip(),
         options=clean_options,
@@ -786,6 +871,7 @@ def advise(
         similar=similar,
         history=history,
         chat=chat,
+        reading=reading,
     )
     system_text = prompt if prompt is not None else load_advisor_prompt()[0]
     messages: list[Message] = [
@@ -819,6 +905,7 @@ def advise(
                 person_words=person_words,
                 session_text=[context, *clean_options],
                 decision_texts=[item.text for item in similar],
+                reading=reading,
             )
         except AdvisorOutputError as error:
             # Say which rule rejected this attempt, so a session without a

@@ -21,7 +21,7 @@ def reply(pattern: str, tension: str) -> str:
     return json.dumps({"pattern": pattern, "tension": tension})
 
 
-def check(raw: str, *, decisions=DECISIONS):
+def check(raw: str, *, decisions=DECISIONS, reading=None):
     return validate_advice(
         raw,
         options=OPTIONS,
@@ -31,6 +31,7 @@ def check(raw: str, *, decisions=DECISIONS):
         person_words=PERSON,
         session_text=[CONTEXT, *OPTIONS],
         decision_texts=list(decisions),
+        reading=reading,
     )
 
 
@@ -114,3 +115,35 @@ def test_a_quote_closed_with_a_comma_still_counts_as_verbatim():
     )
     result = check(raw)
     assert "back it" in result.pattern
+
+
+def test_the_reading_must_name_the_option_the_person_raised():
+    from decision_mirror.advisory.advisor import reading_inputs
+
+    reading = reading_inputs(
+        context="My manager is leaving and her boss offered me her job.",
+        options=["Take the job", "Stay where I am", "Ask for the role without the team"],
+        person_words=[
+            "There is a third way I keep coming back to. I could ask for the role without the team.",
+        ],
+    )
+    assert reading.raised_option == "Ask for the role without the team"
+
+    ignoring = reply(
+        "You wait for someone else to speak first.\n"
+        "That condition is still open for you.\n\n"
+        "The choice sits with you either way.",
+        "The role is yours if you take it.",
+    )
+    with pytest.raises(AdvisorOutputError) as caught:
+        check(ignoring, reading=reading)
+    assert "raised as a way out" in str(caught.value)
+
+    naming = reply(
+        "You wait for someone else to speak first.\n"
+        "That condition is still open for you.\n\n"
+        "The option you raised removes it.",
+        "Asking for the role without the team would settle the condition.",
+    )
+    result = check(naming, reading=reading)
+    assert "raised" in result.pattern
