@@ -256,6 +256,12 @@ def build_payload(
 
 
 # ---------------------------------------------------------------- validator
+# A reading speaks in plain words: no scores, no percentages, no decimals.
+_NUMBERS = re.compile(r"\d")
+_SCORE_WORDS = re.compile(r"\b(confidence|percentile)\b|\bT0[1-6]\b", re.IGNORECASE)
+MAX_PATTERN_CHARS = 900
+MAX_TENSION_CHARS = 500
+
 _THIRD_PERSON = re.compile(r"\bthe user\b|\buser's\b|\bthe person\b", re.IGNORECASE)
 
 _JUDGMENT_WORDS = (
@@ -474,6 +480,13 @@ def validate_advice(
             errors.append(
                 f"{label} must speak to the person as 'you', not about 'the user'"
             )
+        if _NUMBERS.search(text) or _SCORE_WORDS.search(text):
+            errors.append(
+                f"{label} must use plain words: no scores, numbers, percentages or trait ids"
+            )
+        limit = MAX_PATTERN_CHARS if label == "pattern" else MAX_TENSION_CHARS
+        if len(text) > limit:
+            errors.append(f"{label} is too long: keep it under {limit} characters")
     for entry in ranked:
         label = f"justification for {entry['option'].strip()!r}"
         found, valid = _text_errors(

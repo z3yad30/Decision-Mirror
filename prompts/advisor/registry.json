@@ -14,12 +14,12 @@
     {
       "version": "v0.2",
       "file": "v0.2.md",
-      "sha256": "8e81640ce954ae80c54dd91925c63ccd0553ec3e7856c8f8064696ae4fce205c",
+      "sha256": "fb2a25202be53567dba24df13fcb964d7404f4372e4e1c57685ed8b12e315eed",
       "status": "draft",
       "parent": "v0.1",
       "created": "2026-12-16",
       "placeholder": false,
-      "summary": "Descriptive reading for the Advisor role (C5): two short paragraphs naming the pattern and the tension in the person's own words, grounded in the context, their answers and their past decisions. No ranking, no citations, no instructions."
+      "summary": "Descriptive reading for the Advisor role (C5): three short paragraphs naming the pattern and the tension in the person's own words, grounded in the context, their answers and their past decisions. No ranking, no citations, no numbers, no instructions."
     }
   ]
 }
