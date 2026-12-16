@@ -40,6 +40,16 @@
       "created": "2026-12-17",
       "placeholder": false,
       "summary": "The reading must add something the person did not say: it may not restate their answers as its substance, carries at most one short quote and only as evidence for something unseen, names the unresolved condition, the listed-then-ignored option or the unpriced cost, says so when one of their own options dissolves the tension, and ends on the open question rather than a summary. Everything else is v0.3."
+    },
+    {
+      "version": "v0.5",
+      "file": "v0.5.md",
+      "sha256": "6bc5b19946c299725c63058050249a96ca8e6c703558b4578d53caa5e749ce02",
+      "status": "draft",
+      "parent": "v0.4",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "v0.4 with the recap closed off: no opening or sentence built from the person's answers, no dashes, and the reading ends on the open question itself rather than announcing it. Tested on the promotion session: it uses the option the person dropped and ends on whether they move without the backing they asked for."
     }
   ]
 }

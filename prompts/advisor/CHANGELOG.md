@@ -20,3 +20,10 @@
   without pricing it), must say so when one of their own options dissolves the
   tension, and ends on the open question rather than a summary. The register is
   unchanged from v0.3.
+- **v0.5 — draft (C5):** v0.4 with the recap closed off. A reading may not open
+  with what the person said and may not build a paragraph out of their answers
+  ("you said", "you mentioned", "you also", "you keep", "you noted" are banned),
+  no dashes, and it ends on the open question itself instead of announcing it.
+  First live run on the promotion session: no recap opening, the third option
+  the person raised is used, and it closes on whether they move without the
+  backing they asked for.
