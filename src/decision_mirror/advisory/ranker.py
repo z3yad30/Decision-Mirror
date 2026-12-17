@@ -29,7 +29,11 @@ MAX_JUSTIFICATION_SENTENCES = 2
 # option or from the evidence the sentence cites is the person's own
 # vocabulary, and it is allowed.
 ADVICE_CONSTRUCTIONS = (
-    r"\byou (?:should|must|ought to|need to|have to)\b",
+    r"\byou (?:should|must|ought to|need to)\b",
+    # "You have to choose between cost and freedom" states the tradeoff; it is
+    # not advice, so "have to" is not in the list above.
+    r"\b(?:i|we) would (?:take|pick|choose|go with|stick with)\b",
+    r"\bone to (?:take|pick|choose)\b",
     r"\byou(?:'d| would) (?:be )?(?:wise|better off|advised|foolish|wrong|right)\b",
     r"\byou(?:'ll| will) (?:want|need) to\b",
     r"\b(?:i|we) (?:would )?(?:recommend|suggest|advise)\b",

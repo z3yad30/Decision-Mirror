@@ -514,6 +514,8 @@ ACCEPTED = [
     "You said the family likes it, and this keeps that [E1].",
     "This asks less of your savings each month [TD1].",
     "The option you described leaves the year open [E1].",
+    # A tradeoff the person states is not advice.
+    "You have to choose between cost and freedom here [E1].",
 ]
 
 REJECTED = [
@@ -535,6 +537,10 @@ REJECTED = [
     ("This is a poor option for the cost you named [TD1].", "judgment language"),
     ("This is a mistake given the cost you named [TD1].", "judgment language"),
     ("This was the right thing to do with the money [TD1].", "judgment language"),
+    # Advice without the word "you should": a recommendation and a disguised
+    # imperative.
+    ("I would take this one for the cost you named [TD1].", "gives advice"),
+    ("This is the one to take for the cost you named [TD1].", "gives advice"),
 ]
 
 
