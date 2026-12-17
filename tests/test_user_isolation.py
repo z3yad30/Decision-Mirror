@@ -237,36 +237,66 @@ def test_every_repository_interface_method_is_exercised(isolated_store):
 
     exercised.add(("ChatMessageRepository", "list_chat_messages"))
 
-    store.save_advice_ranking(
+    store.save_advice_reading(
         "U001",
+        "R1",
         "SA",
         "MA",
-        "ranked",
+        "You keep the cost steady.",
+        "What is still open is the year.",
         '[{"option": "a", "rank": 1, "justification": "Fits [E1]."}]',
-        "v0.1",
+        "ranked",
+        "[]",
+        '{"session_evidence": []}',
+        "v1.0",
         "a" * 64,
+        "v0.1",
+        "b" * 64,
+        "test-model",
         "2026-11-20T10:07:00Z",
     )
-    store.save_advice_ranking(
+    store.save_advice_reading(
         "U002",
+        "R2",
         "SB",
         "MB",
+        "You keep the time free.",
+        "What is still open is the cost.",
+        "[]",
         "failed",
         "[]",
+        "{}",
+        "v1.0",
+        "a" * 64,
         None,
         None,
+        "test-model",
         "2026-11-20T10:07:00Z",
     )
 
-    exercised.add(("ChatMessageRepository", "save_advice_ranking"))
+    exercised.add(("ChatMessageRepository", "save_advice_reading"))
 
-    assert store.get_advice_ranking("U001", "MA")["status"] == "ranked"
-    assert store.get_advice_ranking("U002", "MB")["status"] == "failed"
-    # One user's ranking is never visible to another.
-    assert store.get_advice_ranking("U001", "MB") is None
-    assert store.get_advice_ranking("U002", "MA") is None
+    assert store.get_advice_reading_for_message("U001", "MA")["ranking_status"] == "ranked"
+    assert store.get_advice_reading_for_message("U002", "MB")["ranking_status"] == "failed"
+    # One user's reading is never visible to another.
+    assert store.get_advice_reading_for_message("U001", "MB") is None
+    assert store.get_advice_reading_for_message("U002", "MA") is None
 
-    exercised.add(("ChatMessageRepository", "get_advice_ranking"))
+    exercised.add(("ChatMessageRepository", "get_advice_reading_for_message"))
+
+    assert [row["reading_id"] for row in store.list_advice_readings("U001", "SA")] == ["R1"]
+    assert [row["reading_id"] for row in store.list_advice_readings("U002", "SB")] == ["R2"]
+    assert store.list_advice_readings("U001", "SB") == []
+
+    exercised.add(("ChatMessageRepository", "list_advice_readings"))
+
+    store.update_advice_ranking("U001", "R1", "[]", "failed", None, None)
+    assert store.get_advice_reading_for_message("U001", "MA")["ranking_status"] == "failed"
+    # Another user's update changes nothing.
+    store.update_advice_ranking("U002", "R1", "[]", "ranked", None, None)
+    assert store.get_advice_reading_for_message("U001", "MA")["ranking_status"] == "failed"
+
+    exercised.add(("ChatMessageRepository", "update_advice_ranking"))
 
     # QuizResponseRepository & ObservationRepository
     store.save_quiz_response("U001", "QA", "Q1", "A")

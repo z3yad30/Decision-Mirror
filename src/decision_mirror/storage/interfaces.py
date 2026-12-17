@@ -81,6 +81,9 @@ class ChatMessageRepository(ABC):
         role: str,
         text: str,
         created_at: str,
+        prompt_version: str | None = None,
+        prompt_sha256: str | None = None,
+        model_version: str | None = None,
     ) -> None:
         pass
 
@@ -89,23 +92,51 @@ class ChatMessageRepository(ABC):
         pass
 
     @abstractmethod
-    def save_advice_ranking(
+    def save_advice_reading(
         self,
         user_id: str,
+        reading_id: str,
         session_id: str,
-        message_id: str,
-        status: str,
+        chat_message_id: str,
+        pattern: str,
+        tension: str,
         ranking_json: str,
-        prompt_version: str | None,
-        prompt_sha256: str | None,
-        updated_at: str,
+        ranking_status: str,
+        basis_json: str,
+        payload_json: str,
+        advisor_prompt_version: str | None,
+        advisor_prompt_sha256: str | None,
+        ranker_prompt_version: str | None,
+        ranker_prompt_sha256: str | None,
+        model_version: str | None,
+        created_at: str,
     ) -> None:
-        """Keep the ranking that belongs to one reading message."""
+        """Keep one reading with the evidence it was built from."""
         pass
 
     @abstractmethod
-    def get_advice_ranking(self, user_id: str, message_id: str) -> dict | None:
-        """The ranking stored for a reading message, if there is one."""
+    def get_advice_reading_for_message(
+        self, user_id: str, chat_message_id: str
+    ) -> dict | None:
+        """The reading stored for one chat message, if there is one."""
+        pass
+
+    @abstractmethod
+    def list_advice_readings(self, user_id: str, session_id: str) -> list[dict]:
+        """Every reading of one session, oldest first."""
+        pass
+
+    @abstractmethod
+    def update_advice_ranking(
+        self,
+        user_id: str,
+        reading_id: str,
+        ranking_json: str,
+        ranking_status: str,
+        ranker_prompt_version: str | None,
+        ranker_prompt_sha256: str | None,
+    ) -> None:
+        """Replace the ranking of a reading that already exists."""
         pass
 
 

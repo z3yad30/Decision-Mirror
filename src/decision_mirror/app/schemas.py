@@ -112,11 +112,17 @@ class RankedOption(BaseModel):
 
 
 class AdviceBasis(BaseModel):
-    """One piece of evidence the advice was built from."""
+    """One piece of evidence the reading was built from (Stage 4.4).
 
-    source: Literal["quiz", "decision"]
+    ``id`` is the id the model was given for it (`E1`, `D2`, `TD3`), ``label``
+    is what it is in plain words, and ``cited`` says whether the ranking cites
+    it.
+    """
+
+    id: str
+    label: str
     text: str
-    evidence: list[str]
+    cited: bool = False
 
 
 class AdviceResponse(BaseModel):
@@ -178,8 +184,21 @@ class SessionSummary(BaseModel):
     needs_retry: bool = False
 
 
+class SessionReading(BaseModel):
+    """The structured reading behind one chat message (Stage 4.4)."""
+
+    message_id: str
+    pattern: str
+    tension: str
+    ranked_options: list[RankedOption] = Field(default_factory=list)
+    ranking_status: Literal["ranked", "failed"] = "failed"
+    basis: list[AdviceBasis] = Field(default_factory=list)
+
+
 class SessionDetailResponse(SessionSummary):
     saved_chat: list[ChatMessage]
+    # One entry per reading message, so the screen never parses the text.
+    readings: list[SessionReading] = Field(default_factory=list)
 
 
 class SessionListResponse(BaseModel):

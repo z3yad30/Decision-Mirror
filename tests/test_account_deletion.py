@@ -19,6 +19,7 @@ _USER_TABLE_COUNT_SQL = {
     "extraction_results": "SELECT COUNT(*) FROM extraction_results WHERE user_id = ?",
     "decision_embeddings": "SELECT COUNT(*) FROM decision_embeddings WHERE user_id = ?",
     "auth_sessions": "SELECT COUNT(*) FROM auth_sessions WHERE user_id = ?",
+    "advice_readings": "SELECT COUNT(*) FROM advice_readings WHERE user_id = ?",
 }
 
 
@@ -54,6 +55,24 @@ def _create_user_data(store, user_id: str, decision_id: str, session_id: str) ->
         "2026-12-01T12:05:00Z",
     )
     store.save_quiz_response(user_id, f"Q-{user_id}", "Q01", "A")
+    store.save_advice_reading(
+        user_id,
+        f"R-{user_id}",
+        session_id,
+        f"M-{user_id}",
+        "You keep the cost steady.",
+        "What is still open is the year.",
+        "[]",
+        "failed",
+        "[]",
+        "{}",
+        "v1.0",
+        "a" * 64,
+        None,
+        None,
+        "test-model",
+        "2026-12-01T12:06:00Z",
+    )
 
     trait_names = {
         "T01": "Risk Tolerance",

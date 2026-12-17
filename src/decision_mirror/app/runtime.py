@@ -124,6 +124,7 @@ class Runtime:
             ),
             clock=self.clock,
             settings=settings,
+            model_version=self.model_version,
         )
 
 

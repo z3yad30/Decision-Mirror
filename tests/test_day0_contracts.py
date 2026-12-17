@@ -43,6 +43,7 @@ def test_service_signatures_are_user_scoped_except_documented_registration():
                 "find_relevant",
                 "clock",
                 "settings",
+                "model_version",
             ]
         else:
             assert parameters[0] == "user_id", (name, parameters)

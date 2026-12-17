@@ -2,21 +2,19 @@
   "components": {
     "schemas": {
       "AdviceBasis": {
-        "description": "One piece of evidence the advice was built from.",
+        "description": "One piece of evidence the reading was built from (Stage 4.4).\n\n``id`` is the id the model was given for it (`E1`, `D2`, `TD3`), ``label``\nis what it is in plain words, and ``cited`` says whether the ranking cites\nit.",
         "properties": {
-          "evidence": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Evidence",
-            "type": "array"
+          "cited": {
+            "default": false,
+            "title": "Cited",
+            "type": "boolean"
           },
-          "source": {
-            "enum": [
-              "quiz",
-              "decision"
-            ],
-            "title": "Source",
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
             "type": "string"
           },
           "text": {
@@ -25,9 +23,9 @@
           }
         },
         "required": [
-          "source",
-          "text",
-          "evidence"
+          "id",
+          "label",
+          "text"
         ],
         "title": "AdviceBasis",
         "type": "object"
@@ -768,6 +766,13 @@
             ],
             "title": "Options"
           },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/SessionReading"
+            },
+            "title": "Readings",
+            "type": "array"
+          },
           "reminder_due": {
             "title": "Reminder Due",
             "type": "boolean"
@@ -813,6 +818,53 @@
           "sessions"
         ],
         "title": "SessionListResponse",
+        "type": "object"
+      },
+      "SessionReading": {
+        "description": "The structured reading behind one chat message (Stage 4.4).",
+        "properties": {
+          "basis": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceBasis"
+            },
+            "title": "Basis",
+            "type": "array"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "pattern": {
+            "title": "Pattern",
+            "type": "string"
+          },
+          "ranked_options": {
+            "items": {
+              "$ref": "#/components/schemas/RankedOption"
+            },
+            "title": "Ranked Options",
+            "type": "array"
+          },
+          "ranking_status": {
+            "default": "failed",
+            "enum": [
+              "ranked",
+              "failed"
+            ],
+            "title": "Ranking Status",
+            "type": "string"
+          },
+          "tension": {
+            "title": "Tension",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "pattern",
+          "tension"
+        ],
+        "title": "SessionReading",
         "type": "object"
       },
       "SessionStatus": {

@@ -103,21 +103,31 @@ class SQLiteStore(
                 "retry_flag INTEGER NOT NULL DEFAULT 0"
             )
 
-        # The ranking that belongs to one reading message (4B.1). A reading is
-        # kept even when the Ranker fails, with status 'failed' and an empty
-        # ranking, so the ranking can be asked for again without a new reading.
+        # One reading with the evidence it was built from (Stage 4.4). The
+        # ranking lives here too, so a reading whose ranking failed is kept and
+        # the ranking can be asked for again from the same stored payload.
         self.connection.execute(
             """
-            CREATE TABLE IF NOT EXISTS advice_rankings (
-                message_id TEXT PRIMARY KEY,
+            CREATE TABLE IF NOT EXISTS advice_readings (
+                reading_id TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL,
                 session_id TEXT NOT NULL,
-                status TEXT NOT NULL CHECK (status IN ('ranked', 'failed')),
+                chat_message_id TEXT NOT NULL,
+                pattern TEXT NOT NULL,
+                tension TEXT NOT NULL,
                 ranking_json TEXT NOT NULL,
-                prompt_version TEXT,
-                prompt_sha256 TEXT,
-                updated_at TEXT NOT NULL,
-                FOREIGN KEY (message_id)
+                ranking_status TEXT NOT NULL CHECK (
+                    ranking_status IN ('ranked', 'failed')
+                ),
+                basis_json TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                advisor_prompt_version TEXT,
+                advisor_prompt_sha256 TEXT,
+                ranker_prompt_version TEXT,
+                ranker_prompt_sha256 TEXT,
+                model_version TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (chat_message_id)
                     REFERENCES chat_messages(message_id)
                     ON DELETE CASCADE,
                 FOREIGN KEY (session_id)
@@ -129,6 +139,26 @@ class SQLiteStore(
             )
             """
         )
+
+        chat_columns = {
+            column["name"]
+            for column in self.connection.execute(
+                "PRAGMA table_info(chat_messages)"
+            ).fetchall()
+        }
+        # NFR-07: every model-written message records the prompt that wrote it.
+        if "prompt_version" not in chat_columns:
+            self.connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN prompt_version TEXT"
+            )
+        if "prompt_sha256" not in chat_columns:
+            self.connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN prompt_sha256 TEXT"
+            )
+        if "model_version" not in chat_columns:
+            self.connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN model_version TEXT"
+            )
 
         self._commit()
 
@@ -566,7 +596,7 @@ class SQLiteStore(
             )
 
             self.connection.execute(
-                "DELETE FROM advice_rankings WHERE user_id = ?",
+                "DELETE FROM advice_readings WHERE user_id = ?",
                 (user_id,),
             )
 
@@ -1118,6 +1148,9 @@ class SQLiteStore(
         role: str,
         text: str,
         created_at: str,
+        prompt_version: str | None = None,
+        prompt_sha256: str | None = None,
+        model_version: str | None = None,
     ) -> None:
         session = self.connection.execute(
             """
@@ -1150,9 +1183,12 @@ class SQLiteStore(
                 user_id,
                 role,
                 text,
-                created_at
+                created_at,
+                prompt_version,
+                prompt_sha256,
+                model_version
             )
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 message_id,
@@ -1161,77 +1197,145 @@ class SQLiteStore(
                 role,
                 text,
                 self._iso_utc(created_at),
+                prompt_version,
+                prompt_sha256,
+                model_version,
             ),
         )
 
         self._commit()
 
-    def save_advice_ranking(
+    def save_advice_reading(
         self,
         user_id: str,
+        reading_id: str,
         session_id: str,
-        message_id: str,
-        status: str,
+        chat_message_id: str,
+        pattern: str,
+        tension: str,
         ranking_json: str,
-        prompt_version: str | None,
-        prompt_sha256: str | None,
-        updated_at: str,
+        ranking_status: str,
+        basis_json: str,
+        payload_json: str,
+        advisor_prompt_version: str | None,
+        advisor_prompt_sha256: str | None,
+        ranker_prompt_version: str | None,
+        ranker_prompt_sha256: str | None,
+        model_version: str | None,
+        created_at: str,
     ) -> None:
-        if status not in {"ranked", "failed"}:
-            raise ValueError(f"Invalid ranking status: {status}")
+        if ranking_status not in {"ranked", "failed"}:
+            raise ValueError(f"Invalid ranking status: {ranking_status}")
 
         self.connection.execute(
             """
-            INSERT INTO advice_rankings (
-                message_id,
+            INSERT INTO advice_readings (
+                reading_id,
                 user_id,
                 session_id,
-                status,
+                chat_message_id,
+                pattern,
+                tension,
                 ranking_json,
-                prompt_version,
-                prompt_sha256,
-                updated_at
+                ranking_status,
+                basis_json,
+                payload_json,
+                advisor_prompt_version,
+                advisor_prompt_sha256,
+                ranker_prompt_version,
+                ranker_prompt_sha256,
+                model_version,
+                created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(message_id) DO UPDATE SET
-                status = excluded.status,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(reading_id) DO UPDATE SET
                 ranking_json = excluded.ranking_json,
-                prompt_version = excluded.prompt_version,
-                prompt_sha256 = excluded.prompt_sha256,
-                updated_at = excluded.updated_at
+                ranking_status = excluded.ranking_status,
+                basis_json = excluded.basis_json,
+                ranker_prompt_version = excluded.ranker_prompt_version,
+                ranker_prompt_sha256 = excluded.ranker_prompt_sha256
             """,
             (
-                message_id,
+                reading_id,
                 user_id,
                 session_id,
-                status,
+                chat_message_id,
+                pattern,
+                tension,
                 ranking_json,
-                prompt_version,
-                prompt_sha256,
-                self._iso_utc(updated_at),
+                ranking_status,
+                basis_json,
+                payload_json,
+                advisor_prompt_version,
+                advisor_prompt_sha256,
+                ranker_prompt_version,
+                ranker_prompt_sha256,
+                model_version,
+                self._iso_utc(created_at),
             ),
         )
 
         self._commit()
 
-    def get_advice_ranking(self, user_id: str, message_id: str) -> dict | None:
+    def get_advice_reading_for_message(
+        self, user_id: str, chat_message_id: str
+    ) -> dict | None:
         row = self.connection.execute(
             """
-            SELECT
-                message_id,
-                session_id,
-                status,
-                ranking_json,
-                prompt_version,
-                prompt_sha256,
-                updated_at
-            FROM advice_rankings
-            WHERE user_id = ? AND message_id = ?
+            SELECT *
+            FROM advice_readings
+            WHERE user_id = ? AND chat_message_id = ?
             """,
-            (user_id, message_id),
+            (user_id, chat_message_id),
         ).fetchone()
 
         return dict(row) if row is not None else None
+
+    def list_advice_readings(self, user_id: str, session_id: str) -> list[dict]:
+        rows = self.connection.execute(
+            """
+            SELECT *
+            FROM advice_readings
+            WHERE user_id = ? AND session_id = ?
+            ORDER BY created_at, reading_id
+            """,
+            (user_id, session_id),
+        ).fetchall()
+
+        return [dict(row) for row in rows]
+
+    def update_advice_ranking(
+        self,
+        user_id: str,
+        reading_id: str,
+        ranking_json: str,
+        ranking_status: str,
+        ranker_prompt_version: str | None,
+        ranker_prompt_sha256: str | None,
+    ) -> None:
+        if ranking_status not in {"ranked", "failed"}:
+            raise ValueError(f"Invalid ranking status: {ranking_status}")
+
+        self.connection.execute(
+            """
+            UPDATE advice_readings
+            SET ranking_json = ?,
+                ranking_status = ?,
+                ranker_prompt_version = ?,
+                ranker_prompt_sha256 = ?
+            WHERE user_id = ? AND reading_id = ?
+            """,
+            (
+                ranking_json,
+                ranking_status,
+                ranker_prompt_version,
+                ranker_prompt_sha256,
+                user_id,
+                reading_id,
+            ),
+        )
+
+        self._commit()
 
     def append_message(
         self,
@@ -1297,7 +1401,10 @@ class SQLiteStore(
                 user_id,
                 role,
                 text,
-                created_at
+                created_at,
+                prompt_version,
+                prompt_sha256,
+                model_version
             FROM chat_messages
             WHERE user_id = ? AND session_id = ?
             ORDER BY created_at, message_id
