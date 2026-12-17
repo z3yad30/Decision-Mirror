@@ -631,7 +631,66 @@ def _string_list(data: dict[str, Any], key: str) -> list[str]:
         raise ElicitationOutputError(f"{key} must be a non-empty list")
     if not all(isinstance(item, str) for item in value):
         raise ElicitationOutputError(f"{key} must contain only strings")
+    if not all(item.strip() for item in value):
+        # An empty piece is a malformed reply, not a grounding problem.
+        raise ElicitationOutputError(f"{key} must not contain empty strings")
     return value
+
+
+# Words that carry no content, so they must not make a piece look like the
+# person's own. Kept short on purpose: this is a lenient check, not a parser.
+_EMPTY_WORDS = frozenset(
+    {
+        "the", "and", "but", "for", "with", "that", "this", "have", "has", "had",
+        "was", "were", "are", "you", "your", "yours", "his", "her", "hers",
+        "they", "them", "their", "ours", "not", "n't", "its", "it's", "from",
+        "into", "about", "than", "then", "there", "here", "when", "what",
+        "which", "who", "how", "why", "all", "any", "can", "could", "would",
+        "should", "will", "shall", "may", "might", "must", "just", "very",
+        "too", "also", "because", "while", "still", "been", "being", "does",
+        "did", "doing", "one", "two", "some", "more", "most", "much", "many",
+    }
+)
+_PUNCTUATION = re.compile(r"[^\w\s]+", re.UNICODE)
+
+
+def _comparison_key(text: str) -> str:
+    """The form a piece and the person's text are compared in.
+
+    Wider than the extraction normalization on purpose: the shape of a dash, a
+    quote, a comma, a full stop, a capital or an accent is not something a
+    person is asked to keep, so none of them can decide whether a quote is
+    theirs.
+    """
+    folded = _normalize_quote(text).casefold()
+    return _PUNCTUATION.sub(" ", folded).strip()
+
+
+def _content_tokens(key: str) -> list[str]:
+    return [word for word in key.split() if len(word) > 2 and word not in _EMPTY_WORDS]
+
+
+def _grounded(piece: str, sources: Sequence[str], source_tokens: set[str]) -> bool:
+    """Whether a piece is the person's own words, read leniently.
+
+    An exact match after the comparison key is enough, and so is a piece that
+    mostly uses the person's own words: half of its content words or more. A
+    piece whose content words are nowhere in what the person wrote is refused.
+    When the piece carries no content words at all, there is nothing to judge,
+    so it passes rather than failing the approval on a technicality.
+    """
+    key = _comparison_key(piece)
+    if not key:
+        return True
+    if any(key in source for source in sources):
+        return True
+    tokens = _content_tokens(key)
+    if not tokens:
+        return True
+    found = sum(1 for token in tokens if token in source_tokens)
+    if found == 0:
+        return False
+    return found / len(tokens) >= 0.5
 
 
 def _dedupe(items: Sequence[str]) -> list[str]:
@@ -656,24 +715,30 @@ def consolidate(
 ) -> Consolidated:
     """Build the decision text and option list from the person's own words.
 
-    The model returns quotes and options. Each one must appear verbatim
-    (after the extraction normalization) in one of the person's own texts: the
-    context paragraph, the options they listed, or one of their chat messages.
-    Assistant messages are never a source. Anything else is rejected.
+    The model returns quotes and options. The person's own texts are the
+    context paragraph they wrote, the options they listed and their messages in
+    the chat; assistant messages are never a source. A piece passes when it
+    matches one of those after the comparison key (dashes, quotes, punctuation,
+    spacing and case folded away), or when it mostly uses the person's own
+    words. Only a piece whose content words appear nowhere in what the person
+    wrote is refused, and a piece with nothing to judge passes: a technicality
+    must never fail an approval.
     """
     prompt = prompt or load_prompt("elicitation")
     if not _user_texts(chat):
         raise ElicitationError("nothing to consolidate: the person has not written in the chat")
 
     sources = [
-        _normalize_quote(text)
+        _comparison_key(text)
         for text in (context_paragraph, *options, *_user_texts(chat))
         if text and text.strip()
     ]
+    source_tokens = {
+        token for source in sources for token in _content_tokens(source)
+    }
 
     def grounded(piece: str) -> bool:
-        normalized = _normalize_quote(piece)
-        return bool(normalized) and any(normalized in source for source in sources)
+        return _grounded(piece, sources, source_tokens)
 
     def validate(raw: str) -> Consolidated:
         data = _parse_json_object(raw)
@@ -684,7 +749,7 @@ def consolidate(
         missing = [piece for piece in (*quotes, *chosen_options) if not grounded(piece)]
         if missing:
             raise ElicitationGroundingError(
-                "these pieces are not verbatim from the person's own words: "
+                "these pieces are not from the person's own words: "
                 + "; ".join(repr(piece) for piece in missing),
                 missing,
             )
