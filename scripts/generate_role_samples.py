@@ -1309,9 +1309,24 @@ class OfflineReplies:
         self.asked = 0
 
     def __call__(self, messages) -> str:
-        payload = json.loads(messages[-1]["content"])
+        # A rejected reply adds plain text as the newest message, so the payload
+        # is the newest user message that parses as JSON.
+        payload = next(
+            json.loads(message["content"])
+            for message in reversed(messages)
+            if message.get("role") == "user"
+            and message["content"].lstrip().startswith("{")
+        )
         mode = payload.get("mode")
         if mode == "next_turn":
+            options = payload.get("options") or []
+            answered = sum(
+                1 for turn in payload.get("chat", []) if turn.get("role") == "user"
+            )
+            if self.asked < len(options) and not payload.get("wrap_up"):
+                question = f"What draws you to {options[self.asked]}?"
+                self.asked += 1
+                return json.dumps({"action": "ask", "question": question})
             if payload.get("wrap_up"):
                 said = next(
                     (
@@ -1626,6 +1641,16 @@ DECIDING_ITEMS: dict[str, list[str]] = {
     "advice": SHEET_ITEMS["advice"],
     "description": SHEET_ITEMS["description"],
 }
+# 4D item 9: one recorded-only column on the advice rows. It is a human rating,
+# not a rule the code enforces, so it is in no pass rule and in no deciding list.
+EXTRA_COLUMNS: dict[str, list[str]] = {
+    "advice": ["connection_not_stated"],
+}
+EXTRA_COLUMN_HELP = {
+    "connection_not_stated": (
+        "contains a connection the person did not state (yes/no)"
+    ),
+}
 PASS_RULES: dict[str, str] = {
     "question": "items 1-8 all Yes (9 and 10 recorded only)",
     "consolidation": "C1-C4 all Yes",
@@ -1647,7 +1672,7 @@ def _review_columns() -> list[str]:
     items = [
         item
         for kind in ("question", "consolidation", "ready", "advice", "description")
-        for item in SHEET_ITEMS[kind]
+        for item in [*SHEET_ITEMS[kind], *EXTRA_COLUMNS.get(kind, [])]
     ]
     return [
         "sample_id",

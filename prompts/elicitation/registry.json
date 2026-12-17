@@ -40,6 +40,16 @@
       "created": "2026-12-17",
       "placeholder": false,
       "summary": "One thing at a time, build on the last answer, and ask early about who else the decision carries. Everything else is v0.3."
+    },
+    {
+      "version": "v0.5",
+      "file": "v0.5.md",
+      "sha256": "b1a10529743191752f2078e16cea122ca99d8a4e82d1b39072cee296d9f1e9a7",
+      "status": "draft",
+      "parent": "v0.4",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "Every listed option is asked about before the closing line, the people the person named are asked about in the first two questions, a fact that only an earlier decision carries is introduced as such, and the joined second ask (\"..., and how ...\") is refused. Everything else is v0.4."
     }
   ]
 }

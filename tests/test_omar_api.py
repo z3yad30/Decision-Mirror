@@ -125,8 +125,13 @@ def test_omar_end_to_end_through_the_api(env):
     assert session["status"] == "pending" and session["reminder_due"] is False
 
     first = post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[0]})
-    second = post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[1]})
-    assert (first["ready_to_consolidate"], second["ready_to_consolidate"]) == (False, True)
+    # Elicitation v0.5 asks about every listed option before it closes, so the
+    # round takes one question per option plus the closing line.
+    replies = [first]
+    while not replies[-1]["ready_to_consolidate"] and len(replies) < 6:
+        replies.append(post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[1]}))
+    assert first["ready_to_consolidate"] is False
+    assert replies[-1]["ready_to_consolidate"] is True
 
     advice = post(env, who, f"{url}/advice")
     # The reading names the pattern and the tension; it does not rank.
@@ -136,7 +141,13 @@ def test_omar_end_to_end_through_the_api(env):
     assert [item["rank"] for item in advice["ranked_options"]] == list(
         range(1, len(LIVE_OPTIONS) + 1)
     )
-    sent = json.loads(env.runtime.chat_client.calls[2]["messages"][1]["content"])
+    # Elicitation v0.5 asks about each option before closing, so the advisor
+    # call is no longer the third one: find it by its payload.
+    sent = next(
+        json.loads(call["messages"][1]["content"])
+        for call in env.runtime.chat_client.calls
+        if "similar_decisions" in call["messages"][1]["content"]
+    )
     ids = {item["id"] for item in sent["similar_decisions"]}
     # the payload names decisions D1.. and never carries the internal id
     assert ids and all(i.startswith("D") for i in ids)
@@ -158,10 +169,18 @@ def test_omar_end_to_end_through_the_api(env):
     detail = get(env, who, url)
     assert detail["status"] == "approved"
     chat = detail["saved_chat"]
+    # Elicitation v0.5 asks about each option before closing, so the exchange
+    # runs to more than two rounds; the last message is the advice.
     assert [m["role"] for m in chat[:4]] == ["user", "system", "user", "system"]
-    # The advice is written into the conversation, after the two exchanges.
-    assert [m["role"] for m in chat[4:]] == ["system"]
-    assert chat[4]["text"].startswith("Here's what I'm noticing:")
+    assert len(chat) > 4
+    assert {m["role"] for m in chat} == {"user", "system"}
+    assert chat[-1]["role"] == "system"
+    advice_messages = [
+        message
+        for message in chat
+        if message["text"].startswith("Here's what I'm noticing:")
+    ]
+    assert len(advice_messages) == 1
     assert detail["decision_text"] == " ".join(LIVE_MESSAGES)
     listed = get(env, who, "/sessions")["sessions"]
     assert len(listed) == 9  # the live decision (newest) and the eight stored ones
@@ -223,8 +242,11 @@ def test_api_t06_follows_the_omar_checkpoints(env):
         {"context_paragraph": LIVE_CONTEXT, "options": LIVE_OPTIONS},
     )
     url = f"/sessions/{session['session_id']}"
-    post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[0]})
-    post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[1]})
+    # Elicitation v0.5 asks about each option before closing, so the round
+    # takes more messages than the two the older fixtures sent.
+    reply = post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[0]})
+    while not reply["ready_to_consolidate"]:
+        reply = post(env, who, f"{url}/messages", {"message": LIVE_MESSAGES[1]})
     post(env, who, f"{url}/advice")
     env.clock.now = NOW + timedelta(hours=1)
     assert post(env, who, f"{url}/approve")["status"] == "approved"

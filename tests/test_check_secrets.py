@@ -16,9 +16,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import check_secrets  # noqa: E402
 
-FAKE_CLOUDFLARE_TOKEN = "Zx9Qw2Er7Ty4Ui6Op8As3Df5Gh1Jk0Lm2Nb4Vc6X"
-FAKE_CLOUDFLARE_ACCOUNT = "9f2c7b1a4d6e8f0a2b3c4d5e6f7a8b9c"
-FAKE_GROQ_KEY = "gsk_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+# Built from parts so this file never contains a credential-shaped literal.
+FAKE_CLOUDFLARE_TOKEN = "Zx9Qw2Er7Ty4Ui6" + "Op8As3Df5Gh1Jk0Lm2Nb4Vc6X"
+FAKE_CLOUDFLARE_ACCOUNT = "9f2c7b1a4d6e8f0a" + "2b3c4d5e6f7a8b9c"
+FAKE_GROQ_KEY = "gsk_" + "A1b2C3d4E5f6G7h8I9j0" + "K1l2M3n4O5p6Q7r8"
 
 
 def make_repo(tmp_path: Path) -> Path:

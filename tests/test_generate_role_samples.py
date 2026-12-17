@@ -774,7 +774,16 @@ def test_the_question_guard_sample_wraps_up_with_the_models_own_line(gen):
         payloads = []
 
         def complete(self, messages, **kwargs):
-            self.payloads.append(json.loads(messages[-1]["content"]))
+            # A rejected reply adds plain text as the newest message; the
+            # payload is the newest user message that parses as JSON.
+            self.payloads.append(
+                next(
+                    json.loads(message["content"])
+                    for message in reversed(messages)
+                    if message.get("role") == "user"
+                    and message["content"].lstrip().startswith("{")
+                )
+            )
             return json.dumps(
                 {"action": "ready", "reply": "That is enough. One moment while I write it."}
             )
@@ -1076,3 +1085,22 @@ def test_nothing_is_redrawn_when_every_sample_is_accepted(gen, runs_dir):
         role="describer", source="synthetic", client=refuse, delay=0, runs_dir=runs_dir
     )
     assert (run_dir / "samples.jsonl").read_text(encoding="utf-8") == before
+
+
+def test_the_sheet_has_the_stage_6_connection_column_and_no_rule_for_it(gen, tmp_path):
+    """4D item 9: one recorded-only column, left to the human reviewer."""
+    from scripts.generate_role_samples import (  # noqa: PLC0415
+        DECIDING_ITEMS,
+        EXTRA_COLUMNS,
+        PASS_RULES,
+        SHEET_ITEMS,
+        _review_columns,
+    )
+
+    columns = _review_columns()
+    assert "connection_not_stated" in columns
+    assert "connection_not_stated" not in DECIDING_ITEMS["advice"]
+    assert "connection_not_stated" not in PASS_RULES["advice"]
+    assert "connection_not_stated" in EXTRA_COLUMNS["advice"]
+    # It sits with the advice items, not among the question or ready items.
+    assert SHEET_ITEMS["advice"] == [f"item_A{index}" for index in range(1, 7)]

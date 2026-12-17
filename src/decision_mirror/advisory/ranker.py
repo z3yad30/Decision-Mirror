@@ -14,11 +14,12 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from decision_mirror.advisory.labels import label_hits
 from decision_mirror.advisory.prompt_registry import LoadedPrompt, load_prompt
 from decision_mirror.common.json_reply import loads_object
 from decision_mirror.common.llm import ChatClient
 
-RANKER_PROMPT_VERSION = "v0.1"
+RANKER_PROMPT_VERSION = "v0.2"
 MAX_SENTENCE_WORDS = 30
 MAX_JUSTIFICATION_SENTENCES = 2
 
@@ -56,6 +57,24 @@ JUDGMENT_CONSTRUCTIONS = (
     r"\b(?:is|was) the (?:right|wrong|smart|wise|foolish|obvious) (?:thing|move|call|choice)\b",
     r"\b(?:good|bad) (?:decision|call|move)\b",
 )
+# A justification has to name one way the option fits and one way it strains
+# (4D item 8). These are the plain words that carry each half; the sentence is
+# refused when one half is missing, which is what "only a fit, no strain" means
+# in a deterministic check.
+FIT_MARKERS = (
+    r"\bfit(?:s)?\b", r"\bmatch(?:es)?\b", r"\bsuit(?:s)?\b",
+    r"\balign(?:s)?\b", r"\bdraws?\b", r"\bserves?\b", r"\bprotects?\b",
+    r"\bgives? (?:you|them)\b", r"\bkeeps?\b", r"\bsettles?\b",
+)
+STRAIN_MARKERS = (
+    r"\bstrain(?:s|ed)?\b", r"\bcost(?:s)?\b", r"\bweigh(?:s)?\b",
+    r"\btension\b", r"\brisk(?:s)?\b", r"\bfriction\b", r"\bpulls?\b",
+    r"\bclash(?:es)?\b", r"\bpresses?\b", r"\bunsure\b", r"\bunclear\b",
+    r"\bhard\b", r"\bforces?\b", r"\bconstrains?\b", r"\bwhile\b",
+    r"\bbut\b", r"\byet\b",
+)
+_FIT = tuple(re.compile(item, re.IGNORECASE) for item in FIT_MARKERS)
+_STRAIN = tuple(re.compile(item, re.IGNORECASE) for item in STRAIN_MARKERS)
 _ADVICE = tuple(re.compile(item, re.IGNORECASE) for item in ADVICE_CONSTRUCTIONS)
 _JUDGMENT = tuple(re.compile(item, re.IGNORECASE) for item in JUDGMENT_CONSTRUCTIONS)
 _SPACE = re.compile(r"\s+")
@@ -88,9 +107,18 @@ def build_payload(
     options: Sequence[str],
     advice_payload: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """The evidence the Ranker sees: the same objects as the reading, no more."""
+    """The evidence the Ranker sees: the same objects as the reading, no more.
+
+    The reading itself travels too (its pattern and its tension), so a ranking
+    cannot contradict the reading it belongs to.
+    """
+    reading = advice_payload.get("reading") or {}
     return {
         "context": context,
+        "reading": {
+            "pattern": str(reading.get("pattern") or ""),
+            "tension": str(reading.get("tension") or ""),
+        },
         "options": list(options),
         "history": dict(advice_payload.get("history") or {}),
         "tendencies": list(advice_payload.get("tendencies") or ()),
@@ -208,6 +236,11 @@ def validate_ranking(
         phrase = _first_hit(_ADVICE, prose, sources)
         if phrase is not None:
             problems.append(f"{label} gives advice: {phrase!r}")
+        labels = label_hits(justification)
+        if labels:
+            problems.append(
+                f"{label} uses a trait label: {labels[0]!r}; say it in plain words"
+            )
         if _DIGIT.search(prose) or _TRAIT_ID.search(prose):
             problems.append(f"{label} must not use numbers or trait ids")
         sentences = [

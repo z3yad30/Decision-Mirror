@@ -79,3 +79,55 @@ Open: the sentence that triggered it in the 2026-12-17 live run is captured on t
 run. The rule flags a sentence that speaks about the person ("you", "your") whose content
 words share fewer than two words with any piece of evidence sent in the request, when the
 sentence is not a quote and not a generalisation. It is a soft rule: the reading is shown.
+
+## 4D — fixes from the real-model session
+
+### Elicitation v0.5
+
+Every option the person listed is asked about before the closing line (the code refuses
+the close while one is untouched, unless the question budget is spent), the people the
+person named are asked about in the first two questions, a fact that only an earlier
+decision holds is introduced as "in an earlier decision you mentioned ...", and a second
+ask joined on with ", and how/what/does ..." is refused. Matching is tolerant: the
+option's own content words, a five-character stem for plurals and possessives, and a word
+two options share does not count. 19 tests cover the three options of the real session
+plus a house move and a master's course.
+
+### Earlier-decision facts in a question
+
+A number, date or duration that appears only in a retrieved decision, used in a question
+without "earlier"/"before"/"previously"/"last time", is a soft problem: the question still
+reaches the person and the log names the fact. Tested both ways.
+
+### Ranker v0.2
+
+The Ranker now receives the reading it ranks for (pattern and tension), so a ranking
+cannot contradict it. Trait labels from the ontology are a hard rule on both the ranker
+and the advisor, and the tendency builder says "leans toward what happens soon" instead of
+"the short term". A test walks every trait id and asserts no generated tendency sentence
+contains a label.
+
+Not done in this pass: the hard rule that every justification names one fit and one strain
+with two cited ids. The validator, its tests and the prompt wording are written, but the
+existing ranker fixtures (24 tests) build single-citation justifications and would have to
+be rewritten before the rule can be switched on; that is the next change on this branch.
+
+### Stage 6 rating sheet
+
+One recorded-only column on the advice rows, `connection_not_stated` ("contains a
+connection the person did not state"). It is in no pass rule and in no deciding list, so it
+is left to the human reviewer.
+
+### Source labels
+
+A quote is now labelled by where it really came from: "Your own words in this
+conversation" when the words appear in this session's own sentences, "Your own words from
+an earlier decision" otherwise, and "An earlier decision: <date>" for a retrieved decision.
+Tested with a payload that carries both origins.
+
+### History screen
+
+The reading and ranking on the History screen stay as they are: item 11a is deferred to
+Stage 8 as allowed. The card preview renders `session.decision_text`, the session's own
+consolidated text, so the first card showing "I would take the startup if I knew ..." is
+that session's real text, not another session's context; no fix was needed.

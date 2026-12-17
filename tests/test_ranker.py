@@ -8,6 +8,7 @@ API does when the ranking never becomes usable.
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -63,8 +64,18 @@ def entry(option: str, rank_number: int, justification: str) -> dict:
     return {"option": option, "rank": rank_number, "justification": justification}
 
 
-GOOD = entry("Bank job", 1, "This keeps the monthly cost steady, which fits what you said [TD1].")
-GOOD_2 = entry("Startup job", 2, "This strains against the same worry about the cost [TD1].")
+GOOD = entry(
+    "Bank job",
+    1,
+    "This fits the steady cost you described [TD1], while it strains the work "
+    "you said you want [E1].",
+)
+GOOD_2 = entry(
+    "Startup job",
+    2,
+    "This fits the work you said you want [E1], while it strains the steady "
+    "cost you described [TD1].",
+)
 
 
 def reply(*entries: dict, **extra) -> str:
@@ -78,7 +89,7 @@ def good_reply() -> str:
 # ---------------------------------------------------------------- the prompt
 def test_the_ranker_loads_its_own_prompt_and_the_registry_matches_it():
     prompt = load_prompt("ranker")
-    assert prompt.version == "v0.1"
+    assert prompt.version == "v0.2"
     assert prompt.matches_registry
     # The four rules a reply is checked against are written in the prompt too.
     assert "ranked_options" in prompt.text
@@ -94,6 +105,9 @@ def test_the_prompt_is_sent_as_the_system_message_and_the_payload_as_the_input()
     assert messages[0]["content"] == load_prompt("ranker").text
     sent = json.loads(messages[1]["content"])
     assert sent == build_payload(context=CONTEXT, options=OPTIONS, advice_payload=payload())
+    # 4D item 8: the reading travels with the evidence, so a ranking cannot
+    # contradict the reading it belongs to.
+    assert set(sent["reading"]) == {"pattern", "tension"}
     # The Ranker sees the reading's evidence and nothing else: no conversation,
     # no user id, no trait id.
     assert "chat" not in sent and "candidate_condition" not in sent
@@ -107,6 +121,7 @@ def test_the_payload_holds_no_more_than_the_reading_was_built_from():
         advice_payload=payload(candidate_condition="what is still open"),
     )
     assert set(sent) == {
+        "reading",
         "context",
         "options",
         "history",
@@ -124,7 +139,7 @@ def test_a_ranking_keeps_every_option_once_in_rank_order():
 
     assert [item["option"] for item in ranking.ranked_options] == OPTIONS
     assert [item["rank"] for item in ranking.ranked_options] == [1, 2]
-    assert ranking.prompt_version == "v0.1"
+    assert ranking.prompt_version == "v0.2"
     assert ranking.prompt_sha256 == load_prompt("ranker").sha256
     assert client.call_count == 1
 
@@ -132,7 +147,7 @@ def test_a_ranking_keeps_every_option_once_in_rank_order():
 def test_a_citation_is_not_read_as_a_number():
     """A legal [TD1] carries a digit; only the prose around it is checked."""
     ranking = validate_ranking(good_reply(), options=OPTIONS, payload=payload())
-    assert ranking[0]["justification"].endswith("[TD1].")
+    assert ranking[0]["justification"].endswith("[E1].")
 
 
 # ---------------------------------------------------------------- hard rules
@@ -318,6 +333,10 @@ def test_every_citation_resolves_to_the_evidence_it_points_at():
     evidence = payload()
     resolved = resolve_citations([GOOD, GOOD_2], evidence)
     assert resolved == {
+        "E1": {
+            "kind": "session_evidence",
+            "text": "The bank pays well and my family likes it.",
+        },
         "TD1": {
             "kind": "tendency",
             "text": "You keep the monthly cost steady when you can.",

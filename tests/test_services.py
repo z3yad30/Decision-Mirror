@@ -647,22 +647,28 @@ def reply(**data):
 def test_send_message_uses_the_real_elicitation_role(env):
     user_id = make_user()
     session = make_session(user_id)
+    # Elicitation v0.5 refuses the closing line while a listed option has no
+    # earlier question, so the round asks about "Accept" and "Decline" first.
     client = configure_chat(
         env,
         [
             reply(action="ask", question="What is making this hard right now?"),
+            reply(action="ask", question="What draws you to accepting the role?"),
+            reply(action="ask", question="What would declining cost you?"),
             reply(action="ready", reply=CLOSING),
         ],
     )
     request = SendMessageRequest(message="I want more time with my family.")
 
     first = services.send_message(user_id, session.session_id, request)
-    second = services.send_message(user_id, session.session_id, request)
+    services.send_message(user_id, session.session_id, request)
+    services.send_message(user_id, session.session_id, request)
+    fourth = services.send_message(user_id, session.session_id, request)
 
     assert first.assistant_message.text == "What is making this hard right now?"
     assert first.ready_to_consolidate is False
-    assert second.assistant_message.text == CLOSING
-    assert second.ready_to_consolidate is True
+    assert fourth.assistant_message.text == CLOSING
+    assert fourth.ready_to_consolidate is True
     sent = json.loads(client.calls[1]["messages"][1]["content"])
     assert [turn["role"] for turn in sent["chat"]] == ["user", "assistant", "user"]
     assert sent["context_paragraph"] == OPEN.context_paragraph

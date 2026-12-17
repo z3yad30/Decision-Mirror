@@ -25,14 +25,17 @@ def ranking_json(payload: dict) -> str:
     options = list(payload.get("options") or ())
     entries = []
     for index, option in enumerate(options, start=1):
-        citation = ids[(index - 1) % len(ids)]
+        # 4D item 8: each justification names one fit and one strain, each
+        # backed by a different id.
+        fit = ids[(index - 1) % len(ids)]
+        strain = ids[index % len(ids)] if len(ids) > 1 else fit
         entries.append(
             {
                 "option": option,
                 "rank": index,
                 "justification": (
-                    "The person's own account of this points the same way "
-                    f"[{citation}]."
+                    f"This option fits what the person said [{fit}], while it "
+                    f"costs them in the way the evidence shows [{strain}]."
                 ),
             }
         )
@@ -41,4 +44,9 @@ def ranking_json(payload: dict) -> str:
 
 def ranking_reply(messages) -> str:
     """A ``FakeChatClient`` reply for the Ranker role."""
-    return ranking_json(json.loads(messages[-1]["content"]))
+    payload = next(
+        json.loads(m["content"])
+        for m in reversed(messages)
+        if m.get("role") == "user" and m["content"].lstrip().startswith("{")
+    )
+    return ranking_json(payload)

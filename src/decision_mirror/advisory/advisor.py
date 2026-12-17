@@ -33,6 +33,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from decision_mirror.advisory.labels import label_hits
 from decision_mirror.advisory.prompt_registry import load_prompt
 from decision_mirror.app.schemas import AdviceResponse, RankedOption
 from decision_mirror.common.config import Settings
@@ -131,6 +132,7 @@ RULES: dict[str, str] = {
     "raised_option": SOFT,
     "satisfy_wording": SOFT,
     "supported_by_parts": SOFT,
+    "trait_label": HARD,
     "repeated_sentence": SOFT,
 }
 
@@ -810,6 +812,14 @@ def check_advice(
                 )
 
     whole = f"{data['pattern']}\n{data['tension']}"
+    # 4D item 8: a reading never names a trait label. The person reads plain
+    # words about what they do, not the ontology's names for it.
+    labels = label_hits(whole)
+    if labels:
+        problems.add(
+            "trait_label",
+            f"the reading uses a trait label ({labels[0]}); say it in plain words",
+        )
     quotes = [q.strip() for q in _QUOTED.findall(whole)]
     trimmed = {q: q.strip(" \t\n,.;:!?") for q in quotes}
     verbatim = [q for q in quotes if trimmed[q] and trimmed[q].lower() in person_text]

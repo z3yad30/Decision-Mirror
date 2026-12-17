@@ -221,6 +221,26 @@ def chat_replies():
 
     return [
         json.dumps({"action": "ask", "question": "What matters most to you about this outline?"}),
+        # Elicitation v0.5 refuses the closing line while a listed option has
+        # no earlier question, so the script asks about each one first.
+        json.dumps(
+            {
+                "action": "ask",
+                "question": "What draws you to returning to the outline?",
+            }
+        ),
+        json.dumps(
+            {
+                "action": "ask",
+                "question": "What would starting a new outline give you?",
+            }
+        ),
+        json.dumps(
+            {
+                "action": "ask",
+                "question": "What would gathering more notes first change?",
+            }
+        ),
         json.dumps({"action": "ready", "reply": "That is enough for me. Give me a moment and I will put it together."}),
         advice_reply,
         ranking_reply,

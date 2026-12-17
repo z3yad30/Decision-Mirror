@@ -71,7 +71,12 @@ def test_next_turn_uses_the_registered_prompt_and_reports_its_version():
 
 def test_next_turn_sends_the_chat_as_json_data():
     client = FakeChatClient([READY])
-    chat = chat_with_answer()
+    chat = [
+        {"role": "system", "text": "What draws you to the startup job?"},
+        {"role": "user", "text": "Mostly money. I have a family to support."},
+        {"role": "system", "text": "What would staying in your current job cost you?"},
+        {"role": "user", "text": "The work I want."},
+    ]
 
     next_turn(client, context_paragraph=CONTEXT, options=OPTIONS, chat=chat)
 
@@ -80,8 +85,10 @@ def test_next_turn_sends_the_chat_as_json_data():
     assert sent["context_paragraph"] == CONTEXT
     assert sent["options"] == OPTIONS
     assert sent["chat"] == [
-        {"role": "assistant", "text": GOOD_QUESTION},
+        {"role": "assistant", "text": "What draws you to the startup job?"},
         {"role": "user", "text": "Mostly money. I have a family to support."},
+        {"role": "assistant", "text": "What would staying in your current job cost you?"},
+        {"role": "user", "text": "The work I want."},
     ]
 
 

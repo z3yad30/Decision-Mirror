@@ -19,6 +19,7 @@ it takes the session's text as arguments and returns plain values.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -28,6 +29,8 @@ from decision_mirror.advisory.prompt_registry import LoadedPrompt, load_prompt
 from decision_mirror.common.json_reply import loads_object
 from decision_mirror.advisory.constants import ADVICE_OPENING
 from decision_mirror.common.llm import ChatClient, Message
+
+logger = logging.getLogger(__name__)
 
 # Same normalization the extraction grounding check uses (whitespace, curly
 # quotes). Imported, not copied, so the two checks cannot drift apart.
@@ -88,6 +91,138 @@ _POLITE_OPENER = re.compile(
     r"(?:tell\s+me|walk\s+me\s+through|describe|explain|share|say\s+more)\b",
     re.IGNORECASE,
 )
+
+
+# A second ask joined on with a comma and "and": one question mark, two things
+# asked. "What matters most, and how would your family react?"
+_JOINED_ASK = re.compile(
+    r",\s*and\s+(?:how|what|why|when|where|who|whom|whose|which|does|do|did|"
+    r"is|are|was|were|would|could|can|will|has|have|had)\b",
+    re.IGNORECASE,
+)
+_OPTION_STOPWORDS = {
+    "the", "a", "an", "and", "or", "of", "to", "for", "with", "in", "on", "at",
+    "my", "our", "your", "their", "his", "her", "its", "this", "that", "these",
+    "those", "it", "them", "stay", "go", "be", "do", "get", "take", "make",
+}
+
+
+def joined_ask(question: str) -> bool:
+    """True when one question mark hides a second ask joined on with "and"."""
+    return bool(_JOINED_ASK.search(question or ""))
+
+
+def _option_words(option: str) -> set[str]:
+    words = {
+        word
+        for word in re.findall(r"[a-z0-9']+", (option or "").lower())
+        if len(word) >= 3 and word not in _OPTION_STOPWORDS
+    }
+    return words
+
+
+def asks_about(
+    question: str, option: str, other_options: Sequence[str] = ()
+) -> bool:
+    """Whether one question refers to one option, tolerantly but specifically.
+
+    The option is free text the person wrote, so the match is by word, not by
+    phrase: a question refers to the option when it uses one of the option's
+    own content words, or a word that starts the same way ("trial" against
+    "trials", "company" against "company's"). Words the option shares with
+    another option ("startup" in both "take the startup offer" and "ask the
+    startup for a trial") do not count, because a question that mentions them
+    has not told the two options apart. Plural and possessive forms are covered
+    by the five-character stem; a synonym is not, which is the price of a check
+    that never invents a match.
+    """
+    words = _option_words(option)
+    if not words:
+        return True  # nothing distinctive to look for; do not block a close
+    shared: set[str] = set()
+    for other in other_options:
+        if other and other != option:
+            shared |= _option_words(other)
+    distinctive = words - shared or words
+    asked = {
+        word
+        for word in re.findall(r"[a-z0-9']+", (question or "").lower())
+    }
+    stems = {word[:5] for word in asked if len(word) >= 3}
+    return any(word in asked or word[:5] in stems for word in distinctive)
+
+
+def uncovered_options(
+    questions: Sequence[str], options: Sequence[str]
+) -> list[str]:
+    """The options no earlier question of this round refers to."""
+    return [
+        option
+        for option in options
+        if option
+        and not any(
+            asks_about(question, option, other_options=options)
+            for question in questions
+        )
+    ]
+
+
+def questions_in_round_text(chat: Sequence[Any]) -> list[str]:
+    """The questions the assistant has asked since the last reading."""
+    asked: list[str] = []
+    for turn in chat:
+        if _turn_role(turn) == "user":
+            continue
+        text = _turn_text(turn).strip()
+        if text.startswith(ADVICE_OPENING):
+            asked = []
+            continue
+        if text.endswith("?"):
+            asked.append(text)
+    return asked
+
+
+_NUMBER = re.compile(
+    r"\b(?:\d+(?:[.,]\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve)[\s-]*(?:day|days|week|weeks|month|months|year|years|"
+    r"hour|hours|minute|minutes)\b|\b\d{4}\b|\b\d+%",
+    re.IGNORECASE,
+)
+_EARLIER_MARKER = re.compile(r"\b(?:earlier|before|previously|last time)\b", re.IGNORECASE)
+
+
+def facts_only_in_earlier_decisions(
+    question: str,
+    *,
+    context_paragraph: str = "",
+    chat: Sequence[Any] = (),
+    similar_past_decisions: Sequence[Any] | None = None,
+) -> list[str]:
+    """Numbers, dates and durations the question uses that only a past decision holds.
+
+    The person's context and their own messages in this conversation are theirs;
+    a fact that appears only in a retrieved decision is something they said in
+    another conversation, so a question may use it only while saying where it
+    comes from ("in an earlier decision you mentioned ...").
+    """
+    here = " ".join(
+        [context_paragraph or "", *(_turn_text(turn) for turn in chat)]
+    ).casefold()
+    earlier = " ".join(
+        str(item.get("text") if isinstance(item, dict) else item)
+        for item in (similar_past_decisions or ())
+    ).casefold()
+    if not earlier:
+        return []
+    stray: list[str] = []
+    for match in _NUMBER.finditer(question or ""):
+        fact = match.group(0).strip().casefold()
+        if fact in here or fact not in earlier:
+            continue
+        stray.append(match.group(0).strip())
+    if stray and _EARLIER_MARKER.search(question or ""):
+        return []
+    return stray
 
 
 def is_closed_question(question: str) -> bool:
@@ -260,6 +395,11 @@ def _check_question(question: Any) -> str:
         raise ElicitationOutputError(
             "question must contain exactly one question mark (one question per turn)"
         )
+    if joined_ask(question):
+        raise ElicitationOutputError(
+            "question asks two things: drop the second ask joined on with "
+            "'and' and ask one thing at a time"
+        )
     if is_closed_question(question):
         raise ElicitationOutputError(
             "question is a yes/no question; ask an open question"
@@ -371,8 +511,9 @@ def next_turn(
     has_user_message = bool(_user_texts(chat))
     asked = questions_in_round(chat)
     wrap_up = has_user_message and asked >= max_questions
+    earlier_questions = questions_in_round_text(chat)
 
-    def validate(raw: str) -> NextTurn:
+    def validate(raw: str, *, final: bool = False) -> NextTurn:
         data = _parse_json_object(raw)
         action = data.get("action")
         if action == "ready":
@@ -383,6 +524,22 @@ def next_turn(
             if not has_user_message:
                 raise ElicitationOutputError(
                     "ready is not allowed before the person has answered a question"
+                )
+            untouched = uncovered_options(earlier_questions, options)
+            if untouched and not wrap_up:
+                message = (
+                    "an option the person listed has not been asked about yet: "
+                    + "; ".join(untouched[:3])
+                    + ". Ask about it instead of closing"
+                )
+                if not final:
+                    raise ElicitationOutputError(message)
+                # The budget is not spent and the retry still closed: keep the
+                # person's turn moving rather than fail it, and say so.
+                logger.warning(
+                    "Elicitation closed with %s option(s) never asked about: %s",
+                    len(untouched),
+                    "; ".join(untouched[:3]),
                 )
             return NextTurn(
                 True,
@@ -401,9 +558,22 @@ def next_turn(
                     "enough questions have been asked; reply ready with your "
                     "own closing line"
                 )
-            return NextTurn(
-                False, _check_question(data["question"]), prompt.version, prompt.sha256
+            question = _check_question(data["question"])
+            stray = facts_only_in_earlier_decisions(
+                question,
+                context_paragraph=context_paragraph,
+                chat=chat,
+                similar_past_decisions=similar_past_decisions,
             )
+            if stray:
+                # 4D item 7: soft. The question still goes to the person, and
+                # the log names the fact so the prompt can be judged on it.
+                logger.warning(
+                    "Elicitation used a fact that only an earlier decision "
+                    "holds, without saying so: %s",
+                    ", ".join(stray[:3]),
+                )
+            return NextTurn(False, question, prompt.version, prompt.sha256)
         raise ElicitationOutputError('action must be "ask" or "ready"')
 
     messages = _build_messages(
@@ -416,7 +586,40 @@ def next_turn(
         similar_past_decisions,
         wrap_up,
     )
-    return _call_with_retries(client, messages, NEXT_TURN_TEMPERATURE, validate, retries)
+    # The loop is written out here rather than shared with _call_with_retries so
+    # the joined-ask rule can give way on the last attempt: a person waiting for
+    # a reply is worse off with no question at all.
+    last_error: ElicitationOutputError | None = None
+    for attempt in range(retries + 1):
+        final = attempt == retries
+        raw = client.complete(messages, temperature=NEXT_TURN_TEMPERATURE)
+        try:
+            return validate(raw, final=final)
+        except ElicitationOutputError as exc:
+            if final and "asks two things" in str(exc):
+                question = str(
+                    (_parse_json_object(raw).get("question") or "")
+                ).strip()
+                logger.warning(
+                    "Elicitation asked two things after one retry; the question "
+                    "was used anyway so the person still gets a reply"
+                )
+                return NextTurn(
+                    False, question, prompt.version, prompt.sha256
+                )
+            last_error = exc
+            messages = messages + [
+                {"role": "assistant", "content": raw},
+                {
+                    "role": "user",
+                    "content": (
+                        f"Your reply was rejected: {exc}. Reply again with only "
+                        "the corrected JSON object."
+                    ),
+                },
+            ]
+    assert last_error is not None
+    raise last_error
 
 
 # --- consolidate -----------------------------------------------------------------

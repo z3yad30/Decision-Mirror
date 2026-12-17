@@ -168,9 +168,11 @@ def test_omar_end_to_end_through_the_services(world):
         user_id, session.session_id, SendMessageRequest(message=LIVE_MESSAGES[0])
     )
     assert first.ready_to_consolidate is False
-    second = services.send_message(
-        user_id, session.session_id, SendMessageRequest(message=LIVE_MESSAGES[1])
-    )
+    second = first
+    while not second.ready_to_consolidate:
+        second = services.send_message(
+            user_id, session.session_id, SendMessageRequest(message=LIVE_MESSAGES[1])
+        )
     assert second.ready_to_consolidate is True
 
     # 5. Advice: a reading, then a ranking of every option, citing only
@@ -180,10 +182,22 @@ def test_omar_end_to_end_through_the_services(world):
     assert advice.ranking_status == "ranked"
     assert sorted(item.option for item in advice.ranked_options) == sorted(LIVE_OPTIONS)
     assert [item.rank for item in advice.ranked_options] == [1, 2, 3]
-    payload = json.loads(world.chat.calls[2]["messages"][1]["content"])
+    advice_call = next(
+        call
+        for call in world.chat.calls
+        if "similar_decisions" in call["messages"][1]["content"]
+    )
+    payload = json.loads(advice_call["messages"][1]["content"])
     assert payload["history"]["level"] == "established"
-    assert "user_id" not in world.chat.calls[2]["messages"][1]["content"]
-    ranker_payload = json.loads(world.chat.calls[3]["messages"][1]["content"])
+    assert "user_id" not in advice_call["messages"][1]["content"]
+    ranker_payload = json.loads(
+        next(
+            call["messages"][1]["content"]
+            for call in world.chat.calls
+            if "session_evidence" in call["messages"][1]["content"]
+            and "chat" not in call["messages"][1]["content"]
+        )
+    )
     assert "chat" not in ranker_payload
     # Every citation in the ranking resolves to evidence that was sent.
     from decision_mirror.advisory.ranker import citations_in, resolve_citations

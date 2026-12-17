@@ -745,12 +745,24 @@ def _basis_from_payload(
                 cited=str(item.get("id")) in cited,
             )
         )
+    # 4D item 10: a quote is labelled by where it really came from. The same
+    # tendency can carry words from this conversation and words from an earlier
+    # decision, so the label is decided per quote, not per tendency.
+    conversation = " ".join(
+        str(item.get("text") or "")
+        for item in payload.get("session_evidence") or ()
+    ).casefold()
     for tendency in payload.get("tendencies") or ():
         for quote in tendency.get("supporting_quotes") or ():
+            from_here = bool(quote) and str(quote).casefold() in conversation
             basis.append(
                 AdviceBasis(
                     id=str(tendency.get("id")),
-                    label="Your own words from an earlier decision",
+                    label=(
+                        "Your own words in this conversation"
+                        if from_here
+                        else "Your own words from an earlier decision"
+                    ),
                     text=str(quote),
                     cited=str(tendency.get("id")) in cited,
                 )

@@ -109,9 +109,11 @@ def test_the_reading_is_stored_with_the_payload_it_was_built_from(client):
     reading_call = next(call for call in chat.calls if not _is_ranker_call(call))
     stored = json.loads(rows[0]["payload_json"])
     assert stored == _ranker_payload(reading_call)
-    assert set(_ranker_payload(chat.calls[-1])) < set(stored)
+    # The Ranker's payload is the reading's own payload plus the reading
+    # itself (4D item 8), so everything it carries is stored with the reading.
+    assert set(_ranker_payload(chat.calls[-1])) - {"reading"} < set(stored)
     assert rows[0]["advisor_prompt_version"] == "v1.1"
-    assert rows[0]["ranker_prompt_version"] == "v0.1"
+    assert rows[0]["ranker_prompt_version"] == "v0.2"
     assert rows[0]["model_version"] == "test-model"
     assert rows[0]["ranking_status"] == "ranked"
 

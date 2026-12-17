@@ -70,6 +70,25 @@ def say(title: str, payload=None) -> None:
         print(text)
 
 
+def last_json_message(messages):
+    """The last message that is the role's JSON payload.
+
+    A rejected reply adds the role's own output as an assistant message and a
+    plain-text correction as the newest message, so the payload is the newest
+    *user* message that parses as JSON.
+    """
+    import json as _json
+
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        try:
+            return _json.loads(message["content"])
+        except (ValueError, KeyError, TypeError):
+            continue
+    raise ValueError("no JSON payload in the messages")
+
+
 class ScriptedReplies:
     """Stand-in for the model, answering from the payload each role sends.
 
@@ -87,18 +106,30 @@ class ScriptedReplies:
         "Who else is affected by this choice, and how?",
     )
 
+    @staticmethod
+    def _option_question(option: str) -> str:
+        """A question that names one option, so v0.5 counts it as covered."""
+        return f"What draws you to {option}?"
+
     def __init__(self) -> None:
         self.asked = 0
 
     ANSWERS_BEFORE_READY = 3
 
     def __call__(self, messages) -> str:
-        payload = json.loads(messages[-1]["content"])
+        payload = last_json_message(messages)
         mode = payload.get("mode")
         if mode == "next_turn":
             answered = sum(
                 1 for turn in payload.get("chat", []) if turn.get("role") == "user"
             )
+            options = payload.get("options") or []
+            # Elicitation v0.5 refuses the closing line while a listed option
+            # has no earlier question, so the demo asks about each one first.
+            if self.asked < len(options):
+                question = self._option_question(options[self.asked])
+                self.asked += 1
+                return json.dumps({"action": "ask", "question": question})
             if answered >= self.ANSWERS_BEFORE_READY:
                 last = next(
                     (turn["text"] for turn in reversed(payload.get("chat", []))

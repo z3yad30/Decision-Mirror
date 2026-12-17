@@ -23,8 +23,9 @@ WORDING: dict[TraitId, dict[str, str]] = {
         "high": "leans toward taking risk",
     },
     TraitId.T02: {
-        "low": "leans toward the short term",
-        "high": "leans toward the long term",
+        # Plain words, not the ontology's "short-term"/"long-term" labels.
+        "low": "leans toward what happens soon",
+        "high": "leans toward what happens later",
     },
     TraitId.T03: {
         "low": "weighs other people's interests first",

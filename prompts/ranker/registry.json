@@ -10,6 +10,16 @@
       "created": "2026-12-17",
       "placeholder": false,
       "summary": "Ranks the options against the same evidence the reading uses: every option once, ranks 1..n, each justification one or two sentences with at least one citation to an id that was sent. Describes fit, never commands, never judges, never uses a number."
+    },
+    {
+      "version": "v0.2",
+      "file": "v0.2.md",
+      "sha256": "5e80048509e09ae4a5e5f577af956d0b39b8f8de0194a34b1e7f56d507af0301",
+      "status": "draft",
+      "parent": "v0.1",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "The Ranker receives the reading it ranks for, every justification carries one fit and one strain each with its own citation, and no trait label may appear. Everything else is v0.1."
     }
   ]
 }

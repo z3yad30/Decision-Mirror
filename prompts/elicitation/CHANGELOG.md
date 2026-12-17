@@ -22,3 +22,11 @@
   a trait, a score or how much evidence there is.
 
 - **v0.4 - draft:** Three rules from a real session on 4bd110f: one thing at a time (no second question mark, no joined asks), build the next question on a word from the last answer, and ask in the first two questions who else the decision carries.
+- **v0.5 - draft:** Three rules from a real session on ec54400: every option
+  the person listed must be asked about before the closing line (the code
+  refuses the closing line while one is untouched), the people the person named
+  as affected are asked about in the first two questions, and a fact that
+  appears only in `similar_past_decisions` is introduced as "in an earlier
+  decision you mentioned ..." or left out. The validator also refuses a second
+  ask joined on with ", and how/what/does ...", which carried one question mark
+  but asked two things.
