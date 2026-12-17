@@ -32,6 +32,7 @@ type MockSession = {
   decision_date: string;
   status: "pending" | "approved" | "rejected";
   reminder_due: boolean;
+  needs_retry: boolean;
   approval_date: string | null;
   saved_chat: ChatMessage[];
 };
@@ -54,6 +55,7 @@ const initialSession: MockSession = {
   decision_date: "2026-12-01T10:00:00Z",
   status: "pending",
   reminder_due: false,
+  needs_retry: false,
   approval_date: null,
   saved_chat: [
     {
@@ -476,6 +478,7 @@ function getSessionSummary(session: MockSession) {
     decision_date: session.decision_date,
     status: session.status,
     reminder_due: session.reminder_due,
+    needs_retry: session.needs_retry,
   };
 }
 
@@ -550,6 +553,7 @@ export const handlers = [
       decision_date: now,
       status: "pending",
       reminder_due: false,
+      needs_retry: false,
       approval_date: null,
       // Chat.tsx renders its own welcome message, so a new session starts empty.
       saved_chat: [],
@@ -712,6 +716,9 @@ export const handlers = [
       session_id: session.session_id,
       status: session.status,
       approval_date: approvalDate,
+      extraction_ok: true,
+      embedding_ok: true,
+      needs_retry: false,
     });
   }),
 

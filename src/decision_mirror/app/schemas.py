@@ -151,6 +151,11 @@ class SessionActionResponse(BaseModel):
     session_id: str
     status: SessionStatus
     approval_date: datetime | None = None
+    # What approval actually did, so the screen can say "saved, but the profile
+    # was not updated" instead of a flat success.
+    extraction_ok: bool | None = None
+    embedding_ok: bool | None = None
+    needs_retry: bool = False
 
 
 class SessionSummary(BaseModel):
@@ -163,6 +168,7 @@ class SessionSummary(BaseModel):
     decision_date: datetime
     status: SessionStatus
     reminder_due: bool
+    needs_retry: bool = False
 
 
 class SessionDetailResponse(SessionSummary):

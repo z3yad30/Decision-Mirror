@@ -352,6 +352,7 @@ def _summary_fields(session: DecisionRecord, now: datetime) -> dict[str, Any]:
         "decision_date": session.decision_date,
         "status": session.status,
         "reminder_due": is_reminder_due(session, now, _settings),
+        "needs_retry": session.retry_flag,
     }
 
 
@@ -753,10 +754,20 @@ def approve(
         )
     if session.status == SessionStatus.PENDING:
         _consolidate_decision_text(session)
-    _approval_pipeline.approve(user_id, session.decision_id)
+    outcome = _approval_pipeline.approve(user_id, session.decision_id)
     _forget_backfill_failure(user_id)
-    _refresh_profile_description(user_id)
-    return _action_response(user_id, session_id)
+    # The paragraph is built from the profile, so it is only rewritten when the
+    # extraction that feeds the profile actually succeeded.
+    if outcome.extraction_ok:
+        _refresh_profile_description(user_id)
+    response = _action_response(user_id, session_id)
+    return response.model_copy(
+        update={
+            "extraction_ok": outcome.extraction_ok,
+            "embedding_ok": outcome.embedding_ok,
+            "needs_retry": outcome.retry_flag,
+        }
+    )
 
 
 def reject(

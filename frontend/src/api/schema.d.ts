@@ -479,6 +479,15 @@ export interface components {
         SessionActionResponse: {
             /** Approval Date */
             approval_date?: string | null;
+            /** Embedding Ok */
+            embedding_ok?: boolean | null;
+            /** Extraction Ok */
+            extraction_ok?: boolean | null;
+            /**
+             * Needs Retry
+             * @default false
+             */
+            needs_retry: boolean;
             /** Session Id */
             session_id: string;
             status: components["schemas"]["SessionStatus"];
@@ -498,6 +507,11 @@ export interface components {
             decision_text: string;
             /** Name */
             name?: string | null;
+            /**
+             * Needs Retry
+             * @default false
+             */
+            needs_retry: boolean;
             /** Options */
             options?: string[] | null;
             /** Reminder Due */
@@ -533,6 +547,11 @@ export interface components {
             decision_text: string;
             /** Name */
             name?: string | null;
+            /**
+             * Needs Retry
+             * @default false
+             */
+            needs_retry: boolean;
             /** Options */
             options?: string[] | null;
             /** Reminder Due */

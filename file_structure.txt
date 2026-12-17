@@ -2,6 +2,8 @@ Decision-Mirror/
 |-- .vscode/  # Workspace editor settings
 |   `-- settings.json
 |-- data/  # Gold, raw, and processed datasets
+|   |-- database/
+|   |   `-- .gitignore
 |   |-- gold/
 |   |   |-- CHECKSUMS.txt
 |   |   |-- edge_cases_v1.0.json
@@ -43,6 +45,8 @@ Decision-Mirror/
 |   |   |-- chapter3_corrected.md
 |   |   |-- results_tables.md
 |   |   `-- traceability_table.md
+|   |-- review/
+|   |   `-- PR54_LLM_review.md
 |   |-- tasks/
 |   |   |-- task-1-project-analysis/
 |   |   |   |-- .gitkeep
@@ -93,14 +97,16 @@ Decision-Mirror/
 |   |   |   |-- 02_task5_handoff.md
 |   |   |   |-- task5_brief.md.pdf
 |   |   |   `-- task5_schedule.md.pdf
-|   |   `-- task-6-roles/
-|   |       |-- advisor_rubric.md
-|   |       |-- describer_rubric.md
-|   |       |-- f3_role_samples.md
-|   |       |-- question_style_checklist.md
-|   |       |-- retrieval_model_choice.md
-|   |       |-- retrieval_model_comparison_results.json
-|   |       `-- retrieval_threshold.md
+|   |   |-- task-6-roles/
+|   |   |   |-- advisor_rubric.md
+|   |   |   |-- describer_rubric.md
+|   |   |   |-- f3_role_samples.md
+|   |   |   |-- question_style_checklist.md
+|   |   |   |-- retrieval_model_choice.md
+|   |   |   |-- retrieval_model_comparison_results.json
+|   |   |   `-- retrieval_threshold.md
+|   |   `-- task-8-finalize/
+|   |       `-- omar_real_run.md
 |   `-- PROJECT_GUIDE.md
 |-- evaluation/  # Evaluation outputs and results
 |   |-- comparisons/
@@ -211,14 +217,23 @@ Decision-Mirror/
 |   |   |-- components/
 |   |   |   |-- ui/
 |   |   |   |   `-- button.tsx
+|   |   |   |-- AdviceCard.tsx
+|   |   |   |-- ApiStatusBanner.tsx
 |   |   |   |-- DecisionScenes.tsx
+|   |   |   |-- EvidenceHighlight.tsx
 |   |   |   |-- PrivacyNotice.tsx
 |   |   |   |-- ReminderCard.tsx
+|   |   |   |-- ThemeToggle.tsx
 |   |   |   |-- TraitCard.tsx
+|   |   |   |-- TraitRing.tsx
 |   |   |   `-- TraitTimeline.tsx
 |   |   |-- data/
 |   |   |   `-- quiz_content_v1.json
 |   |   |-- lib/
+|   |   |   |-- evidenceSegments.ts
+|   |   |   |-- journey.ts
+|   |   |   |-- normalize.ts
+|   |   |   |-- traits.ts
 |   |   |   `-- utils.ts
 |   |   |-- mocks/
 |   |   |   |-- browser.ts
@@ -227,6 +242,8 @@ Decision-Mirror/
 |   |   |   |-- Chat.tsx
 |   |   |   |-- Dashboard.tsx
 |   |   |   |-- History.tsx
+|   |   |   |-- Intro.tsx
+|   |   |   |-- Login.tsx
 |   |   |   |-- NewSession.tsx
 |   |   |   |-- Quiz.tsx
 |   |   |   `-- SignUp.tsx
@@ -248,15 +265,25 @@ Decision-Mirror/
 |   |-- advisor/
 |   |   |-- CHANGELOG.md
 |   |   |-- registry.json
-|   |   `-- v0.1.md
+|   |   |-- v0.1.md
+|   |   |-- v0.2.md
+|   |   |-- v0.3.md
+|   |   |-- v0.4.md
+|   |   |-- v0.5.md
+|   |   |-- v0.6.md
+|   |   |-- v0.7.md
+|   |   |-- v0.8.md
+|   |   `-- v0.9.md
 |   |-- describer/
 |   |   |-- CHANGELOG.md
 |   |   |-- registry.json
-|   |   `-- v0.1.md
+|   |   |-- v0.1.md
+|   |   `-- v0.2.md
 |   |-- elicitation/
 |   |   |-- CHANGELOG.md
 |   |   |-- registry.json
-|   |   `-- v0.1.md
+|   |   |-- v0.1.md
+|   |   `-- v0.2.md
 |   `-- extraction/
 |       |-- legacy/
 |       |   |-- README.md
@@ -312,6 +339,7 @@ Decision-Mirror/
 |   |-- make_synthetic_users.py
 |   |-- measure_latency.py
 |   |-- run_extraction.py
+|   |-- run_omar_real.py
 |   `-- update_file_structure.py
 |-- src/  # Decision Mirror application source
 |   `-- decision_mirror/
@@ -343,7 +371,8 @@ Decision-Mirror/
 |       |   |-- payloads.py
 |       |   |-- pipeline.py
 |       |   |-- prompt_loader.py
-|       |   `-- validation.py
+|       |   |-- validation.py
+|       |   `-- verbatim.py
 |       |-- profiling/
 |       |   |-- __init__.py
 |       |   |-- aggregation.py
@@ -371,6 +400,7 @@ Decision-Mirror/
 |   |   |-- describer_profiles.json
 |   |   `-- retrieval_labels.json
 |   |-- .gitkeep
+|   |-- omar_support.py
 |   |-- test_account_deletion.py
 |   |-- test_advisor.py
 |   |-- test_aggregation.py
@@ -398,11 +428,17 @@ Decision-Mirror/
 |   |-- test_llm_client.py
 |   |-- test_measure_latency.py
 |   |-- test_models.py
+|   |-- test_omar_api.py
+|   |-- test_pr54_stage1.py
+|   |-- test_profile_description.py
 |   |-- test_prompt_leakage.py
 |   |-- test_prompt_loader.py
 |   |-- test_quiz_content.py
 |   |-- test_quiz_scoring.py
 |   |-- test_rate_limit_data_loss.py
+|   |-- test_reading_and_profile_text.py
+|   |-- test_reading_grounding.py
+|   |-- test_reference_scenario_omar.py
 |   |-- test_retrieval.py
 |   |-- test_retry_backoff.py
 |   |-- test_role_prompt_registry.py
@@ -418,7 +454,8 @@ Decision-Mirror/
 |   |-- test_storage_migration.py
 |   |-- test_supplementary.py
 |   |-- test_synthetic.py
-|   `-- test_user_isolation.py
+|   |-- test_user_isolation.py
+|   `-- test_verbatim_evidence.py
 |-- .env.example
 |-- .gitattributes
 |-- .gitignore

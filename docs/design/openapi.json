@@ -661,6 +661,33 @@
             ],
             "title": "Approval Date"
           },
+          "embedding_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embedding Ok"
+          },
+          "extraction_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction Ok"
+          },
+          "needs_retry": {
+            "default": false,
+            "title": "Needs Retry",
+            "type": "boolean"
+          },
           "session_id": {
             "title": "Session Id",
             "type": "string"
@@ -712,6 +739,11 @@
               }
             ],
             "title": "Name"
+          },
+          "needs_retry": {
+            "default": false,
+            "title": "Needs Retry",
+            "type": "boolean"
           },
           "options": {
             "anyOf": [
@@ -819,6 +851,11 @@
               }
             ],
             "title": "Name"
+          },
+          "needs_retry": {
+            "default": false,
+            "title": "Needs Retry",
+            "type": "boolean"
           },
           "options": {
             "anyOf": [

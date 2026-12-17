@@ -339,9 +339,19 @@ def build_payload(
         "required_sentences": [],
         # The person's own answers in this session, oldest first. The reading
         # quotes these, not a summary of them.
+        # The store keeps "user" and "system"; the prompt speaks of "assistant"
+        # turns and looks for an earlier reading in one of them, so anything that
+        # is not the person is mapped to assistant, as elicitation does.
         "chat": [
             {
-                "role": turn["role"] if isinstance(turn, Mapping) else getattr(turn, "role", ""),
+                "role": (
+                    "user"
+                    if (
+                        turn["role"] if isinstance(turn, Mapping) else getattr(turn, "role", "")
+                    )
+                    == "user"
+                    else "assistant"
+                ),
                 "text": turn["text"] if isinstance(turn, Mapping) else getattr(turn, "text", ""),
             }
             for turn in chat
@@ -721,12 +731,17 @@ def validate_advice(
     # 5. quotes are allowed, but only the person's own words and only once:
     #    the reading has to earn them by saying something they did not say.
     whole = f"{data['pattern']}\n{data['tension']}"
-    session_text = " ".join([*(session_text or ()), *(person_words or ())]).lower()
+    # The person's own words: the context paragraph, the options and their chat
+    # turns. Kept in its own name so the sequences below are not unpacked into
+    # single characters.
+    person_text = " ".join(
+        [*(session_text or ()), *(person_words or ())]
+    ).lower()
     quotes = [q.strip() for q in _QUOTED.findall(whole)]
     trimmed = {q: q.strip(" \t\n,.;:!?") for q in quotes}
-    verbatim = [q for q in quotes if trimmed[q] and trimmed[q].lower() in session_text]
+    verbatim = [q for q in quotes if trimmed[q] and trimmed[q].lower() in person_text]
     for quoted in quotes:
-        if quoted and trimmed[quoted].lower() not in session_text:
+        if quoted and trimmed[quoted].lower() not in person_text:
             errors.append(
                 "the reading quotes words the person never wrote: "
                 f"{quoted[:60]!r}"
