@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-ROLES = ("elicitation", "advisor", "describer")
+ROLES = ("elicitation", "advisor", "describer", "ranker")
 STATUSES = ("draft", "frozen")
 PROMPTS_ROOT = Path(__file__).resolve().parents[3] / "prompts"
 

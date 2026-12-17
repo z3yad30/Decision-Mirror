@@ -216,10 +216,13 @@ def advice_reply(messages):
 
 
 def chat_replies():
-    """Replies for one live decision: two questions, advice, consolidation."""
+    """Replies for one live decision: questions, advice, ranking, consolidation."""
+    from tests.ranker_support import ranking_reply
+
     return [
         json.dumps({"action": "ask", "question": "What matters most to you about this outline?"}),
         json.dumps({"action": "ready", "reply": "That is enough for me. Give me a moment and I will put it together."}),
         advice_reply,
+        ranking_reply,
         json.dumps({"quotes": list(LIVE_MESSAGES), "options": list(LIVE_OPTIONS)}),
     ]

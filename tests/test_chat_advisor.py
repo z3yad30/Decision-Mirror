@@ -31,6 +31,8 @@ from decision_mirror.profiling.aggregation import compute_profile
 from decision_mirror.profiling.self_consistency import compute_t06
 from decision_mirror.retrieval.embedder import FakeEmbedder
 
+from tests.ranker_support import ranking_reply
+
 SETTINGS = Settings()
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
 PASSWORD = "correct-horse-battery"
@@ -208,7 +210,9 @@ def signed_in_session(client):
 
 
 def test_advice_endpoint_returns_the_real_advisor_not_the_placeholder(client):
-    api.set_runtime(make_runtime([advice_reply(NO_EVIDENCE_PATTERN)]))
+    api.set_runtime(
+        make_runtime([advice_reply(NO_EVIDENCE_PATTERN), ranking_reply])
+    )
     headers, session_id = signed_in_session(client)
 
     response = client.post(f"/sessions/{session_id}/advice", headers=headers)
@@ -217,8 +221,8 @@ def test_advice_endpoint_returns_the_real_advisor_not_the_placeholder(client):
     body = response.json()
     assert body["pattern"] == NO_EVIDENCE_PATTERN
     assert "Placeholder" not in json.dumps(body)
-    # A reading carries no ranking.
-    assert body["ranked_options"] == []
+    # Stage 4.3: the reading does not rank; the Ranker ranks afterwards.
+    assert [item["option"] for item in body["ranked_options"]] == list(OPTIONS)
 
 
 def test_advice_endpoint_answers_503_when_the_model_reply_is_unusable(client):

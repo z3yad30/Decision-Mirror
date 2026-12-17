@@ -55,8 +55,8 @@ def test_chat_reaches_the_ready_signal(demo):
     assert "That is enough. Give me a moment and I will write up" in out
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: demo asserts a ranked advice shape")
 def test_advice_ranks_every_option(demo):
+    """Stage 4.3: the demo's advice carries one ranking of every option."""
     _, out = demo
     advice = out.split("=== Advice ===", 1)[1].split("=== Approved", 1)[0]
     ranked = json.loads(advice)["ranked_options"]

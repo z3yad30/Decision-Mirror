@@ -114,6 +114,10 @@ class ScriptedReplies:
             return json.dumps({"action": "ask", "question": question})
         if mode == "consolidate":
             return self._consolidated(payload)
+        if "chat" not in payload:
+            # The Ranker's payload has no conversation: it ranks the options
+            # against the same evidence and may only cite what it was sent.
+            return self._ranking(payload)
         return self._advice(payload)
 
     @staticmethod
@@ -128,6 +132,25 @@ class ScriptedReplies:
             {"quotes": said, "options": payload.get("options", [])},
             ensure_ascii=False,
         )
+
+    @staticmethod
+    def _ranking(payload) -> str:
+        """Rank the options once each, citing an id that was sent."""
+        ids = [item["id"] for item in payload.get("tendencies") or ()]
+        ids += [item["id"] for item in payload.get("session_evidence") or ()]
+        ids += [item["id"] for item in payload.get("similar_decisions") or ()]
+        ranked = [
+            {
+                "option": option,
+                "rank": rank,
+                "justification": (
+                    "The person's own account of this points the same way "
+                    f"[{ids[(rank - 1) % len(ids)]}]."
+                ),
+            }
+            for rank, option in enumerate(payload.get("options") or (), start=1)
+        ]
+        return json.dumps({"ranked_options": ranked}, ensure_ascii=False)
 
     @staticmethod
     def _advice(payload) -> str:

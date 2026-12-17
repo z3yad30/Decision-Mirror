@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from decision_mirror.advisory.prompt_registry import (
+    ROLES as REGISTRY_ROLES,
     PromptRegistryError,
     load_prompt,
 )
@@ -39,7 +40,7 @@ def freezer():
 @pytest.fixture
 def prompts_root(tmp_path):
     root = tmp_path / "prompts"
-    for role in ROLES:
+    for role in REGISTRY_ROLES:
         directory = root / role
         directory.mkdir(parents=True)
         text = f"{role} prompt text, draft one\n"

@@ -22,6 +22,8 @@ from decision_mirror.extraction.llm_client import MockClient
 from decision_mirror.profiling.aggregation import compute_profile
 from decision_mirror.retrieval.embedder import FakeEmbedder
 
+from tests.ranker_support import ranking_reply
+
 SETTINGS = Settings()
 PASSWORD = "correct-horse-battery"
 
@@ -85,7 +87,7 @@ def app_client(tmp_path, monkeypatch):
             }
         )
     ]
-    client = FakeChatClient(replies * 4)
+    client = FakeChatClient([*replies, ranking_reply] * 4)
     api.set_runtime(
         Runtime(
             extraction_client=MockClient(),
@@ -162,7 +164,7 @@ def test_the_running_app_sends_this_users_own_quotes_and_no_other_users_text(app
     client, chat = app_client
     owner = _register(client, "owner@example.com")
     other = _register(client, "other@example.com")
-    chat.replies = [CONSOLIDATION, ADVICE] * 6
+    chat.replies = [CONSOLIDATION, ADVICE, ranking_reply] * 6
 
     _approve_one_session(client, owner)
     _approve_one_session(client, other)
@@ -171,7 +173,13 @@ def test_the_running_app_sends_this_users_own_quotes_and_no_other_users_text(app
     response = client.post(f"/sessions/{session['session_id']}/advice", headers=owner["headers"])
     assert response.status_code == 200, response.text
 
-    payload = json.loads(chat.calls[-1]["messages"][1]["content"])
+    # The Ranker runs after the reading, so the last call is the ranking; the
+    # payload under test is the reading's, which is the last one carrying chat.
+    payload = next(
+        json.loads(call["messages"][1]["content"])
+        for call in reversed(chat.calls)
+        if "chat" in json.loads(call["messages"][1]["content"])
+    )
     quotes = [
         quote
         for item in payload["tendencies"]
@@ -187,7 +195,7 @@ def test_the_running_app_sends_this_users_own_quotes_and_no_other_users_text(app
 def test_no_trait_id_reaches_the_model(app_client):
     client, chat = app_client
     owner = _register(client, "owner2@example.com")
-    chat.replies = [CONSOLIDATION, ADVICE] * 6
+    chat.replies = [CONSOLIDATION, ADVICE, ranking_reply] * 6
     _approve_one_session(client, owner)
     session = _open_session(client, owner["headers"])
     client.post(f"/sessions/{session['session_id']}/advice", headers=owner["headers"])

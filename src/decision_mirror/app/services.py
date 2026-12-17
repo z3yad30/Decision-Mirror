@@ -19,6 +19,7 @@ from decision_mirror.common.models import (
     TraitObservation,
 )
 from decision_mirror.app.schemas import (
+    RankedOption,
     AdviceBasis,
     AdviceResponse,
     ApproveRequest,
@@ -58,8 +59,10 @@ from decision_mirror.app.roles import (
     Describer,
     Elicitation,
     FindRelevant,
+    Ranker,
     StubAdvisor,
     StubElicitation,
+    StubRanker,
 )
 from decision_mirror.quiz.content import load_quiz
 from decision_mirror.retrieval.retrieval import RelevantDecision, RetrievedTrait
@@ -119,6 +122,7 @@ _HISTORY_DAYS = {"30d": 30, "90d": 90, "1y": 365}
 _approval_pipeline: ApprovalPipeline | None = None
 _elicitation: Elicitation = StubElicitation()
 _advisor: Advisor = StubAdvisor()
+_ranker: Ranker = StubRanker()
 _clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 _settings: Settings = Settings()
 _find_relevant: FindRelevant | None = None
@@ -301,6 +305,7 @@ def configure_services(
     approval_pipeline: ApprovalPipeline | None = None,
     elicitation: Elicitation | None = None,
     advisor: Advisor | None = None,
+    ranker: Ranker | None = None,
     describer: Describer | None = None,
     find_relevant: FindRelevant | None = None,
     clock: Callable[[], datetime] | None = None,
@@ -313,11 +318,12 @@ def configure_services(
     ``describer`` left out means no model description: ``get_profile`` returns
     the fallback sentence and the scores are unaffected.
     """
-    global _approval_pipeline, _elicitation, _advisor, _find_relevant
+    global _approval_pipeline, _elicitation, _advisor, _ranker, _find_relevant
     global _clock, _settings, _describer
     _approval_pipeline = approval_pipeline
     _elicitation = elicitation or StubElicitation()
     _advisor = advisor or StubAdvisor()
+    _ranker = ranker or StubRanker()
     _find_relevant = find_relevant
     _clock = clock or (lambda: datetime.now(timezone.utc))
     _settings = settings or Settings()
@@ -648,6 +654,43 @@ def _advice_basis(user_id: str) -> list[AdviceBasis]:
     return basis[:8]
 
 
+def _advice_payload_for(
+    session: DecisionRecord, profile: dict, relevant: list, store: Any
+) -> dict:
+    """The payload the Advisor was given, rebuilt with the same function.
+
+    The Ranker must rank against exactly the evidence the reading used, so the
+    two roles cannot disagree about what was sent (Stage 4.3).
+    """
+    from decision_mirror.advisory.advisor import (
+        assess_history,
+        build_payload,
+        reading_inputs,
+    )
+
+    context = session.context_paragraph or session.decision_text
+    options = list(session.options or [])
+    chat = store.list_chat_messages(session.user_id, session.session_id)
+    person_words = [
+        message.get("text") or ""
+        for message in chat
+        if message.get("role") == "user"
+    ]
+    reading = reading_inputs(context=context, options=options, person_words=person_words)
+    t06 = compute_t06(store.list_sessions(session.user_id), _settings)
+    return build_payload(
+        context=context,
+        options=options,
+        profile=profile,
+        t06=t06,
+        similar=relevant,
+        history=assess_history(profile, _settings),
+        chat=chat,
+        reading=reading,
+        observations=store.list_user_observations(session.user_id),
+    )
+
+
 def _advise(user_id: str, session: DecisionRecord) -> AdviceResponse:
     """Ask the advisor for one reading of this session."""
     if not session.options:
@@ -665,9 +708,17 @@ def _advise(user_id: str, session: DecisionRecord) -> AdviceResponse:
         }
         relevant = [item for item in found if item.decision_id in owned]
         advice = _advisor.advise(session, profile, relevant)
-        # Say what the ranking rests on, so the advice can be read against the
-        # words it came from instead of on trust.
-        return advice.model_copy(update={"basis": _advice_basis(user_id)})
+        # The Ranker works from the same evidence the reading was built from,
+        # so the two cannot disagree about what was sent (Stage 4.3).
+        payload = _advice_payload_for(session, profile, relevant, store)
+        ranking = _ranker.rank(session, list(session.options or []), payload)
+        ranked = [RankedOption(**item) for item in ranking]
+        return advice.model_copy(
+            update={
+                "ranked_options": ranked,
+                "basis": _advice_basis(user_id),
+            }
+        )
     except RoleUnavailableError:
         raise
     except Exception as error:

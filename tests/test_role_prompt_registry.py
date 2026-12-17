@@ -18,7 +18,7 @@ from decision_mirror.advisory.prompt_registry import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = ("elicitation", "advisor", "describer")
+ROLES = ("elicitation", "advisor", "describer", "ranker")
 
 
 def sha(text: str) -> str:
@@ -413,6 +413,6 @@ def test_no_role_prompt_is_frozen_in_c2():
         assert load_prompt(role, allow_placeholder=True).status != "frozen"
 
 
-def test_module_lists_the_three_roles_and_two_statuses():
+def test_module_lists_the_roles_and_two_statuses():
     assert registry.ROLES == ROLES
     assert registry.STATUSES == ("draft", "frozen")

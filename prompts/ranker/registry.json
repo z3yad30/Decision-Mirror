@@ -1,0 +1,15 @@
+{
+  "role": "ranker",
+  "prompts": [
+    {
+      "version": "v0.1",
+      "file": "v0.1.md",
+      "sha256": "7da69b2081e75084236caf8285cda6d03af58da17ea9e947f2aeb4957baeef9d",
+      "status": "draft",
+      "parent": null,
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "Ranks the options against the same evidence the reading uses: every option once, ranks 1..n, each justification one or two sentences with at least one citation to an id that was sent. Describes fit, never commands, never judges, never uses a number."
+    }
+  ]
+}

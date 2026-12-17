@@ -17,3 +17,11 @@ fake model client, so they are the payload the app builds, not a hand-written
 sketch. Each tendency now carries quotes from its own trait's observations and
 no quote is repeated under two tendencies; `stability` is keyed by the tendency
 id (`TD1`..), so no trait id appears anywhere in the payload.
+
+- `ranker_example.json` - one Ranker call (prompt v0.1) from the same real app
+  path (`services.get_advice` -> `ChatRanker` -> `advisory.ranker.rank`), with a
+  capturing fake model client: the exact input object, the model reply, and the
+  `ranked_options` the API returned. `history.level` is `few_decisions`, so
+  `stability` is empty (the T06 tier is still hidden) and the tendencies carry
+  no supporting quote, because every quote it could show is already one of the
+  three `similar_decisions` and is not repeated.

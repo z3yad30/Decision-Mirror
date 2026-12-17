@@ -1,0 +1,128 @@
+{
+  "note": "One Ranker call from the running app: services.get_advice -> ChatRanker -> advisory.ranker.rank. The model client is a fake that answers from the payload.",
+  "session": {
+    "context": "I am deciding whether to return to one project outline after comparing notes from earlier attempts, or to start a new outline.",
+    "options": [
+      "Return to the outline",
+      "Start a new outline",
+      "Gather more notes first"
+    ],
+    "messages": [
+      "I compared my notes from earlier attempts and the old outline still holds up.",
+      "I would rather finish one outline than start over."
+    ],
+    "history_level": "few_decisions"
+  },
+  "ranker_prompt_version": "v0.1",
+  "input": {
+    "context": "I am deciding whether to return to one project outline after comparing notes from earlier attempts, or to start a new outline.",
+    "options": [
+      "Return to the outline",
+      "Start a new outline",
+      "Gather more notes first"
+    ],
+    "history": {
+      "level": "few_decisions"
+    },
+    "tendencies": [
+      {
+        "id": "TD1",
+        "sentence": "leans toward avoiding risk",
+        "evidence": "adequate",
+        "supporting_quotes": []
+      },
+      {
+        "id": "TD2",
+        "sentence": "leans toward the long term",
+        "evidence": "adequate",
+        "supporting_quotes": []
+      },
+      {
+        "id": "TD3",
+        "sentence": "weighs their own interests first",
+        "evidence": "thin",
+        "supporting_quotes": []
+      },
+      {
+        "id": "TD4",
+        "sentence": "takes time before deciding",
+        "evidence": "adequate",
+        "supporting_quotes": []
+      },
+      {
+        "id": "TD5",
+        "sentence": "weighs analysis heavily",
+        "evidence": "adequate",
+        "supporting_quotes": []
+      }
+    ],
+    "stability": {},
+    "similar_decisions": [
+      {
+        "id": "D1",
+        "date": "2026-12-12",
+        "text": "I went back to the course I had already started rather than beginning a new one."
+      },
+      {
+        "id": "D2",
+        "date": "2026-12-12",
+        "text": "I replaced the aging screen with a refurbished unit after testing samples, since the saving covered the risk."
+      },
+      {
+        "id": "D3",
+        "date": "2026-12-12",
+        "text": "I took the smaller workshop room after comparing several lease terms, because the monthly cost stays manageable."
+      }
+    ],
+    "session_evidence": [
+      {
+        "id": "E1",
+        "text": "I am deciding whether to return to one project outline after comparing notes from earlier attempts, or to start a new outline."
+      },
+      {
+        "id": "E2",
+        "text": "I compared my notes from earlier attempts and the old outline still holds up."
+      },
+      {
+        "id": "E3",
+        "text": "I would rather finish one outline than start over."
+      }
+    ]
+  },
+  "model_reply": {
+    "ranked_options": [
+      {
+        "option": "Return to the outline",
+        "rank": 1,
+        "justification": "The person's own account of this points the same way [TD1]."
+      },
+      {
+        "option": "Start a new outline",
+        "rank": 2,
+        "justification": "The person's own account of this points the same way [TD2]."
+      },
+      {
+        "option": "Gather more notes first",
+        "rank": 3,
+        "justification": "The person's own account of this points the same way [TD3]."
+      }
+    ]
+  },
+  "returned_by_the_api": [
+    {
+      "option": "Return to the outline",
+      "rank": 1,
+      "justification": "The person's own account of this points the same way [TD1]."
+    },
+    {
+      "option": "Start a new outline",
+      "rank": 2,
+      "justification": "The person's own account of this points the same way [TD2]."
+    },
+    {
+      "option": "Gather more notes first",
+      "rank": 3,
+      "justification": "The person's own account of this points the same way [TD3]."
+    }
+  ]
+}

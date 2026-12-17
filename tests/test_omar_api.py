@@ -131,7 +131,11 @@ def test_omar_end_to_end_through_the_api(env):
     advice = post(env, who, f"{url}/advice")
     # The reading names the pattern and the tension; it does not rank.
     assert advice["pattern"].strip() and advice["tension"].strip()
-    assert advice["ranked_options"] == []
+    # Stage 4.3: the Ranker ranks every option once, in order.
+    assert [item["option"] for item in advice["ranked_options"]] == list(LIVE_OPTIONS)
+    assert [item["rank"] for item in advice["ranked_options"]] == list(
+        range(1, len(LIVE_OPTIONS) + 1)
+    )
     sent = json.loads(env.runtime.chat_client.calls[2]["messages"][1]["content"])
     ids = {item["id"] for item in sent["similar_decisions"]}
     # the payload names decisions D1.. and never carries the internal id

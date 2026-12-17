@@ -25,6 +25,7 @@ from typing import Any, Protocol
 
 from decision_mirror.advisory import advisor as advisor_role
 from decision_mirror.advisory import describer as describer_role
+from decision_mirror.advisory import ranker as ranker_role
 from decision_mirror.advisory import elicitation as chat_elicitation
 from decision_mirror.app.schemas import AdviceResponse, RankedOption
 from decision_mirror.common.config import Settings
@@ -66,6 +67,17 @@ class Advisor(Protocol):
         profile: dict[TraitId, TraitState],
         relevant: list[RelevantDecision],
     ) -> AdviceResponse: ...
+
+
+class Ranker(Protocol):
+    def rank(
+        self,
+        session: DecisionRecord,
+        options: Sequence[str],
+        payload: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Rank ``options`` against the evidence in ``payload``."""
+        ...
 
 
 class SessionLister(Protocol):
@@ -286,6 +298,51 @@ class ChatAdvisor:
             settings=self._settings,
             **self._extra,
         )
+
+
+class ChatRanker:
+    """Real Ranker role (C7) behind the services interface."""
+
+    def __init__(
+        self,
+        client: ChatClient,
+        *,
+        prompt: Any = None,
+        max_attempts: int | None = None,
+    ) -> None:
+        self._client = client
+        self._extra: dict[str, Any] = {}
+        if prompt is not None:
+            self._extra["prompt"] = prompt
+        if max_attempts is not None:
+            self._extra["max_attempts"] = max_attempts
+
+    def rank(
+        self,
+        session: DecisionRecord,
+        options: Sequence[str],
+        payload: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        ranking = ranker_role.rank(
+            client=self._client,
+            context=session.context_paragraph or session.decision_text,
+            options=options,
+            advice_payload=payload,
+            **self._extra,
+        )
+        return [dict(item) for item in ranking.ranked_options]
+
+
+class StubRanker:
+    """A ranker with no model: it returns no ranking at all."""
+
+    def rank(
+        self,
+        session: DecisionRecord,
+        options: Sequence[str],
+        payload: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        return []
 
 
 class ChatDescriber:

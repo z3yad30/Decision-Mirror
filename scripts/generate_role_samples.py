@@ -1298,6 +1298,8 @@ class OfflineReplies:
                 ensure_ascii=False,
             )
         if "tendencies" in payload or "history" in payload:
+            if "chat" not in payload:
+                return self._ranking(payload)
             return self._advice(payload)
         return json.dumps(
             {
@@ -1307,6 +1309,25 @@ class OfflineReplies:
                 )
             }
         )
+
+    @staticmethod
+    def _ranking(payload: dict[str, Any]) -> str:
+        """Rank the options once each, citing an id that was sent."""
+        ids = [item["id"] for item in payload.get("tendencies") or ()]
+        ids += [item["id"] for item in payload.get("session_evidence") or ()]
+        ids += [item["id"] for item in payload.get("similar_decisions") or ()]
+        ranked = [
+            {
+                "option": option,
+                "rank": rank,
+                "justification": (
+                    "The person's own account of this points the same way "
+                    f"[{ids[(rank - 1) % len(ids)]}]."
+                ),
+            }
+            for rank, option in enumerate(payload.get("options") or (), start=1)
+        ]
+        return json.dumps({"ranked_options": ranked}, ensure_ascii=False)
 
     @staticmethod
     def _advice(payload: dict[str, Any]) -> str:

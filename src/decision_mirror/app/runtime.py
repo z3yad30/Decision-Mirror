@@ -24,9 +24,11 @@ from decision_mirror.app.roles import (
     ChatAdvisor,
     ChatDescriber,
     ChatElicitation,
+    ChatRanker,
     Describer,
     RetrievalFinder,
     StubAdvisor,
+    StubRanker,
 )
 from decision_mirror.common.config import Settings
 from decision_mirror.common.llm import DEFAULT_MODEL, ChatClient
@@ -106,6 +108,11 @@ class Runtime:
                 ChatAdvisor(self.chat_client, store, settings=settings)
                 if self.chat_client is not None
                 else StubAdvisor()
+            ),
+            ranker=(
+                ChatRanker(self.chat_client)
+                if self.chat_client is not None
+                else StubRanker()
             ),
             describer=self.describer,
             find_relevant=(
