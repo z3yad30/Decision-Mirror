@@ -16,8 +16,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from decision_mirror.advisory.advisor import (
-    SENTENCE_NO_DATA,
-    SENTENCE_NO_SIMILAR,
     AdvisorOutputError,
 )
 from decision_mirror.app import api, auth, services
@@ -33,6 +31,8 @@ from decision_mirror.profiling.aggregation import compute_profile
 from decision_mirror.profiling.self_consistency import compute_t06
 from decision_mirror.retrieval.embedder import FakeEmbedder
 
+from tests.ranker_support import ranking_reply
+
 SETTINGS = Settings()
 NOW = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
 PASSWORD = "correct-horse-battery"
@@ -41,19 +41,14 @@ OPTIONS = ["Accept", "Decline"]
 
 
 def advice_reply(pattern: str, tension: str = "The evidence does not pull in different directions.") -> str:
-    return json.dumps(
-        {
-            "pattern": pattern,
-            "tension": tension,
-            "ranked_options": [
-                {"option": "Decline", "rank": 1, "justification": "The context describes a smaller team."},
-                {"option": "Accept", "rank": 2, "justification": "The context describes a new role."},
-            ],
-        }
-    )
+    # A reading has two fields and no ranking.
+    return json.dumps({"pattern": pattern, "tension": tension})
 
 
-NO_EVIDENCE_PATTERN = f"{SENTENCE_NO_DATA} {SENTENCE_NO_SIMILAR}"
+NO_EVIDENCE_PATTERN = (
+    "You described a workroom choice that keeps the monthly cost steady.\n\n"
+    "What is still open is how much commitment you are willing to carry."
+)
 
 
 class FakeSessionStore:
@@ -90,12 +85,7 @@ def test_adapter_computes_t06_from_the_owners_sessions_and_returns_the_ranking()
     expected = compute_t06(deepcopy(omar["decisions"]), SETTINGS)
     store = FakeSessionStore(deepcopy(omar["decisions"]))
     client = FakeChatClient(
-        [
-            advice_reply(
-                NO_EVIDENCE_PATTERN,
-                "Self-consistency [T06] is the only evidence sent.",
-            ).replace("The context describes", "The context [T06] describes")
-        ]
+        [advice_reply(NO_EVIDENCE_PATTERN, "The two answers pull apart.")]
     )
     profile = compute_profile([], SETTINGS)  # no scores, so T06 is the citable evidence
 
@@ -104,17 +94,18 @@ def test_adapter_computes_t06_from_the_owners_sessions_and_returns_the_ranking()
     )
 
     assert isinstance(result, AdviceResponse)
-    assert [item.option for item in result.ranked_options] == ["Decline", "Accept"]
+    # A reading describes; it does not rank.
+    assert result.ranked_options == []
+    assert result.pattern and result.tension
     assert store.calls == ["SYN_OMAR"]  # only the session owner's sessions are read
-    assert client.call_count == 1
+    # One attempt, or two when the first reply has to be asked for again.
+    assert 1 <= client.call_count <= 2
     sent = json.loads(client.calls[0]["messages"][1]["content"])
     assert sent["context"] == CONTEXT and sent["options"] == OPTIONS
-    assert sent["t06"]["citable_as"] == "T06"
-    assert (
-        sent["t06"]["per_trait"]["T01"]["usable_decisions"]
-        == expected[TraitId.T01].usable_count
-    )
-    assert sent["t06"]["per_trait"]["T01"]["tier"] == expected[TraitId.T01].tier
+    assert all(value in {"stable", "varied"} for value in sent["stability"].values())
+    assert sent["tendencies"] == [] and sent["similar_decisions"] == []
+    # stability is keyed by tendency id, and a word is all it says
+    assert all(key.startswith("TD") for key in sent["stability"])
     # The model never sees the user's id.
     assert all("SYN_OMAR" not in message["content"] for message in client.calls[0]["messages"])
 
@@ -219,7 +210,9 @@ def signed_in_session(client):
 
 
 def test_advice_endpoint_returns_the_real_advisor_not_the_placeholder(client):
-    api.set_runtime(make_runtime([advice_reply(NO_EVIDENCE_PATTERN)]))
+    api.set_runtime(
+        make_runtime([advice_reply(NO_EVIDENCE_PATTERN), ranking_reply])
+    )
     headers, session_id = signed_in_session(client)
 
     response = client.post(f"/sessions/{session_id}/advice", headers=headers)
@@ -228,7 +221,8 @@ def test_advice_endpoint_returns_the_real_advisor_not_the_placeholder(client):
     body = response.json()
     assert body["pattern"] == NO_EVIDENCE_PATTERN
     assert "Placeholder" not in json.dumps(body)
-    assert [item["option"] for item in body["ranked_options"]] == ["Decline", "Accept"]
+    # Stage 4.3: the reading does not rank; the Ranker ranks afterwards.
+    assert [item["option"] for item in body["ranked_options"]] == list(OPTIONS)
 
 
 def test_advice_endpoint_answers_503_when_the_model_reply_is_unusable(client):

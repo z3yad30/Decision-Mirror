@@ -1,18 +1,38 @@
 # Decision Mirror frontend
 
-Install dependencies and start the Vite development server:
+Install dependencies, then start the API in another terminal (see the root
+README) and run the dev server:
 
-```powershell
+```bat
 npm install
 npm run dev
 ```
 
-In development, MSW serves the fixed API fixtures when `VITE_API_BASE_URL` is
-unset (the default base URL is `/api`). Set `VITE_API_BASE_URL` to the real API
-base URL to turn the mock off; no client code changes are needed.
+The app talks to the real API at `http://127.0.0.1:8000` by default. Point it
+somewhere else with `VITE_API_BASE_URL`:
+
+```bat
+set VITE_API_BASE_URL=http://127.0.0.1:8000
+npm run dev
+```
+
+There is no silent mock. If the API cannot be reached the app shows a banner
+saying so. To work on the UI without a backend, ask for fixtures explicitly;
+the banner then says every value is made up:
+
+```bat
+set VITE_USE_MOCK=true
+npm run dev
+```
 
 Regenerate the API types after updating the backend OpenAPI export:
 
-```powershell
+```bat
 npm run generate:api
+```
+
+Type check and build:
+
+```bat
+npm run build
 ```

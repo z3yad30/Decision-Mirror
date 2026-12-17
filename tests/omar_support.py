@@ -179,38 +179,70 @@ class ScriptedExtraction:
 
 
 def advice_reply(messages):
-    """A valid Advisor reply built from the payload the role sent."""
+    """A valid reading built from the payload the role sent.
+
+    It follows the rules the validator enforces: no sentence repeats the person
+    without adding anything, every sentence about them rests on a computed part
+    or a quote, the option they raised is named, and it ends on the open question.
+    """
     payload = json.loads(messages[1]["content"])
-    traits = payload["citable_ids"]["traits"]
-    decisions = payload["citable_ids"]["decisions"]
-    first_trait = traits[0] if traits else None
-    cite = [f"[{item}]" for item in ([first_trait] if first_trait else []) + decisions[:1]]
-    suffix = (" " + " ".join(cite)) if cite else ""
-    tension_cite = f" [{traits[-1]}]" if traits else ""
-    pattern = " ".join(
-        [*payload["required_sentences"], f"The scores below come from saved history{suffix}."]
+    reading = payload.get("reading_inputs") or {}
+    raised = reading.get("raised_option")
+    condition = reading.get("open_condition")
+    pattern = (
+        "The trade this decision turns on has not been named yet.\n\n"
+        "Naming it is what would move this forward."
     )
-    return json.dumps(
-        {
-            "pattern": pattern,
-            "tension": f"The options pull in different directions{tension_cite}.",
-            "ranked_options": [
-                {
-                    "option": option,
-                    "rank": index,
-                    "justification": f"This option fits the saved scores{suffix}.",
-                }
-                for index, option in enumerate(payload["options"], start=1)
-            ],
-        }
-    )
+    tension = "The choice sits between the familiar and the stretch."
+    if raised and condition:
+        pattern = (
+            f"Choosing {raised} makes that condition unnecessary.\n\n"
+            "What it leaves open is the part that decides it."
+        )
+        tension = f"Whether {raised} is still the thing you want stays open."
+    elif raised:
+        pattern = (
+            f"Choosing {raised} changes the shape of this decision.\n\n"
+            "What it leaves open is the part that decides it."
+        )
+        tension = f"Whether {raised} is still the thing you want stays open."
+    elif condition:
+        pattern = (
+            "The condition you attached is what holds this decision.\n\n"
+            "Nothing in the material settles it yet."
+        )
+        tension = "Whether that condition can be met is what stays open."
+    return json.dumps({"pattern": pattern, "tension": tension})
 
 
 def chat_replies():
-    """Replies for one live decision: two questions, advice, consolidation."""
+    """Replies for one live decision: questions, advice, ranking, consolidation."""
+    from tests.ranker_support import ranking_reply
+
     return [
         json.dumps({"action": "ask", "question": "What matters most to you about this outline?"}),
-        json.dumps({"action": "ready"}),
+        # Elicitation v0.5 refuses the closing line while a listed option has
+        # no earlier question, so the script asks about each one first.
+        json.dumps(
+            {
+                "action": "ask",
+                "question": "What draws you to returning to the outline?",
+            }
+        ),
+        json.dumps(
+            {
+                "action": "ask",
+                "question": "What would starting a new outline give you?",
+            }
+        ),
+        json.dumps(
+            {
+                "action": "ask",
+                "question": "What would gathering more notes first change?",
+            }
+        ),
+        json.dumps({"action": "ready", "reply": "That is enough for me. Give me a moment and I will put it together."}),
         advice_reply,
+        ranking_reply,
         json.dumps({"quotes": list(LIVE_MESSAGES), "options": list(LIVE_OPTIONS)}),
     ]

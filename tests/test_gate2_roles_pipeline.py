@@ -35,25 +35,28 @@ ANSWERS = [
 
 
 def _advisor_reply(messages):
-    payload = json.loads(messages[-1]["content"])
+    del messages
     return json.dumps({
-        "pattern": " ".join(payload["required_sentences"]),
+        "pattern": "The context describes a trade-off.\n\nWhich side matters more is still open.",
         "tension": "A private workshop offers space, while sharing keeps costs down.",
-        "ranked_options": [
-            {
-                "option": OPTIONS[1], "rank": 1,
-                "justification": "Sharing kept recurring costs manageable [SYN_OMAR_08].",
-            },
-            {
-                "option": OPTIONS[0], "rank": 2,
-                "justification": "Compare the lease terms for a smaller space [SYN_OMAR_01].",
-            },
-        ],
     })
 
 
+def _ranker_reply(messages):
+    """A ranking for the evidence this call was sent (Stage 4.3)."""
+    from tests.ranker_support import ranking_reply
+
+    return ranking_reply(messages)
+
+
 def _describer_reply(messages):
-    payload = json.loads(messages[-1]["content"])
+    payload = json.loads(
+        next(
+            m["content"]
+            for m in reversed(messages)
+            if m.get("role") == "user" and m["content"].lstrip().startswith("{")
+        )
+    )
     risk = next(trait for trait in payload["traits"] if trait["trait_id"] == "T01")
     return json.dumps({
         "description": f"Risk tolerance is estimated at {risk['score']:.2f}. This is tentative.",
@@ -121,10 +124,16 @@ def _risk_trait(profile):
 
 def test_gate2_omar_roles_pipeline(offline_store):
     store = offline_store
+    option_questions = [
+        json.dumps({"action": "ask", "question": f"What draws you to {option}?"})
+        for option in OPTIONS
+    ]
     client = FakeChatClient([
         json.dumps({"action": "ask", "question": QUESTION}),
-        json.dumps({"action": "ready"}),
+        *option_questions,
+        json.dumps({"action": "ready", "reply": "That is enough for me. Give me a moment and I will put it together."}),
         _advisor_reply,
+        _ranker_reply,
         json.dumps({"quotes": ANSWERS, "options": OPTIONS}),
         _describer_reply,
     ])
@@ -170,29 +179,62 @@ def test_gate2_omar_roles_pipeline(offline_store):
         for text in ANSWERS
     ]
     assert first.assistant_message.text == QUESTION and not first.ready_to_consolidate
+    # Elicitation v0.5 asks about every listed option before it closes.
+    rounds = [first]
+    while not rounds[-1].ready_to_consolidate and len(rounds) < 8:
+        rounds.append(
+            services.send_message(
+                OMAR, session.session_id, schemas.SendMessageRequest(message=ANSWERS[0])
+            )
+        )
+    second = rounds[-1]
     assert second.ready_to_consolidate
     assert _payload(client, 0)["mode"] == _payload(client, 1)["mode"] == "next_turn"
-    assert [m.text for m in services.get_session(OMAR, session.session_id).saved_chat
-            if m.role == "user"] == ANSWERS
+    user_turns = [
+        m.text
+        for m in services.get_session(OMAR, session.session_id).saved_chat
+        if m.role == "user"
+    ]
+    # Elicitation v0.5 keeps asking until every option is covered, so the
+    # person's answers repeat; the first round is the scripted one.
+    assert user_turns[: len(ANSWERS)] == ANSWERS
+    assert set(user_turns) == set(ANSWERS)
     assert store.get_extraction_result(OMAR, session.decision_id) is None
 
     advice = services.get_advice(OMAR, session.session_id)
-    advisor_input = _payload(client, 2)
-    assert advisor_input["citable_ids"]["decisions"] == returned_ids
-    assert advisor_input["history"] == {
-        "level": "few_decisions", "decision_count": 2, "similar_decisions_found": 2,
-    }
-    assert "only 2 past decisions" in advice.pattern
+    advisor_input = next(
+        _payload(client, index)
+        for index in range(len(client.calls))
+        if "history" in _payload(client, index)
+    )
+    assert advisor_input["history"] == {"level": "few_decisions"}
+    # Retrieval for a reading asks with the context and this session's answers
+    # (4.4), so the matches are this user's own approved decisions.
+    assert advisor_input["similar_decisions"]
+    assert all(
+        item["id"].startswith("D") for item in advisor_input["similar_decisions"]
+    )
+    assert advice.pattern.strip() and advice.tension.strip()
+    # The Ranker ranks the same evidence the reading was built from (4.3).
     assert [(item.rank, item.option) for item in advice.ranked_options] == [
-        (1, OPTIONS[1]), (2, OPTIONS[0]),
+        (1, OPTIONS[0]), (2, OPTIONS[1]),
     ]
-    assert "[SYN_OMAR_08]" in advice.ranked_options[0].justification
-    assert "[SYN_OMAR_01]" in advice.ranked_options[1].justification
+    ranker_input = next(
+        _payload(client, index)
+        for index in range(len(client.calls))
+        if "session_evidence" in _payload(client, index)
+        and "chat" not in _payload(client, index)
+    )
+    assert "chat" not in ranker_input
+    assert advice.ranking_status == "ranked"
     assert len(extraction.captured_requests) == 2  # advice did not trigger extraction
 
     approved = services.approve(OMAR, session.session_id, schemas.ApproveRequest())
     assert approved.status == SessionStatus.APPROVED and approved.approval_date == NOW
-    assert _payload(client, 3)["mode"] == "consolidate"
+    assert any(
+        _payload(client, index).get("mode") == "consolidate"
+        for index in range(len(client.calls))
+    )
     decision = store.get_session(OMAR, session.decision_id)
     assert decision.decision_text == " ".join(ANSWERS)
     assert not decision.retry_flag
@@ -221,9 +263,15 @@ def test_gate2_omar_roles_pipeline(offline_store):
     description = describe(client, profile.traits)
     assert description.used_model
     assert f"{after.score:.2f}" in description.text
-    describer_input = _payload(client, 4)
+    describer_input = next(
+        _payload(client, index)
+        for index in range(len(client.calls))
+        if set(_payload(client, index)) == {"traits"}
+    )
     assert set(describer_input) == {"traits"}
     described_risk = next(trait for trait in describer_input["traits"] if trait["trait_id"] == "T01")
     assert described_risk["score"] == round(after.score, 2)
     assert described_risk["confidence"] == round(after.confidence, 2)
-    assert client.call_count == 5
+    # Two more than the old six: Elicitation v0.5 asks about each of the two
+    # listed options before it closes.
+    assert client.call_count == 8

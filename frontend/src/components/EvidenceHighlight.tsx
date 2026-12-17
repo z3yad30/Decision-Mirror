@@ -5,6 +5,7 @@ import {
   type EvidenceItem,
   type EvidenceMatch,
 } from "../lib/evidenceSegments";
+import { percent, traitName } from "../lib/traits";
 
 const traitColors: Record<string, string> = {
   T01: "#2563eb",
@@ -60,10 +61,6 @@ function segmentStyle(colors: string[]): React.CSSProperties {
   };
 }
 
-function formatNumber(value: number | null | undefined): string {
-  return typeof value === "number" ? value.toFixed(2) : "N/A";
-}
-
 export function EvidenceHighlight({ text, evidence }: Props) {
   const detailsId = `evidence-details-${useId()}`;
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -117,34 +114,23 @@ export function EvidenceHighlight({ text, evidence }: Props) {
                   className="font-semibold"
                   style={{ color: colorFor(match.trait_id) }}
                 >
-                  {match.trait_id}
+                  {traitName(match.trait_id)}
                 </span>
-                {" · Observation score: "}
-                {formatNumber(match.score)}
-                {" · Observation confidence: "}
-                {formatNumber(match.confidence)}
+                {match.score !== null && match.score !== undefined && (
+                  <>
+                    {" · "}
+                    {percent(match.score)}
+                    {" reading"}
+                  </>
+                )}
+                {" · "}
+                {percent(match.confidence)}
+                {" confidence"}
               </span>
             ))}
           </span>
         )}
       </p>
-      {layout.unmatched.length > 0 && (
-        <ul
-          aria-label="Evidence not found in decision text"
-          className="mt-2 list-disc pl-5"
-        >
-          {layout.unmatched.map((item) => (
-            <li key={item.key}>
-              <span style={{ color: colorFor(item.trait_id) }}>
-                {item.trait_id}
-              </span>
-              {": "}
-              {item.quote.trim() ? item.quote : "(empty evidence quote)"}
-              {item.reason === "not-found" && " (not found in decision text)"}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

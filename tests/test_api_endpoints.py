@@ -234,6 +234,35 @@ def test_get_session_failure_other_user_and_unknown(env):
         assert response.status_code == 404
 
 
+# ---------------------------------------------- POST /sessions/{id}/opening
+
+
+def test_open_conversation_success_starts_with_the_assistant(env):
+    who = user(env)
+    session = open_session(env, who)
+    response = env.client.post(
+        f"/sessions/{session['session_id']}/opening", headers=who["headers"]
+    )
+    assert response.status_code == 200
+    chat = response.json()["saved_chat"]
+    assert [message["role"] for message in chat] == ["system"]
+    assert chat[0]["text"].strip()
+
+    again = env.client.post(
+        f"/sessions/{session['session_id']}/opening", headers=who["headers"]
+    )
+    assert again.status_code == 200
+    assert again.json()["saved_chat"] == chat
+
+
+def test_open_conversation_failure_unknown_session_and_no_token(env):
+    who = user(env)
+    missing = env.client.post("/sessions/ses-missing/opening", headers=who["headers"])
+    assert missing.status_code == 404
+    session = open_session(env, who)
+    assert env.client.post(f"/sessions/{session['session_id']}/opening").status_code == 401
+
+
 # ------------------------------------------------- POST /sessions/{id}/messages
 
 
@@ -290,15 +319,22 @@ def test_model_failure_in_chat_is_a_clear_retryable_error_and_saves_nothing(env)
 # ------------------------------------------------ POST /sessions/{id}/advice
 
 
-def test_advice_success_ranks_every_option(env):
+def test_advice_success_returns_a_reading_and_writes_it_into_the_chat(env):
     who = user(env)
     session = open_session(env, who)
     response = env.client.post(
         f"/sessions/{session['session_id']}/advice", headers=who["headers"]
     )
     assert response.status_code == 200
-    ranked = response.json()["ranked_options"]
-    assert sorted(item["option"] for item in ranked) == ["Accept", "Decline"]
+    body = response.json()
+    assert body["pattern"].strip() and body["tension"].strip()
+    assert body["options"] == ["Accept", "Decline"]
+    # The reading is part of the conversation, not a hidden payload.
+    detail = env.client.get(
+        f"/sessions/{session['session_id']}", headers=who["headers"]
+    ).json()
+    assert detail["saved_chat"][-1]["role"] == "system"
+    assert detail["saved_chat"][-1]["text"].startswith("Here's what I'm noticing:")
 
 
 def test_advice_failure_unknown_session_and_advisor_error(env):
@@ -544,7 +580,7 @@ def test_every_route_is_covered_by_this_file():
         if isinstance(route, APIRoute)
         for method in route.methods - {"HEAD", "OPTIONS"}
     }
-    assert len(routes) == 14
+    assert len(routes) == 15
 
 
 def test_openapi_documents_errors_for_every_authenticated_route():

@@ -52,10 +52,11 @@ def test_omar_journey_with_fake_client(demo):
 def test_chat_reaches_the_ready_signal(demo):
     _, out = demo
     assert "you> The bank pays well and my family likes it." in out
-    assert "Thank you. I have what I need." in out
+    assert "That is enough. Give me a moment and I will write up" in out
 
 
 def test_advice_ranks_every_option(demo):
+    """Stage 4.3: the demo's advice carries one ranking of every option."""
     _, out = demo
     advice = out.split("=== Advice ===", 1)[1].split("=== Approved", 1)[0]
     ranked = json.loads(advice)["ranked_options"]

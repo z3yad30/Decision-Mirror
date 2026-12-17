@@ -3,11 +3,13 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
 import App from "./App";
-import { apiBaseUrl } from "./api/client";
+import { usingMock } from "./api/client";
 import "./index.css";
 
 async function startApp() {
-  if (import.meta.env.DEV && apiBaseUrl === "/api") {
+  // Fixtures only when they are asked for. A missing backend must fail loudly,
+  // never fall back to made-up data.
+  if (usingMock) {
     const { worker } = await import("./mocks/browser");
     await worker.start({ onUnhandledFrame: "bypass" });
   }

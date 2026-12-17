@@ -43,7 +43,7 @@ Usage
     python scripts/generate_role_samples.py --source real --db /tmp/dm-demo/demo.sqlite3
     python scripts/generate_role_samples.py --role elicitation --fake --new-run
 
-The last command needs no GROQ_API_KEY and writes samples whose manifest says
+The last command needs no provider key and writes samples whose manifest says
 ``"client": "fake"``, so fake output can never be mistaken for a real run.
 """
 from __future__ import annotations
@@ -62,7 +62,6 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from dotenv import load_dotenv
-from groq import APIConnectionError, APIStatusError, RateLimitError
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -82,6 +81,7 @@ from decision_mirror.advisory.elicitation import (
     next_turn,
 )
 from decision_mirror.common.config import Settings
+from decision_mirror.common.gateway import ProviderError, model_name as gateway_model_name
 from decision_mirror.common.llm import (
     DEFAULT_MODEL,
     FakeChatClient,
@@ -134,10 +134,11 @@ _SETTINGS = Settings()
 _FAKE_MODEL = "fake-client"
 MIN_F3_SAMPLES = 15  # below this the review is too thin to report
 _ROLE_OUTPUT_ERRORS = (ElicitationOutputError, AdvisorOutputError, DescriberOutputError)
+# A provider failure reaches this script as the gateway's ProviderError (or a
+# retry that ran out); both carry the status, so nothing here imports a
+# provider SDK.
 _TRANSIENT_ERRORS = (
-    RateLimitError,
-    APIStatusError,
-    APIConnectionError,
+    ProviderError,
     TimeoutError,
     RetryExhaustedError,
 )
@@ -421,6 +422,52 @@ def _synthetic_turns(session: dict[str, Any]) -> list[dict[str, str]]:
         if text:
             turns.append({"role": "user", "text": text})
     return turns
+
+
+def _load_session_file(sessions_path: Path = SESSIONS_PATH) -> Corpus:
+    """Load a session file that is not synthetic, as a fresh user's session.
+
+    The 4C.1 evaluation session is reconstructed from a real session, so it
+    carries no profile and no past decisions: it is what a new person's session
+    looks like, and the roles are run on it exactly that way.
+    """
+    document = json.loads(sessions_path.read_text(encoding="utf-8"))
+    sessions = document.get("sessions")
+    if not isinstance(sessions, list) or not sessions:
+        raise ValueError(f"no sessions in {sessions_path}")
+    cards: list[Card] = []
+    for session in sessions:
+        context = str(session.get("context_paragraph") or "").strip()
+        if not context:
+            raise ValueError(f"{session.get('session_id')}: context_paragraph is empty")
+        options = session.get("options") or []
+        if not isinstance(options, list) or not all(isinstance(o, str) for o in options):
+            raise ValueError(f"{session.get('session_id')}: options must be a list of strings")
+        cards.append(
+            Card(
+                session_id=str(session.get("session_id")),
+                user_ref=str(session.get("user_id") or "unknown"),
+                label=str(session.get("name") or session.get("session_id")),
+                context_paragraph=context,
+                options=tuple(options),
+                chat=tuple(_synthetic_turns(session)),
+                profile={},
+                t06={},
+                past_decisions=(),
+            )
+        )
+    return Corpus(
+        source="synthetic",
+        cards=tuple(cards),
+        profiles=(),
+        provenance={"sessions_file": _display(sessions_path)},
+    )
+
+
+def _is_synthetic_file(sessions_path: Path) -> bool:
+    """Whether a session file is the labelled synthetic set."""
+    document = json.loads(sessions_path.read_text(encoding="utf-8"))
+    return bool(document.get("synthetic"))
 
 
 def _load_synthetic_corpus(
@@ -833,7 +880,8 @@ def _plan_questions(cards: Sequence[Card], *, profile_mode: str) -> list[Candida
             )
     ordered = _interleave(by_depth[1], by_depth[2])
     # The guard sample goes early: it is the only one that shows the role
-    # stopping after MAX_QUESTIONS, and it costs no model call.
+    # stopping after MAX_QUESTIONS, with the closing line the model writes for
+    # that turn.
     guard = _plan_question_guard(cards, profile_mode=profile_mode)
     ordered = ordered[:2] + guard + ordered[2:]
     ordered += by_depth[0]
@@ -846,9 +894,10 @@ def _plan_question_guard(
 ) -> list[Candidate]:
     """One sample per session that has already used up its questions.
 
-    ``next_turn`` stops asking after ``MAX_QUESTIONS`` and answers "ready"
-    without calling the model. The chat has to hold the earlier questions for
-    that state to exist at all, so this sample is the one that shows it.
+    After ``MAX_QUESTIONS`` the role tells the model to wrap up (``wrap_up``)
+    and takes the closing line the model writes for that turn. The chat has to
+    hold the earlier questions for that state to exist at all, so this sample is
+    the one that shows it.
     """
     candidates: list[Candidate] = []
     for card in cards:
@@ -1260,9 +1309,43 @@ class OfflineReplies:
         self.asked = 0
 
     def __call__(self, messages) -> str:
-        payload = json.loads(messages[-1]["content"])
+        # A rejected reply adds plain text as the newest message, so the payload
+        # is the newest user message that parses as JSON.
+        payload = next(
+            json.loads(message["content"])
+            for message in reversed(messages)
+            if message.get("role") == "user"
+            and message["content"].lstrip().startswith("{")
+        )
         mode = payload.get("mode")
         if mode == "next_turn":
+            options = payload.get("options") or []
+            answered = sum(
+                1 for turn in payload.get("chat", []) if turn.get("role") == "user"
+            )
+            if self.asked < len(options) and not payload.get("wrap_up"):
+                question = f"What draws you to {options[self.asked]}?"
+                self.asked += 1
+                return json.dumps({"action": "ask", "question": question})
+            if payload.get("wrap_up"):
+                said = next(
+                    (
+                        turn["text"]
+                        for turn in reversed(payload.get("chat", []))
+                        if turn.get("role") == "user"
+                    ),
+                    "",
+                )
+                return json.dumps(
+                    {
+                        "action": "ready",
+                        "reply": (
+                            "That is enough for me. Give me a moment and I will "
+                            f"write up what you said about {said[:40]}."
+                        ),
+                    },
+                    ensure_ascii=False,
+                )
             question = self.QUESTIONS[self.asked % len(self.QUESTIONS)]
             self.asked += 1
             return json.dumps({"action": "ask", "question": question})
@@ -1276,7 +1359,9 @@ class OfflineReplies:
                 {"quotes": said, "options": payload.get("options", [])},
                 ensure_ascii=False,
             )
-        if "required_sentences" in payload:
+        if "tendencies" in payload or "history" in payload:
+            if "chat" not in payload:
+                return self._ranking(payload)
             return self._advice(payload)
         return json.dumps(
             {
@@ -1288,34 +1373,36 @@ class OfflineReplies:
         )
 
     @staticmethod
+    def _ranking(payload: dict[str, Any]) -> str:
+        """Rank the options once each, citing an id that was sent."""
+        ids = [item["id"] for item in payload.get("tendencies") or ()]
+        ids += [item["id"] for item in payload.get("session_evidence") or ()]
+        ids += [item["id"] for item in payload.get("similar_decisions") or ()]
+        ranked = [
+            {
+                "option": option,
+                "rank": rank,
+                "justification": (
+                    "The person's own account of this points the same way "
+                    f"[{ids[(rank - 1) % len(ids)]}]."
+                ),
+            }
+            for rank, option in enumerate(payload.get("options") or (), start=1)
+        ]
+        return json.dumps({"ranked_options": ranked}, ensure_ascii=False)
+
+    @staticmethod
     def _advice(payload: dict[str, Any]) -> str:
-        citable = list(payload.get("citable_ids", {}).get("traits") or []) + list(
-            payload.get("citable_ids", {}).get("decisions") or []
-        )
-        pattern = " ".join(payload.get("required_sentences") or []) or (
-            "The context you described sets out the options in your own words."
-        )
-        ranked = []
-        for position, option in enumerate(payload.get("options", []), start=1):
-            citation = f" [{citable[(position - 1) % len(citable)]}]" if citable else ""
-            ranked.append(
-                {
-                    "option": option,
-                    "rank": position,
-                    "justification": (
-                        "The context you wrote describes this option directly."
-                        f"{citation}"
-                    ),
-                }
-            )
+        """Write a reading: two short paragraphs, no ranking, no citations."""
         return json.dumps(
             {
-                "pattern": pattern,
-                "tension": (
-                    "The options pull in different directions in the context you "
-                    "described."
+                "pattern": (
+                    "The choice sets the monthly cost against the length of the "
+                    "commitment.\n\nThe two paths pull in different directions."
                 ),
-                "ranked_options": ranked,
+                "tension": (
+                    "Which cost matters more is what the decision rests on."
+                ),
             },
             ensure_ascii=False,
         )
@@ -1340,6 +1427,7 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
             "kind": "question",
             "ready": turn.ready,
             "question": turn.question,
+            "reply": turn.reply,
             "prompt_version": turn.prompt_version,
             "prompt_sha256": turn.prompt_sha256,
         }
@@ -1367,18 +1455,11 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
         # was sent is exactly what the sample shows a reviewer.
         similar = [
             RelevantDecision(
-                decision_id=item["decision_id"],
+                decision_id=item["id"],
                 date=datetime.fromisoformat(item["date"]),
                 text=item["text"],
-                traits=tuple(
-                    RetrievedTrait(
-                        trait_id=trait["trait_id"],
-                        score=trait["score"],
-                        confidence=trait["confidence"],
-                    )
-                    for trait in item["traits"]
-                ),
-                similarity=item["similarity"],
+                traits=(),
+                similarity=item.get("similarity", 0.0),
             )
             for item in candidate.payload.get("similar_decisions") or []
         ]
@@ -1398,14 +1479,6 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
             "pattern": advice.pattern,
             "tension": advice.tension,
             "options": list(advice.options),
-            "ranked_options": [
-                {
-                    "option": item.option,
-                    "rank": item.rank,
-                    "justification": item.justification,
-                }
-                for item in advice.ranked_options
-            ],
         }
     if candidate.kind == "description":
         profile_card = candidate.profile_card
@@ -1568,6 +1641,16 @@ DECIDING_ITEMS: dict[str, list[str]] = {
     "advice": SHEET_ITEMS["advice"],
     "description": SHEET_ITEMS["description"],
 }
+# 4D item 9: one recorded-only column on the advice rows. It is a human rating,
+# not a rule the code enforces, so it is in no pass rule and in no deciding list.
+EXTRA_COLUMNS: dict[str, list[str]] = {
+    "advice": ["connection_not_stated"],
+}
+EXTRA_COLUMN_HELP = {
+    "connection_not_stated": (
+        "contains a connection the person did not state (yes/no)"
+    ),
+}
 PASS_RULES: dict[str, str] = {
     "question": "items 1-8 all Yes (9 and 10 recorded only)",
     "consolidation": "C1-C4 all Yes",
@@ -1589,7 +1672,7 @@ def _review_columns() -> list[str]:
     items = [
         item
         for kind in ("question", "consolidation", "ready", "advice", "description")
-        for item in SHEET_ITEMS[kind]
+        for item in [*SHEET_ITEMS[kind], *EXTRA_COLUMNS.get(kind, [])]
     ]
     return [
         "sample_id",
@@ -1818,7 +1901,11 @@ def retry_rejected(
         raise ValueError(f"--source must be one of {', '.join(SOURCES)}")
     load_dotenv()
     corpus = (
-        _load_synthetic_corpus(sessions_path, users_path)
+        (
+            _load_synthetic_corpus(sessions_path, users_path)
+            if _is_synthetic_file(sessions_path)
+            else _load_session_file(sessions_path)
+        )
         if source == "synthetic"
         else _load_real_corpus(db or "", emails=emails, user_ids=user_ids)
     )
@@ -1831,7 +1918,7 @@ def retry_rejected(
     if offline:
         chat_client = client
     else:
-        model_name = model or os.getenv("GROQ_MODEL") or DEFAULT_MODEL
+        model_name = model or gateway_model_name()
         chat_client = RetryingChatClient(
             GroqChatClient(model=model_name), policy=retry_policy_from_env()
         )
@@ -1958,7 +2045,11 @@ def run_invocation(
 
     load_dotenv()
     corpus = (
-        _load_synthetic_corpus(sessions_path, users_path)
+        (
+            _load_synthetic_corpus(sessions_path, users_path)
+            if _is_synthetic_file(sessions_path)
+            else _load_session_file(sessions_path)
+        )
         if source == "synthetic"
         else _load_real_corpus(db or "", emails=emails, user_ids=user_ids)
     )
@@ -1988,7 +2079,7 @@ def run_invocation(
     if client_kind == "fake":
         model = model or _FAKE_MODEL
     else:
-        model = model or os.getenv("GROQ_MODEL") or DEFAULT_MODEL
+        model = model or gateway_model_name()
     request_delay = (
         float(os.getenv("REQUEST_DELAY_SECONDS", "3")) if delay is None else float(delay)
     )
@@ -2197,8 +2288,8 @@ def run_invocation(
         # model (an empty profile), the planned input stands in.
         if tracked.last_payload is not None:
             record["input"] = tracked.last_payload
-        # A sample the role answered without asking the model (it had already
-        # used up its questions) is real output, but it is not a model output.
+        # Every sample is model output now, including the wrap-up turn: the
+        # closing line is written by the model, never supplied by the role.
         record["model_called"] = tracked.last_payload is not None
         record["latency_ms"] = round((time.monotonic() - started) * 1000)
         _append_jsonl(samples_path, record)
@@ -2239,8 +2330,8 @@ def run_invocation(
 def _is_quota(error: BaseException | None) -> bool:
     if error is None:
         return False
-    if isinstance(error, RateLimitError):
-        return True
+    if isinstance(error, ProviderError):
+        return error.status == 429
     if isinstance(error, RetryExhaustedError):
         return error.status == 429
     return False
@@ -2253,6 +2344,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--role", choices=(*ROLES, "all"), default="all")
     parser.add_argument("--source", choices=(*SOURCES, "all"), default="all")
+    parser.add_argument(
+        "--sessions-file",
+        default=str(SESSIONS_PATH),
+        help=(
+            "session inputs to read (default: the synthetic set). Point it at "
+            "evaluation/roles/sessions/real_session_4c1.json to run the "
+            "reconstructed real session"
+        ),
+    )
     parser.add_argument("--batch-size", type=int, default=5)
     parser.add_argument(
         "--target",
@@ -2362,6 +2462,7 @@ def main(argv: list[str] | None = None) -> int:
                         dry_run=args.dry_run,
                         new_run=args.new_run,
                         delay=args.delay,
+                        sessions_path=Path(args.sessions_file),
                         runs_dir=RUNS_DIR,
                     )
                 )

@@ -18,7 +18,7 @@ from decision_mirror.advisory.prompt_registry import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-ROLES = ("elicitation", "advisor", "describer")
+ROLES = ("elicitation", "advisor", "describer", "ranker")
 
 
 def sha(text: str) -> str:
@@ -378,7 +378,9 @@ def test_real_registries_exist_and_are_all_draft():
 
         stored = json.loads((role_dir / "registry.json").read_text(encoding="utf-8"))
         assert stored["role"] == role
-        assert [entry["status"] for entry in stored["prompts"]] == ["draft"]
+        statuses = [entry["status"] for entry in stored["prompts"]]
+        assert statuses, role
+        assert set(statuses) == {"draft"}, role
 
 
 def test_real_registry_hashes_match_the_files():
@@ -411,6 +413,6 @@ def test_no_role_prompt_is_frozen_in_c2():
         assert load_prompt(role, allow_placeholder=True).status != "frozen"
 
 
-def test_module_lists_the_three_roles_and_two_statuses():
+def test_module_lists_the_roles_and_two_statuses():
     assert registry.ROLES == ROLES
     assert registry.STATUSES == ("draft", "frozen")

@@ -1,6 +1,7 @@
 import json
 import hashlib
 import sqlite3
+from pathlib import Path
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 
@@ -42,10 +43,27 @@ class SQLiteStore(
     AuthRepository,
 ):
     def __init__(self, database: str = ":memory:") -> None:
-        self.connection = sqlite3.connect(database)
+        # A database path that names a folder which does not exist yet is
+        # created here, so a fresh clone needs no setup step.
+        if database != ":memory:":
+            parent = Path(database).expanduser().parent
+            if str(parent) not in ("", "."):
+                parent.mkdir(parents=True, exist_ok=True)
+
+        # One connection serves one request. A request opens it on the event
+        # loop and uses it on a worker thread, so the thread check is off; the
+        # request is the unit of ownership, not the thread.
+        self.connection = sqlite3.connect(database, check_same_thread=False)
         self._transaction_depth = 0
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
+        # One connection per request means two requests can write at once. WAL
+        # lets a reader and a writer work at the same time, and the busy timeout
+        # makes a second writer wait its turn instead of failing outright.
+        if database != ":memory:":
+            self.connection.execute("PRAGMA journal_mode = WAL")
+        self.connection.execute("PRAGMA busy_timeout = 5000")
+        self.connection.execute("PRAGMA synchronous = NORMAL")
         self._create_schema()
         self._migrate_schema()
 
@@ -93,6 +111,109 @@ class SQLiteStore(
             self.connection.execute(
                 "ALTER TABLE sessions ADD COLUMN "
                 "retry_flag INTEGER NOT NULL DEFAULT 0"
+            )
+
+        # One reading with the evidence it was built from (Stage 4.4). The
+        # ranking lives here too, so a reading whose ranking failed is kept and
+        # the ranking can be asked for again from the same stored payload.
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS advice_readings (
+                reading_id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                chat_message_id TEXT NOT NULL,
+                pattern TEXT NOT NULL,
+                tension TEXT NOT NULL,
+                ranking_json TEXT NOT NULL,
+                ranking_status TEXT NOT NULL CHECK (
+                    ranking_status IN ('ranked', 'failed')
+                ),
+                basis_json TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                advisor_prompt_version TEXT,
+                advisor_prompt_sha256 TEXT,
+                ranker_prompt_version TEXT,
+                ranker_prompt_sha256 TEXT,
+                model_version TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (chat_message_id)
+                    REFERENCES chat_messages(message_id)
+                    ON DELETE CASCADE,
+                FOREIGN KEY (session_id)
+                    REFERENCES sessions(session_id)
+                    ON DELETE CASCADE,
+                FOREIGN KEY (user_id)
+                    REFERENCES users(user_id)
+                    ON DELETE CASCADE
+            )
+            """
+        )
+
+        chat_columns = {
+            column["name"]
+            for column in self.connection.execute(
+                "PRAGMA table_info(chat_messages)"
+            ).fetchall()
+        }
+        # NFR-07: every model-written message records the prompt that wrote it.
+        if "prompt_version" not in chat_columns:
+            self.connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN prompt_version TEXT"
+            )
+        if "prompt_sha256" not in chat_columns:
+            self.connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN prompt_sha256 TEXT"
+            )
+        if "model_version" not in chat_columns:
+            self.connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN model_version TEXT"
+            )
+        # Stage 5: the chosen option and how it stood against the ranking.
+        # Written out one by one so no statement is built from a value.
+        if "chosen_option" not in session_columns:
+            self.connection.execute(
+                "ALTER TABLE sessions ADD COLUMN chosen_option TEXT"
+            )
+        if "chosen_rank" not in session_columns:
+            self.connection.execute(
+                "ALTER TABLE sessions ADD COLUMN chosen_rank INTEGER"
+            )
+        if "chosen_is_top" not in session_columns:
+            self.connection.execute(
+                "ALTER TABLE sessions ADD COLUMN chosen_is_top INTEGER"
+            )
+
+        # The provider that actually answered, next to the model it ran.
+        if "provider" not in chat_columns:
+            self.connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN provider TEXT"
+            )
+
+        reading_columns = {
+            column["name"]
+            for column in self.connection.execute(
+                "PRAGMA table_info(advice_readings)"
+            ).fetchall()
+        }
+        if "provider" not in reading_columns:
+            self.connection.execute(
+                "ALTER TABLE advice_readings ADD COLUMN provider TEXT"
+            )
+        if "ranker_provider" not in reading_columns:
+            self.connection.execute(
+                "ALTER TABLE advice_readings ADD COLUMN ranker_provider TEXT"
+            )
+
+        extraction_columns = {
+            column["name"]
+            for column in self.connection.execute(
+                "PRAGMA table_info(extraction_results)"
+            ).fetchall()
+        }
+        if "provider" not in extraction_columns:
+            self.connection.execute(
+                "ALTER TABLE extraction_results ADD COLUMN provider TEXT"
             )
 
         self._commit()
@@ -144,6 +265,58 @@ class SQLiteStore(
             timezone.utc
         ).isoformat()
 
+    def get_profile_description(self, user_id: str) -> dict | None:
+        """The paragraph written for this user's last approved decision."""
+        self._require_user(user_id)
+
+        row = self.connection.execute(
+            """
+            SELECT description, prompt_version, created_at
+            FROM profile_descriptions
+            WHERE user_id = ?
+            """,
+            (user_id,),
+        ).fetchone()
+
+        return dict(row) if row is not None else None
+
+    def save_profile_description(
+        self,
+        user_id: str,
+        description: str,
+        prompt_version: str | None,
+        created_at: str,
+    ) -> None:
+        """Replace the stored paragraph; one row per user."""
+        self._require_user(user_id)
+
+        self.connection.execute(
+            """
+            INSERT INTO profile_descriptions (
+                user_id, description, prompt_version, created_at
+            )
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                description = excluded.description,
+                prompt_version = excluded.prompt_version,
+                created_at = excluded.created_at
+            """,
+            (user_id, description, prompt_version, created_at),
+        )
+
+        self._commit()
+
+    def clear_profile_description(self, user_id: str) -> None:
+        """Forget the stored paragraph, so it cannot outlive the scores."""
+        self._require_user(user_id)
+
+        self.connection.execute(
+            "DELETE FROM profile_descriptions WHERE user_id = ?",
+            (user_id,),
+        )
+
+        self._commit()
+
     def _create_schema(self) -> None:
         self.connection.executescript(
             """
@@ -158,6 +331,13 @@ class SQLiteStore(
                 token_hash TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
                 expires_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS profile_descriptions (
+                user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+                description TEXT NOT NULL,
+                prompt_version TEXT,
+                created_at TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS account_deletion_marker (
@@ -472,6 +652,11 @@ class SQLiteStore(
             )
 
             self.connection.execute(
+                "DELETE FROM advice_readings WHERE user_id = ?",
+                (user_id,),
+            )
+
+            self.connection.execute(
                 "DELETE FROM chat_messages WHERE user_id = ?",
                 (user_id,),
             )
@@ -706,6 +891,13 @@ class SQLiteStore(
             ),
             retry_flag=bool(row["retry_flag"]),
             synthetic=bool(row["synthetic"]),
+            chosen_option=row["chosen_option"],
+            chosen_rank=(
+                None if row["chosen_rank"] is None else int(row["chosen_rank"])
+            ),
+            chosen_is_top=(
+                None if row["chosen_is_top"] is None else bool(row["chosen_is_top"])
+            ),
         )
 
     def get_session(
@@ -759,6 +951,42 @@ class SQLiteStore(
             self._session_to_model(row)
             for row in rows
         ]
+
+    def save_session_choice(
+        self,
+        user_id: str,
+        decision_id: str,
+        chosen_option: str | None,
+        chosen_rank: int | None = None,
+        chosen_is_top: bool | None = None,
+    ) -> None:
+        """Store the option the person chose and how it stood against the ranking.
+
+        A null choice never overwrites a stored one: approving twice, the second
+        time without a choice, keeps the choice the person already made.
+        """
+        self._require_session(user_id, decision_id)
+        current = self.connection.execute(
+            "SELECT chosen_option FROM sessions WHERE user_id = ? AND decision_id = ?",
+            (user_id, decision_id),
+        ).fetchone()
+        if chosen_option is None and current is not None and current["chosen_option"]:
+            return
+        self.connection.execute(
+            """
+            UPDATE sessions
+            SET chosen_option = ?, chosen_rank = ?, chosen_is_top = ?
+            WHERE user_id = ? AND decision_id = ?
+            """,
+            (
+                chosen_option,
+                None if chosen_rank is None else int(chosen_rank),
+                None if chosen_is_top is None else (1 if chosen_is_top else 0),
+                user_id,
+                decision_id,
+            ),
+        )
+        self._commit()
 
     def update_session_status(
         self,
@@ -1019,6 +1247,10 @@ class SQLiteStore(
         role: str,
         text: str,
         created_at: str,
+        prompt_version: str | None = None,
+        prompt_sha256: str | None = None,
+        model_version: str | None = None,
+        provider: str | None = None,
     ) -> None:
         session = self.connection.execute(
             """
@@ -1051,9 +1283,13 @@ class SQLiteStore(
                 user_id,
                 role,
                 text,
-                created_at
+                created_at,
+                prompt_version,
+                prompt_sha256,
+                model_version,
+                provider
             )
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 message_id,
@@ -1062,6 +1298,151 @@ class SQLiteStore(
                 role,
                 text,
                 self._iso_utc(created_at),
+                prompt_version,
+                prompt_sha256,
+                model_version,
+                provider,
+            ),
+        )
+
+        self._commit()
+
+    def save_advice_reading(
+        self,
+        user_id: str,
+        reading_id: str,
+        session_id: str,
+        chat_message_id: str,
+        pattern: str,
+        tension: str,
+        ranking_json: str,
+        ranking_status: str,
+        basis_json: str,
+        payload_json: str,
+        advisor_prompt_version: str | None,
+        advisor_prompt_sha256: str | None,
+        ranker_prompt_version: str | None,
+        ranker_prompt_sha256: str | None,
+        model_version: str | None,
+        created_at: str,
+        provider: str | None = None,
+        ranker_provider: str | None = None,
+    ) -> None:
+        if ranking_status not in {"ranked", "failed"}:
+            raise ValueError(f"Invalid ranking status: {ranking_status}")
+
+        self.connection.execute(
+            """
+            INSERT INTO advice_readings (
+                reading_id,
+                user_id,
+                session_id,
+                chat_message_id,
+                pattern,
+                tension,
+                ranking_json,
+                ranking_status,
+                basis_json,
+                payload_json,
+                advisor_prompt_version,
+                advisor_prompt_sha256,
+                ranker_prompt_version,
+                ranker_prompt_sha256,
+                model_version,
+                created_at,
+                provider,
+                ranker_provider
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(reading_id) DO UPDATE SET
+                ranking_json = excluded.ranking_json,
+                ranking_status = excluded.ranking_status,
+                basis_json = excluded.basis_json,
+                ranker_prompt_version = excluded.ranker_prompt_version,
+                ranker_prompt_sha256 = excluded.ranker_prompt_sha256
+            """,
+            (
+                reading_id,
+                user_id,
+                session_id,
+                chat_message_id,
+                pattern,
+                tension,
+                ranking_json,
+                ranking_status,
+                basis_json,
+                payload_json,
+                advisor_prompt_version,
+                advisor_prompt_sha256,
+                ranker_prompt_version,
+                ranker_prompt_sha256,
+                model_version,
+                self._iso_utc(created_at),
+                provider,
+                ranker_provider,
+            ),
+        )
+
+        self._commit()
+
+    def get_advice_reading_for_message(
+        self, user_id: str, chat_message_id: str
+    ) -> dict | None:
+        row = self.connection.execute(
+            """
+            SELECT *
+            FROM advice_readings
+            WHERE user_id = ? AND chat_message_id = ?
+            """,
+            (user_id, chat_message_id),
+        ).fetchone()
+
+        return dict(row) if row is not None else None
+
+    def list_advice_readings(self, user_id: str, session_id: str) -> list[dict]:
+        rows = self.connection.execute(
+            """
+            SELECT *
+            FROM advice_readings
+            WHERE user_id = ? AND session_id = ?
+            ORDER BY created_at, reading_id
+            """,
+            (user_id, session_id),
+        ).fetchall()
+
+        return [dict(row) for row in rows]
+
+    def update_advice_ranking(
+        self,
+        user_id: str,
+        reading_id: str,
+        ranking_json: str,
+        ranking_status: str,
+        ranker_prompt_version: str | None,
+        ranker_prompt_sha256: str | None,
+        ranker_provider: str | None = None,
+    ) -> None:
+        if ranking_status not in {"ranked", "failed"}:
+            raise ValueError(f"Invalid ranking status: {ranking_status}")
+
+        self.connection.execute(
+            """
+            UPDATE advice_readings
+            SET ranking_json = ?,
+                ranking_status = ?,
+                ranker_prompt_version = ?,
+                ranker_prompt_sha256 = ?,
+                ranker_provider = ?
+            WHERE user_id = ? AND reading_id = ?
+            """,
+            (
+                ranking_json,
+                ranking_status,
+                ranker_prompt_version,
+                ranker_prompt_sha256,
+                ranker_provider,
+                user_id,
+                reading_id,
             ),
         )
 
@@ -1131,7 +1512,11 @@ class SQLiteStore(
                 user_id,
                 role,
                 text,
-                created_at
+                created_at,
+                prompt_version,
+                prompt_sha256,
+                model_version,
+                provider
             FROM chat_messages
             WHERE user_id = ? AND session_id = ?
             ORDER BY created_at, message_id
@@ -1415,6 +1800,7 @@ class SQLiteStore(
         user_id: str,
         decision_id: str,
         result: ExtractionResult,
+        provider: str | None = None,
     ) -> None:
         session = self._require_session(
             user_id,
@@ -1445,9 +1831,10 @@ class SQLiteStore(
                 schema_valid,
                 semantic_valid,
                 warnings_json,
-                created_at
+                created_at,
+                provider
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 decision_id,
@@ -1465,6 +1852,7 @@ class SQLiteStore(
                 self._iso_utc(
                     datetime.now(timezone.utc)
                 ),
+                provider,
             ),
         )
 

@@ -5,6 +5,7 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from pathlib import Path
 from threading import Thread, current_thread
 from uuid import uuid4
 
@@ -12,11 +13,18 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from dotenv import load_dotenv
 
+from decision_mirror.app import context as service_context
 from decision_mirror.app.schemas import AuthResponse
 from decision_mirror.storage.sqlite_store import SQLiteStore
 
 _passwords = PasswordHasher()
 _TOKEN_LIFETIME = timedelta(days=365)
+
+# The database belongs with the project's other data, not in the repository
+# root: data/database/ is ignored by git, so a local database never shows up as
+# an untracked file. DM_DATABASE_PATH still overrides it.
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_DATABASE_PATH = _PROJECT_ROOT / "data" / "database" / "decision_mirror.sqlite3"
 
 
 @lru_cache(maxsize=32)
@@ -25,9 +33,25 @@ def _get_store_for_thread(thread: Thread, database: str) -> SQLiteStore:
 
 
 def get_store() -> SQLiteStore:
+    """This request's connection when it has one, else the thread's."""
+    request_store = service_context.value("store")
+    if request_store is not None:
+        return request_store
     load_dotenv()
-    database = os.environ.get("DM_DATABASE_PATH", "decision_mirror.sqlite3")
+    database = os.environ.get("DM_DATABASE_PATH") or str(DEFAULT_DATABASE_PATH)
     return _get_store_for_thread(current_thread(), database)
+
+
+def open_store() -> SQLiteStore:
+    """A new connection to this process's database, for one request.
+
+    Each request gets its own connection so two requests can work at the same
+    time without sharing a cursor or a transaction. WAL and the busy timeout in
+    SQLiteStore let them read and write together.
+    """
+    load_dotenv()
+    database = os.environ.get("DM_DATABASE_PATH") or str(DEFAULT_DATABASE_PATH)
+    return SQLiteStore(database)
 
 
 def clear_store_cache() -> None:

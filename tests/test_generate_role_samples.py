@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import importlib.util
 import json
+from collections import Counter
 import socket
 import sys
 from pathlib import Path
@@ -506,7 +507,7 @@ def test_advisor_plan_samples_both_evidence_states(gen):
         assert kinds == {"evidence", "nohistory"}, (session, kinds)
     no_history = [item for item in plan if item.sample_id.endswith("-nohistory")]
     assert all(item.payload["similar_decisions"] == [] for item in no_history)
-    assert all(item.payload["profile"]["T01"]["score"] is None for item in no_history)
+    assert all(item.payload["tendencies"] == [] for item in no_history)
 
 
 def test_similar_decisions_follow_the_c3_rule(gen):
@@ -535,8 +536,9 @@ def test_advisor_run_records_the_similar_decisions_it_sent(gen, runs_dir):
     assert any(row["input"]["similar_decisions"] for row in rows)
     for row in rows:
         for item in row["input"]["similar_decisions"]:
-            assert item["similarity"] >= gen.MIN_SIMILARITY
-            assert item["decision_id"]
+            # the payload names a decision D1.., never the internal id
+            assert item["id"].startswith("D")
+            assert item["date"] and item["text"]
 
 
 # ---------------------------------------------------------------- sheets
@@ -660,14 +662,25 @@ def test_every_recorded_input_is_exactly_what_the_model_was_sent(gen, runs_dir):
         assert len(rows) >= 10, role
         # One sample can answer without calling the model (the question guard),
         # so the calls line up with the samples that asked it something.
-        calls = iter(client.calls)
+        # Rows are read back in stored order, which need not be the order the
+        # samples were sent, so the check is by payload: every recorded input
+        # must be a payload the model was actually sent, once per send.
+        sent = Counter(
+            json.dumps(json.loads(call["messages"][1]["content"]), sort_keys=True)
+            for call in client.calls
+        )
+        recorded_keys = set()
         for row in rows:
             if row["output"].get("ready") is True and not row["output"].get("question"):
                 assert row["input"]["chat"], row["sample_id"]
+            if not row.get("model_called"):
                 continue
-            sent = json.loads(next(calls)["messages"][1]["content"])
-            assert row["input"] == sent, (role, row["sample_id"])
-        assert list(calls) == [], role
+            recorded = json.dumps(row["input"], sort_keys=True)
+            assert sent[recorded] > 0, (role, row["sample_id"])
+            recorded_keys.add(recorded)
+        # A retry sends the same data payload again, so a payload may go out
+        # more than once; none may go out that no record kept.
+        assert set(sent) <= recorded_keys, (role, sorted(set(sent) - recorded_keys)[:1])
 
 
 def test_a_nohistory_advisor_sample_sends_an_empty_profile(gen):
@@ -682,16 +695,12 @@ def test_a_nohistory_advisor_sample_sends_an_empty_profile(gen):
         client = FakeChatClient([gen.OfflineReplies()], cycle=True)
         gen._call_role(candidate, client)
         sent = json.loads(client.calls[0]["messages"][1]["content"])
-        scores = [area["score"] for area in sent["profile"].values()]
         if candidate is nohistory[0]:
-            assert all(score is None for score in scores), sent["profile"]
-            assert all(
-                area["usable_decisions"] == 0
-                for area in sent["t06"]["per_trait"].values()
-            ), sent["t06"]
+            assert sent["tendencies"] == [], sent["tendencies"]
+            assert sent["stability"] == {}, sent["stability"]
             assert sent["similar_decisions"] == []
         else:
-            assert any(score is not None for score in scores), sent["profile"]
+            assert sent["tendencies"], sent["tendencies"]
 
 
 def test_an_elicitation_input_carries_coverage_not_scores(gen, runs_dir):
@@ -753,21 +762,39 @@ def test_a_synthetic_chat_can_hold_the_question_already_asked(gen, runs_dir):
         ), roles
 
 
-def test_the_question_guard_sample_stops_without_calling_the_model(gen):
-    """After MAX_QUESTIONS the role says ready; that state needs a sample."""
+def test_the_question_guard_sample_wraps_up_with_the_models_own_line(gen):
+    """After MAX_QUESTIONS the model closes the round in its own words."""
     corpus = gen._load_synthetic_corpus()
     plan = gen.build_plan("elicitation", corpus, target=20)
     guard = [item for item in plan if item.sample_id.endswith("-qfull")]
     assert guard, "the plan has no sample that has used up its questions"
     assert plan.index(guard[0]) < 5, "the guard sample is easy to reach"
 
-    class NoModel:
-        def complete(self, *args, **kwargs):  # pragma: no cover - never runs
-            raise AssertionError("the model must not be asked once questions run out")
+    class Closing:
+        payloads = []
 
-    output = gen._call_role(guard[0], NoModel())
+        def complete(self, messages, **kwargs):
+            # A rejected reply adds plain text as the newest message; the
+            # payload is the newest user message that parses as JSON.
+            self.payloads.append(
+                next(
+                    json.loads(message["content"])
+                    for message in reversed(messages)
+                    if message.get("role") == "user"
+                    and message["content"].lstrip().startswith("{")
+                )
+            )
+            return json.dumps(
+                {"action": "ready", "reply": "That is enough. One moment while I write it."}
+            )
+
+    client = Closing()
+    output = gen._call_role(guard[0], client)
     assert output["ready"] is True
     assert output["question"] is None
+    assert output["reply"] == "That is enough. One moment while I write it."
+    # The turn was written by the model, told to wrap up, not by the role.
+    assert client.payloads and client.payloads[0]["wrap_up"] is True
 
 
 def test_the_loader_refuses_a_chat_turn_with_an_unknown_role(gen, tmp_path):
@@ -918,22 +945,18 @@ def test_a_real_describer_profile_can_have_a_trait_with_no_score(gen, demo_db):
     assert any(card.suffix == "partial" for card in thin)
 
 
-def test_the_question_guard_sample_records_that_no_model_was_called(gen, runs_dir):
-    """It is real output, but it is not a model output and must say so."""
+def test_the_question_guard_sample_records_the_model_that_wrote_it(gen, runs_dir):
+    """The wrap-up turn is model output too, and the record must say so."""
     assert fake(gen, batch_size=10, runs_dir=runs_dir) == 0
     rows = samples_of(only_run_dir(runs_dir))
     guard = [row for row in rows if row["sample_id"].endswith("-qfull")][0]
-    assert guard["model_called"] is False
+    assert guard["model_called"] is True
     # One name for the assistant's side, in the guard sample and everywhere else.
     for row in rows:
         assert all(
             turn["role"] in {"user", "assistant"} for turn in row["input"]["chat"]
         ), row["sample_id"]
-    assert all(
-        row["model_called"] is True
-        for row in rows
-        if not row["sample_id"].endswith("-qfull")
-    )
+    assert all(row["model_called"] is True for row in rows)
 
 
 def test_the_review_sheet_has_no_rows_for_a_rejected_reply(gen, tmp_path):
@@ -1062,3 +1085,22 @@ def test_nothing_is_redrawn_when_every_sample_is_accepted(gen, runs_dir):
         role="describer", source="synthetic", client=refuse, delay=0, runs_dir=runs_dir
     )
     assert (run_dir / "samples.jsonl").read_text(encoding="utf-8") == before
+
+
+def test_the_sheet_has_the_stage_6_connection_column_and_no_rule_for_it(gen, tmp_path):
+    """4D item 9: one recorded-only column, left to the human reviewer."""
+    from scripts.generate_role_samples import (  # noqa: PLC0415
+        DECIDING_ITEMS,
+        EXTRA_COLUMNS,
+        PASS_RULES,
+        SHEET_ITEMS,
+        _review_columns,
+    )
+
+    columns = _review_columns()
+    assert "connection_not_stated" in columns
+    assert "connection_not_stated" not in DECIDING_ITEMS["advice"]
+    assert "connection_not_stated" not in PASS_RULES["advice"]
+    assert "connection_not_stated" in EXTRA_COLUMNS["advice"]
+    # It sits with the advice items, not among the question or ready items.
+    assert SHEET_ITEMS["advice"] == [f"item_A{index}" for index in range(1, 7)]

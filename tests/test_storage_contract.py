@@ -404,11 +404,6 @@ def test_extraction_provenance_round_trip(store):
     assert observed.model_version == "model-1"
 
 
-def test_file_database_reopens(store, request):
-    if request.node.callspec.id != "file":
-        pytest.skip("file reopen is verified by the file-backed parametrization")
-
-
 def test_file_database_reopened_connection(tmp_path):
     path = str(tmp_path / "decision_mirror.db")
     first = SQLiteStore(path)

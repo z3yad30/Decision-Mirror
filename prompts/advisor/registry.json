@@ -10,6 +10,106 @@
       "created": "2026-12-06",
       "placeholder": false,
       "summary": "First prompt text for the Advisor role (C5): ranks every option once from the profile, T06 and similar past decisions, cites only the ids it was sent, copies the required limited-history sentences, and avoids judgment language."
+    },
+    {
+      "version": "v0.2",
+      "file": "v0.2.md",
+      "sha256": "fb2a25202be53567dba24df13fcb964d7404f4372e4e1c57685ed8b12e315eed",
+      "status": "draft",
+      "parent": "v0.1",
+      "created": "2026-12-16",
+      "placeholder": false,
+      "summary": "Descriptive reading for the Advisor role (C5): three short paragraphs naming the pattern and the tension in the person's own words, grounded in the context, their answers and their past decisions. No ranking, no citations, no numbers, no instructions."
+    },
+    {
+      "version": "v0.3",
+      "file": "v0.3.md",
+      "sha256": "5f9c9ac7fdcadba5610a900dda8466c28d197f1c62b245a2e5e3060096cec5ea",
+      "status": "draft",
+      "parent": "v0.2",
+      "created": "2026-12-16",
+      "placeholder": false,
+      "summary": "A reading written after a previous reading answers the person's latest message first, takes a correction as given and never repeats an earlier reading's sentences. Everything else is v0.2."
+    },
+    {
+      "version": "v0.4",
+      "file": "v0.4.md",
+      "sha256": "ff8534dde6b19f94062d109d5e542cf18b49d10ea178db6fdde1950b1993e521",
+      "status": "draft",
+      "parent": "v0.3",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "The reading must add something the person did not say: it may not restate their answers as its substance, carries at most one short quote and only as evidence for something unseen, names the unresolved condition, the listed-then-ignored option or the unpriced cost, says so when one of their own options dissolves the tension, and ends on the open question rather than a summary. Everything else is v0.3."
+    },
+    {
+      "version": "v0.5",
+      "file": "v0.5.md",
+      "sha256": "499f0c22bbed1e21311636c8c3ecd819e2b3a045026f1458a41b2b283f9df1e0",
+      "status": "draft",
+      "parent": "v0.4",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "v0.4 with the recap closed off: no opening or sentence built from the person's answers, no dashes, and the reading ends on the open question itself rather than announcing it. Tested on the promotion session: it uses the option the person dropped and ends on whether they move without the backing they asked for. The register's sentence limit is 18 words, the same number the validator enforces; it said 22 before and real readings were rejected for it."
+    },
+    {
+      "version": "v0.6",
+      "file": "v0.6.md",
+      "sha256": "a0584925fa4a2887e80453ee09c1e0bfe9ab2dac6b7dcec7e9fc7af238c29e01",
+      "status": "draft",
+      "parent": "v0.5",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "The session's own reading inputs are worked out in code and sent: the condition the person attached, the option they raised, the listed option that removes that condition, and their sentences as evidence. The reading must name the raised option and may only make a claim about the person that one of their sentences supports."
+    },
+    {
+      "version": "v0.7",
+      "file": "v0.7.md",
+      "sha256": "823733568fa31b9fda4640d745f5742bc47e8c295d9cb09614f69ea776f314b0",
+      "status": "draft",
+      "parent": "v0.6",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "v0.6 with every rule saying the same thing as the validator: one quote at most and never as the opening, the full banned recap list with any occurrence rejected, a trait claim allowed only where one of the person's own sentences supports it, second person only, and a worked example that itself obeys every rule instead of opening with a banned phrase."
+    },
+    {
+      "version": "v0.8",
+      "file": "v0.8.md",
+      "sha256": "921b76d30b5e85b2b925462e9ed3287ff94d02377c404631417d4c1b6c3dbdf2",
+      "status": "draft",
+      "parent": "v0.7",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "v0.7 plus the meaning of the raised option: it makes the condition unnecessary instead of satisfying it, and a reading that says the option satisfies or meets the condition is rejected."
+    },
+    {
+      "version": "v0.9",
+      "file": "v0.9.md",
+      "sha256": "1a02de6acd85fd376917147fb06852b3f17d8a5716ab98c53add8e2ba743097e",
+      "status": "draft",
+      "parent": "v0.8",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "Restatement becomes an information test instead of a phrase list, the model is given the four computed parts P1 to P4 and connects them, every sentence about the person must rest on a part or a quote, and the worked example is one that obeys all of it."
+    },
+    {
+      "version": "v1.0",
+      "file": "v1.0.md",
+      "sha256": "7698301615eb97c0f312d08339f21974d137b457f86cfabac9408c20e755832a",
+      "status": "draft",
+      "parent": "v0.9",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "The reading only: two paragraphs of noticing and one of tension, written in words the person used. Every sentence about how they decide rests on a tendency, a supporting quote, a similar decision or a session sentence. No numbers, no trait names, no profile vocabulary, no ranking. The hints and the thin-evidence sentence replace the fixed uncertainty sentences."
+    },
+    {
+      "version": "v1.1",
+      "file": "v1.1.md",
+      "sha256": "c45fb590e7a03ca2f7d994e039d7c67c892c96bd38d34915dcae1ea75c856ab8",
+      "status": "draft",
+      "parent": "v1.0",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "The reading connects what the person said but did not connect, instead of retelling the situation. The thin-evidence sentence is gone: the screen says it from history.level. Everything else is v1.0."
     }
   ]
 }

@@ -13,7 +13,12 @@ from datetime import timedelta
 import pytest
 
 from decision_mirror.app import auth, services
-from decision_mirror.app.roles import ChatAdvisor, ChatElicitation, RetrievalFinder
+from decision_mirror.app.roles import (
+    ChatAdvisor,
+    ChatElicitation,
+    ChatRanker,
+    RetrievalFinder,
+)
 from decision_mirror.app.schemas import (
     ApproveRequest,
     OpenSessionRequest,
@@ -79,6 +84,7 @@ def world(tmp_path, monkeypatch):
         approval_pipeline=pipeline,
         elicitation=ChatElicitation(chat),
         advisor=ChatAdvisor(chat, store, settings=SETTINGS),
+        ranker=ChatRanker(chat),
         find_relevant=RetrievalFinder(store, embedder, min_similarity=0.0),
         clock=clock,
         settings=SETTINGS,
@@ -162,20 +168,54 @@ def test_omar_end_to_end_through_the_services(world):
         user_id, session.session_id, SendMessageRequest(message=LIVE_MESSAGES[0])
     )
     assert first.ready_to_consolidate is False
-    second = services.send_message(
-        user_id, session.session_id, SendMessageRequest(message=LIVE_MESSAGES[1])
-    )
+    second = first
+    while not second.ready_to_consolidate:
+        second = services.send_message(
+            user_id, session.session_id, SendMessageRequest(message=LIVE_MESSAGES[1])
+        )
     assert second.ready_to_consolidate is True
 
-    # 5. Advice: every option once, citing only evidence that was sent.
+    # 5. Advice: a reading, then a ranking of every option, citing only
+    # evidence that was sent (Stage 4.3/4.4).
     advice = services.get_advice(user_id, session.session_id)
+    assert advice.pattern.strip() and advice.tension.strip()
+    assert advice.ranking_status == "ranked"
     assert sorted(item.option for item in advice.ranked_options) == sorted(LIVE_OPTIONS)
     assert [item.rank for item in advice.ranked_options] == [1, 2, 3]
-    payload = json.loads(world.chat.calls[2]["messages"][1]["content"])
-    sent = {item["decision_id"] for item in payload["similar_decisions"]}
-    assert sent and all(item.startswith("SYN_OMAR_") for item in sent)
+    advice_call = next(
+        call
+        for call in world.chat.calls
+        if "similar_decisions" in call["messages"][1]["content"]
+    )
+    payload = json.loads(advice_call["messages"][1]["content"])
     assert payload["history"]["level"] == "established"
-    assert "user_id" not in world.chat.calls[2]["messages"][1]["content"]
+    assert "user_id" not in advice_call["messages"][1]["content"]
+    ranker_payload = json.loads(
+        next(
+            call["messages"][1]["content"]
+            for call in world.chat.calls
+            if "session_evidence" in call["messages"][1]["content"]
+            and "chat" not in call["messages"][1]["content"]
+        )
+    )
+    assert "chat" not in ranker_payload
+    # Every citation in the ranking resolves to evidence that was sent.
+    from decision_mirror.advisory.ranker import citations_in, resolve_citations
+
+    cited = {
+        citation
+        for item in advice.ranked_options
+        for citation in citations_in(item.justification)
+    }
+    assert cited and cited == set(resolve_citations(
+        [item.model_dump() for item in advice.ranked_options], ranker_payload
+    ))
+    # The basis names the same evidence by the same ids.
+    assert {item.id for item in advice.basis} <= {
+        item["id"]
+        for key in ("tendencies", "similar_decisions", "session_evidence")
+        for item in ranker_payload.get(key) or []
+    }
 
     # 6. Approval: consolidate, extract, save, embed.
     world.clock.now = NOW + timedelta(hours=1)

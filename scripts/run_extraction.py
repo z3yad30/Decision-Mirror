@@ -13,12 +13,15 @@ from pathlib import Path
 from typing import Any, Callable
 
 from dotenv import load_dotenv
-from groq import APIConnectionError, APIStatusError, RateLimitError
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from decision_mirror.common.gateway import (
+    ProviderError,
+    model_name as gateway_model_name,
+)
 from decision_mirror.extraction.llm_client import GroqClient, LLMClient
 from decision_mirror.extraction.pipeline import build_result_envelope, run_item
 from decision_mirror.extraction.prompt_loader import get_prompt_status, load_prompt
@@ -100,8 +103,15 @@ def _select_items(
     ]
 
 
-def _retry_after_seconds(error: RateLimitError) -> float | None:
-    value = error.response.headers.get("retry-after")
+def _retry_after_seconds(error: Exception) -> float | None:
+    direct = getattr(error, "retry_after", None)
+    if isinstance(direct, (int, float)) and not isinstance(direct, bool):
+        return max(0.0, float(direct))
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    value = headers.get("retry-after")
     if value is None:
         return None
     try:
@@ -120,17 +130,15 @@ def _retry_after_seconds(error: RateLimitError) -> float | None:
 
 
 def _api_error_status(error: Exception) -> int | None:
-    return error.status_code if isinstance(error, APIStatusError) else None
+    status = getattr(error, "status_code", None)
+    return status if isinstance(status, int) and not isinstance(status, bool) else None
 
 
 def _is_transient(error: Exception) -> bool:
-    return (
-        isinstance(error, (RateLimitError, APIConnectionError, TimeoutError))
-        or (
-            isinstance(error, APIStatusError)
-            and (error.status_code == 408 or error.status_code >= 500)
-        )
-    )
+    if isinstance(error, (ProviderError, TimeoutError)):
+        status = _api_error_status(error)
+        return status is None or status == 408 or status == 429 or status >= 500
+    return False
 
 
 def _new_run_path(base_id: str) -> Path:
@@ -267,7 +275,7 @@ def run_invocation(
     temperature = float(os.getenv("GROQ_TEMPERATURE", "0"))
     max_completion_tokens = int(os.getenv("GROQ_MAX_TOKENS", "4096"))
     reasoning_effort = os.getenv("GROQ_REASONING_EFFORT", "medium")
-    model = model or os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+    model = model or gateway_model_name()
     request_delay = float(os.getenv("REQUEST_DELAY_SECONDS", "3"))
     eval_bytes = EVAL_PATH.read_bytes()
     eval_set_sha256 = _sha256(eval_bytes)
@@ -356,16 +364,11 @@ def run_invocation(
             attempts += 1
             try:
                 record = run_item(item, client, prompt)
-            except (
-                RateLimitError,
-                APIStatusError,
-                APIConnectionError,
-                TimeoutError,
-            ) as error:
+            except (ProviderError, TimeoutError) as error:
                 transient = _is_transient(error)
                 retry_after = (
                     _retry_after_seconds(error)
-                    if isinstance(error, RateLimitError)
+                    if _api_error_status(error) == 429
                     else None
                 )
                 _append_jsonl(
@@ -381,7 +384,7 @@ def run_invocation(
                         "transient": transient,
                     },
                 )
-                if isinstance(error, RateLimitError):
+                if _api_error_status(error) == 429:
                     if attempts < 3:
                         sleep(
                             max(retry_after, float(attempts))

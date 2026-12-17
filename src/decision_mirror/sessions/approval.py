@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Callable, Protocol
 
 from decision_mirror.common.config import Settings
+from decision_mirror.common.gateway import last_provider
 from decision_mirror.common.models import (
     DecisionEmbedding,
     DecisionRecord,
@@ -21,6 +22,7 @@ from decision_mirror.extraction.validation import (
     classify_api_error,
     classify_response,
 )
+from decision_mirror.extraction.verbatim import enforce_verbatim
 from decision_mirror.profiling.aggregation import (
     TraitState,
     compute_profile,
@@ -69,6 +71,7 @@ class ApprovalStore(Protocol):
         user_id: str,
         decision_id: str,
         result: ExtractionResult,
+        provider: str | None = None,
     ) -> None: ...
 
     def save_embedding(self, embedding: DecisionEmbedding) -> None: ...
@@ -281,10 +284,20 @@ class ApprovalPipeline:
             return False
 
         result = ExtractionResult.model_validate(envelope)
+        # The evidence panel promises the person's own words, so a quote the
+        # decision text does not contain never reaches the store.
+        result = result.model_copy(
+            update={
+                "traits": enforce_verbatim(
+                    session.decision_text, result.traits or []
+                )
+            }
+        )
         self.store.save_extraction_result(
             session.user_id,
             session.decision_id,
             result,
+            provider=last_provider(),
         )
         self.store.update_session_flags(
             session.user_id,

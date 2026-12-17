@@ -102,7 +102,9 @@ def test_no_key_is_a_clear_message_and_no_report(harness, tmp_path, monkeypatch,
 
     assert harness.main(["--out", str(out)]) == 2
 
-    assert "GROQ_API_KEY" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "No model provider is configured" in error
+    assert ".env.example" in error
     assert not out.exists()
 
 

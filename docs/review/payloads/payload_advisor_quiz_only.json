@@ -1,0 +1,58 @@
+{
+  "context": "I need a place to work. A coworking space offers a 12-month contract, a private studio rents month to month, or I can keep working at home.",
+  "options": [
+    "Join a coworking space on a 12-month contract",
+    "Rent a private studio month to month",
+    "Keep working from home"
+  ],
+  "chat": [],
+  "history": {
+    "level": "quiz_only"
+  },
+  "tendencies": [
+    {
+      "id": "TD1",
+      "sentence": "leans toward taking risk",
+      "evidence": "thin",
+      "supporting_quotes": []
+    },
+    {
+      "id": "TD2",
+      "sentence": "leans toward the short term",
+      "evidence": "thin",
+      "supporting_quotes": []
+    },
+    {
+      "id": "TD3",
+      "sentence": "weighs other people's interests first",
+      "evidence": "thin",
+      "supporting_quotes": []
+    },
+    {
+      "id": "TD4",
+      "sentence": "takes time before deciding",
+      "evidence": "thin",
+      "supporting_quotes": []
+    },
+    {
+      "id": "TD5",
+      "sentence": "weighs feelings heavily",
+      "evidence": "thin",
+      "supporting_quotes": []
+    }
+  ],
+  "stability": {},
+  "similar_decisions": [],
+  "session_evidence": [
+    {
+      "id": "E1",
+      "text": "I need a place to work."
+    },
+    {
+      "id": "E2",
+      "text": "A coworking space offers a 12-month contract, a private studio rents month to month, or I can keep working at home."
+    }
+  ],
+  "candidate_condition": null,
+  "candidate_raised_option": null
+}

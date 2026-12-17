@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from decision_mirror.advisory.advisor import SENTENCE_NO_DATA, SENTENCE_NO_SIMILAR
 from decision_mirror.app import api, auth, services
 from decision_mirror.app.runtime import Runtime
 from decision_mirror.common.llm_retry import (
@@ -37,7 +36,7 @@ QUESTION = json.dumps(
 )
 ADVICE = json.dumps(
     {
-        "pattern": f"{SENTENCE_NO_DATA} {SENTENCE_NO_SIMILAR} The context describes a trade-off.",
+        "pattern": "The context describes a trade-off.\n\nWhich side matters more is still open.",
         "tension": "The evidence does not pull in different directions.",
         "ranked_options": [
             {
@@ -56,18 +55,10 @@ ADVICE = json.dumps(
 
 
 def rate_limit_error():
-    from groq import RateLimitError
-    from httpx import Request, Response
+    """A 429 the way the gateway reports it, with the provider's retry-after."""
+    from decision_mirror.common.gateway import ProviderError
 
-    return RateLimitError(
-        "simulated rate limit",
-        response=Response(
-            429,
-            headers={"retry-after": "0"},
-            request=Request("POST", "https://api.groq.com"),
-        ),
-        body={"error": {"message": "simulated rate limit"}},
-    )
+    return ProviderError("mock", "simulated rate limit", status=429, retry_after=0.0)
 
 
 class Sleeper:
@@ -91,7 +82,7 @@ class FlakyChatClient:
         self.calls += 1
         if self.calls <= self.failures:
             raise self.error() if self.error else rate_limit_error()
-        return self.reply
+        return self.reply(messages) if callable(self.reply) else self.reply
 
 
 class FlakyExtractionClient:
@@ -217,9 +208,23 @@ def test_a_rate_limit_is_retried_and_the_exchange_is_stored_exactly_once(env):
     assert sum(1 for turn in chat if turn["text"] == MESSAGE) == 1
 
 
-def test_advice_is_retried_and_still_ranks_every_option(env):
+def test_a_rate_limited_reading_is_retried_and_the_ranking_still_lands(env):
+    """A 429 on the reading is retried, and the ranking is asked for after it."""
+    from tests.ranker_support import ranking_reply
+
+    reading = json.dumps(
+        {
+            "pattern": "The context describes a trade-off.\n\nWhich side matters more is still open.",
+            "tension": "The evidence does not pull in different directions.",
+        }
+    )
+
+    def answer(messages):
+        payload = json.loads(messages[1]["content"])
+        return reading if "chat" in payload else ranking_reply(messages)
+
     sleeper = Sleeper()
-    flaky = FlakyChatClient(ADVICE, failures=1)
+    flaky = FlakyChatClient(answer, failures=1)
     api.set_runtime(make_runtime(env.clock, extraction=MockClient(), chat=flaky, sleeper=sleeper))
     who = user(env)
     session = open_session(env, who)
@@ -229,9 +234,17 @@ def test_advice_is_retried_and_still_ranks_every_option(env):
     )
 
     assert response.status_code == 200
-    assert flaky.calls == 2
-    ranked = response.json()["ranked_options"]
-    assert sorted(item["option"] for item in ranked) == ["Accept", "Decline"]
+    # The reading took two calls (one 429, one answer); the ranking came after.
+    assert flaky.calls == 3
+    body = response.json()
+    assert body["pattern"].strip() and body["tension"].strip()
+    assert body["ranking_status"] == "ranked"
+    assert [item["option"] for item in body["ranked_options"]] == ["Accept", "Decline"]
+    # The reading is kept, so the ranking can be asked for again.
+    detail = env.client.get(
+        f"/sessions/{session['session_id']}", headers=who["headers"]
+    ).json()
+    assert len(detail["readings"]) == 1
 
 
 def test_approval_is_retried_and_keeps_the_extraction(env):

@@ -1,12 +1,26 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { BarChart3, Layers, Quote } from "lucide-react";
+
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { EvidenceHighlight } from "../components/EvidenceHighlight";
-import { TraitCard } from "../components/TraitCard";
+import { TraitRing } from "../components/TraitRing";
 import { TraitTimeline } from "../components/TraitTimeline";
+import type { ProfileTrait as TraitUnion, T06Profile } from "../components/TraitCard";
 import { Button } from "../components/ui/button";
+import { percent, traitColor, traitName } from "../lib/traits";
 
 type ProfileResponse = components["schemas"]["ProfileResponse"];
+type SessionSummary = components["schemas"]["SessionSummary"];
+type ProfileTrait = TraitUnion;
+type Tab = "traits" | "timeline" | "evidence";
+
+const TABS: { id: Tab; label: string; icon: typeof Layers }[] = [
+  { id: "traits", label: "Traits", icon: Layers },
+  { id: "timeline", label: "Timeline", icon: BarChart3 },
+  { id: "evidence", label: "Evidence", icon: Quote },
+];
 
 function getAuthHeaders(): Record<string, string> | undefined {
   const token =
@@ -14,162 +28,429 @@ function getAuthHeaders(): Record<string, string> | undefined {
   return token ? { Authorization: `Bearer ${token}` } : undefined;
 }
 
+function isT06(trait: ProfileTrait): trait is T06Profile {
+  return trait.trait_id === "T06";
+}
+
+function scoreOf(trait: ProfileTrait): number | null {
+  return "score" in trait ? trait.score ?? null : null;
+}
+
+function confidenceOf(trait: ProfileTrait): number | null {
+  return "confidence" in trait ? trait.confidence ?? null : null;
+}
+
 export function Dashboard() {
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedTrait, setSelectedTrait] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("traits");
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
     setError(null);
 
-    const { data, error: apiError } = await api.GET("/profile", {
-      headers: getAuthHeaders(),
-    });
-
-    if (apiError || !data) {
-      setError("Failed to load your decision profile.");
-      setLoading(false);
-      return;
-    }
-
-    setProfile(data);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-
-    async function init() {
-      setLoading(true);
-      setError(null);
-
+    try {
       const { data, error: apiError } = await api.GET("/profile", {
         headers: getAuthHeaders(),
       });
 
-      if (!active) return;
-
-      if (apiError || !data) {
-        setError("Failed to load your decision profile.");
-        setLoading(false);
+      if (!data || apiError) {
+        setError("We could not load your profile.");
         return;
       }
 
       setProfile(data);
+      const first = data.traits.find((trait) => !isT06(trait));
+      setSelectedTrait((current) => current ?? first?.trait_id ?? null);
+
+      // The decisions themselves, so the screen shows what produced the
+      // numbers instead of only the numbers.
+      const decisions = await api.GET("/sessions", {
+        headers: getAuthHeaders(),
+      });
+
+      if (decisions.data) {
+        setSessions(decisions.data.sessions);
+      }
+    } catch {
+      setError("We could not reach the server. Check your connection.");
+    } finally {
       setLoading(false);
     }
-
-    init();
-    return () => {
-      active = false;
-    };
   }, []);
 
-  return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Profile Dashboard
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Overview of your decision-making traits, confidence levels, and
-          profile summary.
-        </p>
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
+
+  const evidenceFor = useMemo(() => {
+    if (!profile || !selectedTrait) return [];
+
+    // Only the evidence that supports the selected trait, from both groups. A
+    // decision or a reflection answer with nothing for this trait is dropped
+    // rather than listed under it, and the reflection shows only the answers
+    // quoted for this trait instead of every answer.
+    return profile.evidence_sources
+      .map((source) => {
+        const observations = source.observations.filter(
+          (observation) => observation.trait_id === selectedTrait,
+        );
+
+        if (observations.length === 0) return null;
+
+        const text =
+          source.source === "quiz"
+            ? Array.from(new Set(observations.flatMap((item) => item.evidence))).join(
+                "\n",
+              )
+            : source.text;
+
+        return { ...source, observations, text };
+      })
+      .filter((source): source is NonNullable<typeof source> => source !== null)
+      .sort((a, b) => {
+        if (a.source === b.source) return 0;
+        return a.source === "decision" ? -1 : 1;
+      });
+  }, [profile, selectedTrait]);
+
+  /**
+   * How many approved decisions stand behind each trait: the same attribution
+   * the evidence panel uses, so the number and the quotes cannot disagree.
+   */
+  const decisionsByTrait = useMemo(() => {
+    const counts: Record<string, Set<string>> = {};
+
+    for (const source of profile?.evidence_sources ?? []) {
+      if (source.source !== "decision") continue;
+
+      const key = source.session_id ?? source.decision_id ?? source.name ?? "";
+      for (const observation of source.observations) {
+        counts[observation.trait_id] ??= new Set<string>();
+        counts[observation.trait_id].add(key);
+      }
+    }
+
+    const result: Record<string, number> = {};
+    for (const [traitId, keys] of Object.entries(counts)) {
+      result[traitId] = keys.size;
+    }
+    return result;
+  }, [profile]);
+
+  const approvedCount = useMemo(
+    () => sessions.filter((session) => session.status === "approved").length,
+    [sessions],
+  );
+
+  if (loading) {
+    return <p className="text-sm text-[var(--dm-ink-2)]">Loading profile...</p>;
+  }
+
+  if (error) {
+    return (
+      <div className="dm-card flex flex-col items-start gap-3 rounded-3xl p-6 text-sm text-[var(--dm-ink)] sm:flex-row sm:items-center sm:justify-between">
+        <span>{error}</span>
+        <Button onClick={loadProfile} size="sm" type="button" variant="outline">
+          Try again
+        </Button>
       </div>
+    );
+  }
 
-      {loading ? (
-        <p className="text-sm text-slate-500">Loading profile...</p>
-      ) : error ? (
-        <div className="flex flex-col items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between">
-          <span>{error}</span>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={loadProfile}
+  if (!profile) {
+    return (
+      <div className="rounded-3xl border border-dashed border-[var(--dm-line)] p-10 text-center text-sm text-[var(--dm-ink-2)]">
+        No profile data yet.
+      </div>
+    );
+  }
+
+  const traitRail = (onPick?: () => void) => (
+    <ul className="space-y-2">
+      {profile.traits.map((trait, index) => {
+        const active = selectedTrait === trait.trait_id;
+        const color = traitColor(trait.trait_id);
+
+        return (
+          <li
+            className="dm-rise"
+            key={trait.trait_id}
+            style={{ "--delay": `${0.05 * index}s` } as React.CSSProperties}
           >
-            Try again
-          </Button>
-        </div>
-      ) : !profile ? (
-        <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
-          No profile data available yet.
-        </div>
+            <button
+              className={`dm-lift group flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left ${
+                active
+                  ? "border-transparent bg-[var(--dm-surface)] shadow-[var(--dm-shadow-soft)]"
+                  : "border-transparent hover:bg-[var(--dm-surface-2)]"
+              }`}
+              onClick={() => {
+                setSelectedTrait(trait.trait_id);
+                onPick?.();
+              }}
+              style={
+                active
+                  ? { boxShadow: `inset 0 0 0 1px ${color}, 0 18px 40px -24px ${color}` }
+                  : undefined
+              }
+              type="button"
+            >
+              <TraitRing
+                color={color}
+                delay={0.08 * index}
+                size={58}
+                stroke={5}
+                value={isT06(trait) ? null : scoreOf(trait)}
+              />
+
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-[var(--dm-ink)]">
+                  {traitName(trait.trait_id)}
+                </span>
+                <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[var(--dm-ink-2)]">
+                  {/* How many approved decisions stand behind this trait, then
+                      how much evidence there is in total. The score itself is
+                      the ring, so it is not repeated here. */}
+                  <span className="font-semibold text-[var(--dm-ink)]">
+                    {isT06(trait)
+                      ? `${trait.states.length} traits compared`
+                      : (() => {
+                          const count = decisionsByTrait[trait.trait_id] ?? 0;
+
+                          // What this measures is decision evidence with a
+                          // quote behind it, not "no decisions at all": a
+                          // decision can exist and score this trait with no
+                          // quote, and then the count is still zero.
+                          if (count === 0) return "no decision evidence yet";
+                          return `${count} ${count === 1 ? "decision" : "decisions"}`;
+                        })()}
+                  </span>
+
+                  {!isT06(trait) && confidenceOf(trait) !== null && (
+                    <span>{percent(confidenceOf(trait))} confidence</span>
+                  )}
+                </span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  const evidencePanel = (
+    <div className="space-y-3">
+      {!selectedTrait ? (
+        <p className="text-sm text-[var(--dm-ink-2)]">
+          Pick a trait to read the quotes behind it.
+        </p>
+      ) : evidenceFor.length === 0 ? (
+        <p className="text-sm text-[var(--dm-ink-2)]">
+          No quotes for this trait yet.
+        </p>
       ) : (
-        <div className="space-y-8">
-          <section className="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Profile Summary
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-700">
-              {profile.description || "Not enough decisions yet."}
+        evidenceFor.map((source, index) => (
+          <article
+            className="dm-fade-in rounded-2xl border p-4"
+            key={`${source.source}-${index}`}
+            style={{
+              borderColor: `color-mix(in srgb, ${traitColor(selectedTrait)} 35%, transparent)`,
+              background: "var(--dm-surface-2)",
+              boxShadow: `0 20px 50px -34px ${traitColor(selectedTrait)}`,
+            }}
+          >
+            <p className="dm-eyebrow mb-2">
+              {source.source === "quiz"
+                ? "From the reflection"
+                : source.name
+                  ? `Decision · ${source.name}`
+                  : "Decision"}
             </p>
-          </section>
+            <EvidenceHighlight evidence={source.observations} text={source.text} />
+          </article>
+        ))
+      )}
+    </div>
+  );
 
-          <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Traits ({profile.traits.length})
-            </h2>
-            {profile.traits.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
-                Not enough decisions yet.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {profile.traits.map((trait) => (
-                  <TraitCard key={trait.trait_id} trait={trait} />
-                ))}
-              </div>
-            )}
-          </section>
+  const hero = (
+    <section className="dm-card dm-rise relative overflow-hidden rounded-[30px] p-6 md:p-9">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-24 -top-28 h-64 w-64 rounded-full opacity-60 blur-3xl"
+        style={{ background: `radial-gradient(circle, ${traitColor(selectedTrait ?? "T02")}, transparent 70%)` }}
+      />
 
-          <section>
-            <h2 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Trait History
-            </h2>
-            <TraitTimeline />
-          </section>
+      <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
+        <div className="max-w-2xl pr-24 md:pr-0">
+          <p className="dm-eyebrow">Decision profile</p>
 
-          <section aria-labelledby="evidence-heading">
-            <div className="mb-3">
-              <h2
-                className="text-xs font-semibold uppercase tracking-wider text-slate-500"
-                id="evidence-heading"
-              >
-                Evidence
-              </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Select a highlighted quote to see its trait, score, and confidence.
+          <h1 className="dm-display dm-display-xl mt-3 text-[var(--dm-ink)]">
+            The shape of how you decide.
+          </h1>
+
+          <p className="mt-4 text-sm leading-7 text-[var(--dm-ink-2)]">
+            {profile.description || "Not enough decisions yet."}
+          </p>
+        </div>
+
+        {selectedTrait && (
+          <div className="pointer-events-none absolute right-4 top-4 origin-top-right scale-[0.62] md:pointer-events-auto md:static md:scale-100">
+            <div className="flex flex-col items-center gap-2">
+            <TraitRing
+              color={traitColor(selectedTrait)}
+              delay={0.25}
+              size={132}
+              stroke={9}
+              value={scoreOf(
+                profile.traits.find((t) => t.trait_id === selectedTrait) as ProfileTrait,
+              )}
+            />
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--dm-ink-2)]">
+                {traitName(selectedTrait)}
               </p>
             </div>
-            {profile.evidence_sources.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
-                No evidence available yet.
-              </div>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6 flex flex-wrap items-center gap-2">
+        <span className="dm-chip rounded-full px-3 py-1.5 text-xs font-semibold">
+          {profile.traits.length} traits
+        </span>
+        <span className="dm-chip rounded-full px-3 py-1.5 text-xs font-semibold">
+          {sessions.length} session{sessions.length === 1 ? "" : "s"}
+        </span>
+        <span className="dm-chip rounded-full px-3 py-1.5 text-xs font-semibold">
+          {approvedCount} approved
+        </span>
+      </div>
+    </section>
+  );
+
+  return (
+    <div className="space-y-4">
+      {hero}
+
+      <div className="flex items-center gap-1 rounded-2xl border border-[var(--dm-line)] dm-surface-2 p-1 lg:hidden">
+        {TABS.map((item) => {
+          const Icon = item.icon;
+
+          return (
+            <button
+              className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                tab === item.id
+                  ? "bg-[var(--dm-surface)] text-[var(--dm-ink)] shadow-[var(--dm-shadow-soft)]"
+                  : "text-[var(--dm-ink-2)]"
+              }`}
+              key={item.id}
+              onClick={() => setTab(item.id)}
+              type="button"
+            >
+              <Icon size={14} />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+        <section
+          className={`dm-card dm-rise rounded-[26px] p-4 ${tab === "traits" ? "" : "hidden lg:block"}`}
+          style={{ "--delay": "0.1s" } as React.CSSProperties}
+        >
+          <h2 className="dm-eyebrow mb-3">Traits</h2>
+          {traitRail()}
+        </section>
+
+        <div className="space-y-4">
+          <section
+            className={`dm-card dm-rise rounded-[26px] p-5 ${tab === "timeline" ? "" : "hidden lg:block"}`}
+            style={{ "--delay": "0.2s" } as React.CSSProperties}
+          >
+            <h2 className="dm-eyebrow mb-4">Trait history</h2>
+            <TraitTimeline flush />
+          </section>
+
+          <section
+            className={`dm-card dm-rise rounded-[26px] p-5 ${tab === "evidence" ? "" : "hidden lg:block"}`}
+            style={{ "--delay": "0.3s" } as React.CSSProperties}
+          >
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="dm-eyebrow">Evidence</h2>
+              {selectedTrait && (
+                <span
+                  className="text-xs font-semibold"
+                  style={{ color: traitColor(selectedTrait) }}
+                >
+                  {traitName(selectedTrait)}
+                </span>
+              )}
+            </div>
+            {evidencePanel}
+          </section>
+
+          {tab === "evidence" && (
+            <section className="dm-card rounded-[26px] p-4 lg:hidden">
+              <h2 className="dm-eyebrow mb-3">Switch trait</h2>
+              {traitRail()}
+            </section>
+          )}
+
+          <section className="dm-card dm-rise rounded-[26px] p-5">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="dm-eyebrow">Decisions</h2>
+              <Link
+                className="text-xs font-semibold text-[var(--dm-accent)] hover:underline"
+                to="/sessions/new"
+              >
+                Start one
+              </Link>
+            </div>
+
+            {sessions.length === 0 ? (
+              <p className="text-sm text-[var(--dm-ink-2)]">
+                No decision evidence yet. The profile is built from the
+                reflection until the first decision is approved and analysed.
+              </p>
             ) : (
-              <div className="space-y-4">
-                {profile.evidence_sources.map((source, index) => (
-                  <article
-                    className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm"
-                    key={`${source.source}-${index}`}
-                  >
-                    <h3 className="mb-3 text-sm font-semibold text-slate-800">
-                      {source.source === "quiz"
-                        ? "Initial quiz responses"
-                        : `Decision ${index + 1}`}
-                    </h3>
-                    <EvidenceHighlight
-                      evidence={source.observations}
-                      text={source.text}
-                    />
-                  </article>
+              <ul className="space-y-2">
+                {sessions.map((session) => (
+                  <li key={session.session_id}>
+                    <Link
+                      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] px-4 py-3 transition hover:border-[var(--dm-accent)]"
+                      to={`/sessions/${session.session_id}`}
+                    >
+                      <span className="text-sm font-semibold text-[var(--dm-ink)]">
+                        {session.name || "Untitled decision"}
+                      </span>
+
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
+                          session.status === "approved"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200"
+                            : session.status === "rejected"
+                              ? "bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200"
+                              : "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-100"
+                        }`}
+                      >
+                        {session.status}
+                      </span>
+
+                      <span className="ml-auto text-xs text-[var(--dm-ink-2)]">
+                        {session.options?.length ?? 0} options
+                      </span>
+                    </Link>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </section>
         </div>
-      )}
+      </div>
     </div>
   );
 }

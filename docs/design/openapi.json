@@ -1,8 +1,61 @@
 {
   "components": {
     "schemas": {
+      "AdviceBasis": {
+        "description": "One piece of evidence the reading was built from (Stage 4.4).\n\n``id`` is the id the model was given for it (`E1`, `D2`, `TD3`), ``label``\nis what it is in plain words, and ``cited`` says whether the ranking cites\nit.",
+        "properties": {
+          "cited": {
+            "default": false,
+            "title": "Cited",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "text"
+        ],
+        "title": "AdviceBasis",
+        "type": "object"
+      },
       "AdviceResponse": {
         "properties": {
+          "basis": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceBasis"
+            },
+            "title": "Basis",
+            "type": "array"
+          },
+          "history_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_data",
+                  "quiz_only",
+                  "few_decisions",
+                  "established"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Level"
+          },
           "options": {
             "items": {
               "type": "string"
@@ -22,6 +75,15 @@
             "title": "Ranked Options",
             "type": "array"
           },
+          "ranking_status": {
+            "default": "failed",
+            "enum": [
+              "ranked",
+              "failed"
+            ],
+            "title": "Ranking Status",
+            "type": "string"
+          },
           "tension": {
             "title": "Tension",
             "type": "string"
@@ -30,15 +92,28 @@
         "required": [
           "pattern",
           "tension",
-          "options",
-          "ranked_options"
+          "options"
         ],
         "title": "AdviceResponse",
         "type": "object"
       },
       "ApproveRequest": {
         "additionalProperties": false,
-        "properties": {},
+        "description": "Approval, with the option the person says they chose (Stage 5).\n\n``chosen_option`` is one of the session's stored options, or null when the\nperson has not decided yet. Anything else is refused with a 422.",
+        "properties": {
+          "chosen_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The option the person says they chose: one of the options stored with the session, or null when they have not decided yet.",
+            "title": "Chosen Option"
+          }
+        },
         "title": "ApproveRequest",
         "type": "object"
       },
@@ -330,12 +405,45 @@
       },
       "ProfileEvidenceSource": {
         "properties": {
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "observations": {
             "items": {
               "$ref": "#/components/schemas/ProfileEvidence"
             },
             "title": "Observations",
             "type": "array"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
           },
           "source": {
             "enum": [
@@ -591,6 +699,66 @@
             ],
             "title": "Approval Date"
           },
+          "chosen_is_top": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Is Top"
+          },
+          "chosen_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Option"
+          },
+          "chosen_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Rank"
+          },
+          "embedding_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embedding Ok"
+          },
+          "extraction_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction Ok"
+          },
+          "needs_retry": {
+            "default": false,
+            "title": "Needs Retry",
+            "type": "boolean"
+          },
           "session_id": {
             "title": "Session Id",
             "type": "string"
@@ -608,6 +776,39 @@
       },
       "SessionDetailResponse": {
         "properties": {
+          "chosen_is_top": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Is Top"
+          },
+          "chosen_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Option"
+          },
+          "chosen_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Rank"
+          },
           "context_paragraph": {
             "anyOf": [
               {
@@ -643,6 +844,11 @@
             ],
             "title": "Name"
           },
+          "needs_retry": {
+            "default": false,
+            "title": "Needs Retry",
+            "type": "boolean"
+          },
           "options": {
             "anyOf": [
               {
@@ -656,6 +862,13 @@
               }
             ],
             "title": "Options"
+          },
+          "readings": {
+            "items": {
+              "$ref": "#/components/schemas/SessionReading"
+            },
+            "title": "Readings",
+            "type": "array"
           },
           "reminder_due": {
             "title": "Reminder Due",
@@ -704,6 +917,70 @@
         "title": "SessionListResponse",
         "type": "object"
       },
+      "SessionReading": {
+        "description": "The structured reading behind one chat message (Stage 4.4).",
+        "properties": {
+          "basis": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceBasis"
+            },
+            "title": "Basis",
+            "type": "array"
+          },
+          "history_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_data",
+                  "quiz_only",
+                  "few_decisions",
+                  "established"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Level"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "pattern": {
+            "title": "Pattern",
+            "type": "string"
+          },
+          "ranked_options": {
+            "items": {
+              "$ref": "#/components/schemas/RankedOption"
+            },
+            "title": "Ranked Options",
+            "type": "array"
+          },
+          "ranking_status": {
+            "default": "failed",
+            "enum": [
+              "ranked",
+              "failed"
+            ],
+            "title": "Ranking Status",
+            "type": "string"
+          },
+          "tension": {
+            "title": "Tension",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "pattern",
+          "tension"
+        ],
+        "title": "SessionReading",
+        "type": "object"
+      },
       "SessionStatus": {
         "enum": [
           "pending",
@@ -715,6 +992,39 @@
       },
       "SessionSummary": {
         "properties": {
+          "chosen_is_top": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Is Top"
+          },
+          "chosen_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Option"
+          },
+          "chosen_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Rank"
+          },
           "context_paragraph": {
             "anyOf": [
               {
@@ -749,6 +1059,11 @@
               }
             ],
             "title": "Name"
+          },
+          "needs_retry": {
+            "default": false,
+            "title": "Needs Retry",
+            "type": "boolean"
           },
           "options": {
             "anyOf": [
@@ -1880,6 +2195,73 @@
           }
         ],
         "summary": "Send Message"
+      }
+    },
+    "/sessions/{session_id}/opening": {
+      "post": {
+        "operationId": "open_conversation_sessions__session_id__opening_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request is valid JSON but not acceptable."
+          },
+          "401": {
+            "description": "Missing, invalid or expired bearer token."
+          },
+          "404": {
+            "description": "No such resource for this user."
+          },
+          "409": {
+            "description": "The request conflicts with the current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Open Conversation"
       }
     },
     "/sessions/{session_id}/reject": {

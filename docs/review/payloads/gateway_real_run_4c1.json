@@ -1,0 +1,318 @@
+{
+  "what": "The 4C.1 real session run through the app's advice path on each provider, plus one real capability call per provider.",
+  "when": "2026-12-17",
+  "session_file": "evaluation/roles/sessions/real_session_4c1.json",
+  "providers": {
+    "cloudflare": {
+      "provider_order": "cloudflare",
+      "reading": {
+        "pattern": "You notice the larger pay could ease the pressure your family feels about needing a steady income. You also value the startup’s work because it matches the kind of projects you really want to do.\n\nYou see a paid three‑month trial could meet the amount you send home, yet you have not asked. You feel the trial could let you test the role while supporting your family if it pays enough.",
+        "tension": "You wonder if the startup will agree to a paid trial. At the same time the two‑week start date forces a quick choice."
+      },
+      "ranking": [
+        {
+          "option": "Large company",
+          "rank": 1
+        },
+        {
+          "option": "Ask the startup for a three-month trial",
+          "rank": 2
+        },
+        {
+          "option": "Startup",
+          "rank": 3
+        }
+      ],
+      "ranking_status": "ranked",
+      "basis": [
+        {
+          "id": "E1",
+          "label": "Something you wrote in this conversation",
+          "text": "I am finishing my degree and I am choosing between a large company, a startup, and asking the startup for a three-month trial before deciding.",
+          "cited": false
+        },
+        {
+          "id": "E2",
+          "label": "Something you wrote in this conversation",
+          "text": "I have an offer from a large company and one from a startup.",
+          "cited": false
+        },
+        {
+          "id": "E3",
+          "label": "Something you wrote in this conversation",
+          "text": "The large company pays more and it is a good name to have.",
+          "cited": true
+        },
+        {
+          "id": "E4",
+          "label": "Something you wrote in this conversation",
+          "text": "The startup is the work I actually want to do.",
+          "cited": true
+        },
+        {
+          "id": "E5",
+          "label": "Something you wrote in this conversation",
+          "text": "The large company starts in two weeks.",
+          "cited": true
+        },
+        {
+          "id": "E6",
+          "label": "Something you wrote in this conversation",
+          "text": "The startup said I could ask for a trial instead of deciding now.",
+          "cited": false
+        },
+        {
+          "id": "E7",
+          "label": "Something you wrote in this conversation",
+          "text": "The two weeks is the problem.",
+          "cited": false
+        },
+        {
+          "id": "E8",
+          "label": "Something you wrote in this conversation",
+          "text": "I would rather try three months and then decide, but the large company will not wait.",
+          "cited": true
+        },
+        {
+          "id": "E9",
+          "label": "Something you wrote in this conversation",
+          "text": "My family depends on the salary.",
+          "cited": true
+        },
+        {
+          "id": "E10",
+          "label": "Something you wrote in this conversation",
+          "text": "I am the one who is expected to start earning.",
+          "cited": true
+        },
+        {
+          "id": "E11",
+          "label": "Something you wrote in this conversation",
+          "text": "If the trial paid enough to cover what I send home, it would settle it.",
+          "cited": true
+        },
+        {
+          "id": "E12",
+          "label": "Something you wrote in this conversation",
+          "text": "I have not asked them about that.",
+          "cited": false
+        },
+        {
+          "id": "E13",
+          "label": "Something you wrote in this conversation",
+          "text": "Whether asking for the trial is even something they would say yes to.",
+          "cited": true
+        }
+      ],
+      "calls": [
+        "model call role=chat provider=cloudflare model=@cf/openai/gpt-oss-120b latency_ms=22379 usage={'prompt_tokens': 2253, 'completion_tokens': 2267, 'total_tokens': 4520} outcome=ok",
+        "model call role=chat provider=cloudflare model=@cf/openai/gpt-oss-120b latency_ms=16924 usage={'prompt_tokens': 1459, 'completion_tokens': 1013, 'total_tokens': 2472} outcome=ok"
+      ],
+      "reading_row": {
+        "provider": "cloudflare",
+        "ranker_provider": "cloudflare",
+        "model_version": "@cf/openai/gpt-oss-120b"
+      }
+    },
+    "groq": {
+      "provider_order": "groq",
+      "reading": {
+        "pattern": "You feel the two weeks deadline presses hard because your family depends on the salary. You note you are the one expected to start earning, adding urgency to the short timeline.\n\nYou see the startup work you actually want. A three‑month trial that pays enough to cover what you send home would settle the choice.",
+        "tension": "You wonder if the startup would say yes to a trial, while the company’s start date cannot wait."
+      },
+      "ranking": [
+        {
+          "option": "Ask the startup for a three-month trial",
+          "rank": 1
+        },
+        {
+          "option": "Startup",
+          "rank": 2
+        },
+        {
+          "option": "Large company",
+          "rank": 3
+        }
+      ],
+      "ranking_status": "ranked",
+      "basis": [
+        {
+          "id": "E1",
+          "label": "Something you wrote in this conversation",
+          "text": "I am finishing my degree and I am choosing between a large company, a startup, and asking the startup for a three-month trial before deciding.",
+          "cited": false
+        },
+        {
+          "id": "E2",
+          "label": "Something you wrote in this conversation",
+          "text": "I have an offer from a large company and one from a startup.",
+          "cited": false
+        },
+        {
+          "id": "E3",
+          "label": "Something you wrote in this conversation",
+          "text": "The large company pays more and it is a good name to have.",
+          "cited": true
+        },
+        {
+          "id": "E4",
+          "label": "Something you wrote in this conversation",
+          "text": "The startup is the work I actually want to do.",
+          "cited": true
+        },
+        {
+          "id": "E5",
+          "label": "Something you wrote in this conversation",
+          "text": "The large company starts in two weeks.",
+          "cited": true
+        },
+        {
+          "id": "E6",
+          "label": "Something you wrote in this conversation",
+          "text": "The startup said I could ask for a trial instead of deciding now.",
+          "cited": true
+        },
+        {
+          "id": "E7",
+          "label": "Something you wrote in this conversation",
+          "text": "The two weeks is the problem.",
+          "cited": true
+        },
+        {
+          "id": "E8",
+          "label": "Something you wrote in this conversation",
+          "text": "I would rather try three months and then decide, but the large company will not wait.",
+          "cited": true
+        },
+        {
+          "id": "E9",
+          "label": "Something you wrote in this conversation",
+          "text": "My family depends on the salary.",
+          "cited": false
+        },
+        {
+          "id": "E10",
+          "label": "Something you wrote in this conversation",
+          "text": "I am the one who is expected to start earning.",
+          "cited": false
+        },
+        {
+          "id": "E11",
+          "label": "Something you wrote in this conversation",
+          "text": "If the trial paid enough to cover what I send home, it would settle it.",
+          "cited": true
+        },
+        {
+          "id": "E12",
+          "label": "Something you wrote in this conversation",
+          "text": "I have not asked them about that.",
+          "cited": false
+        },
+        {
+          "id": "E13",
+          "label": "Something you wrote in this conversation",
+          "text": "Whether asking for the trial is even something they would say yes to.",
+          "cited": false
+        }
+      ],
+      "calls": [
+        "model call role=chat provider=groq model=openai/gpt-oss-120b latency_ms=5471 usage={'prompt_tokens': 2288, 'completion_tokens': 2326, 'total_tokens': 4614} outcome=ok",
+        "model call role=chat provider=groq model=openai/gpt-oss-120b latency_ms=1828 usage={'prompt_tokens': 1493, 'completion_tokens': 1023, 'total_tokens': 2516} outcome=ok"
+      ],
+      "reading_row": {
+        "provider": "groq",
+        "ranker_provider": "groq",
+        "model_version": "openai/gpt-oss-120b"
+      }
+    }
+  },
+  "capability_checks": {
+    "cloudflare": {
+      "provider_requested": "cloudflare",
+      "providers_configured": [
+        "cloudflare"
+      ],
+      "checks": {
+        "provider_answered": "cloudflare",
+        "model": "@cf/openai/gpt-oss-120b",
+        "latency_ms": 1727,
+        "usage": {
+          "prompt_tokens": 127,
+          "completion_tokens": 95,
+          "total_tokens": 222
+        },
+        "finish_reason": "stop",
+        "raw_text": "{\"city\":\"Cairo\",\"country\":\"Egypt\"}",
+        "json_parsed": true,
+        "json_keys": [
+          "city",
+          "country"
+        ],
+        "system_prompt_honoured": true,
+        "reasoning_kept_out_of_text": true,
+        "temperature_zero_same_answer": true,
+        "second_usage": {
+          "prompt_tokens": 127,
+          "completion_tokens": 95,
+          "total_tokens": 222
+        }
+      },
+      "separate_reasoning": {
+        "present": true,
+        "reasoning_chars": 53,
+        "content_chars": 11,
+        "message_keys": [
+          "annotations",
+          "audio",
+          "content",
+          "function_call",
+          "reasoning",
+          "reasoning_content",
+          "refusal",
+          "role"
+        ]
+      }
+    },
+    "groq": {
+      "provider_requested": "groq",
+      "providers_configured": [
+        "groq"
+      ],
+      "checks": {
+        "provider_answered": "groq",
+        "model": "openai/gpt-oss-120b",
+        "latency_ms": 395,
+        "usage": {
+          "prompt_tokens": 162,
+          "completion_tokens": 96,
+          "total_tokens": 258
+        },
+        "finish_reason": "stop",
+        "raw_text": "{\"city\":\"Cairo\",\"country\":\"Egypt\"}",
+        "json_parsed": true,
+        "json_keys": [
+          "city",
+          "country"
+        ],
+        "system_prompt_honoured": true,
+        "reasoning_kept_out_of_text": true,
+        "temperature_zero_same_answer": true,
+        "second_usage": {
+          "prompt_tokens": 162,
+          "completion_tokens": 96,
+          "total_tokens": 258
+        }
+      },
+      "separate_reasoning": {
+        "present": true,
+        "reasoning_chars": 367,
+        "content_chars": 10,
+        "message_keys": [
+          "content",
+          "reasoning",
+          "role"
+        ]
+      }
+    }
+  }
+}

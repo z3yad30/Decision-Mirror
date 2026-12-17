@@ -20,3 +20,9 @@
   abbreviation's full stop was splitting the paragraph into six sentences and the validator refused it.
   Before spending a model call, the shape was rendered for all 35 planned profiles and validated: 0 rejects
   on both sources. SHA-256 59fbc2152bdc38225cf0ffb585e185a72bd3f4f37b202b4cd7f7c1e6660eb210.
+- **v0.2 — draft (C6):** The dashboard summary now describes how the person
+  decides rather than reading the numbers back: two or three plain sentences in
+  the second person, written from the person's own answers and approved
+  decisions, with no trait ids, trait names, scores, percentages or "towards the
+  X end" wording. The score-facing prompt stays as v0.1 and is pinned by
+  version in the code, so the two never mix.

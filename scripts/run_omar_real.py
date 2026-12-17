@@ -5,7 +5,8 @@ Run by hand, never in tests (no test may make a real API call):
     python scripts/run_omar_real.py            # print the report
     python scripts/run_omar_real.py --write    # also write it to docs/tasks/task-8-finalize/omar_real_run.md
 
-Needs GROQ_API_KEY in .env and the sentence-transformers model downloaded. It
+Needs a configured model provider in .env (see .env.example) and the
+sentence-transformers model downloaded. It
 uses a temporary database, stores nothing else, and reports the time of the
 first embedding call (the model loads on first use) and of every step. A step
 that fails is reported and the run continues where it can.
@@ -40,8 +41,10 @@ def main() -> int:
     args = parser.parse_args()
 
     load_dotenv()
-    if not os.getenv("GROQ_API_KEY"):
-        print("GROQ_API_KEY is not set (put it in .env). Nothing was run.")
+    from decision_mirror.common.gateway import gateway_available
+
+    if not gateway_available():
+        print("No model provider is configured (see .env.example). Nothing was run.")
         return 2
 
     from decision_mirror.app import auth, services

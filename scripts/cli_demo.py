@@ -70,6 +70,25 @@ def say(title: str, payload=None) -> None:
         print(text)
 
 
+def last_json_message(messages):
+    """The last message that is the role's JSON payload.
+
+    A rejected reply adds the role's own output as an assistant message and a
+    plain-text correction as the newest message, so the payload is the newest
+    *user* message that parses as JSON.
+    """
+    import json as _json
+
+    for message in reversed(messages):
+        if message.get("role") != "user":
+            continue
+        try:
+            return _json.loads(message["content"])
+        except (ValueError, KeyError, TypeError):
+            continue
+    raise ValueError("no JSON payload in the messages")
+
+
 class ScriptedReplies:
     """Stand-in for the model, answering from the payload each role sends.
 
@@ -87,25 +106,49 @@ class ScriptedReplies:
         "Who else is affected by this choice, and how?",
     )
 
+    @staticmethod
+    def _option_question(option: str) -> str:
+        """A question that names one option, so v0.5 counts it as covered."""
+        return f"What draws you to {option}?"
+
     def __init__(self) -> None:
         self.asked = 0
 
     ANSWERS_BEFORE_READY = 3
 
     def __call__(self, messages) -> str:
-        payload = json.loads(messages[-1]["content"])
+        payload = last_json_message(messages)
         mode = payload.get("mode")
         if mode == "next_turn":
             answered = sum(
                 1 for turn in payload.get("chat", []) if turn.get("role") == "user"
             )
+            options = payload.get("options") or []
+            # Elicitation v0.5 refuses the closing line while a listed option
+            # has no earlier question, so the demo asks about each one first.
+            if self.asked < len(options):
+                question = self._option_question(options[self.asked])
+                self.asked += 1
+                return json.dumps({"action": "ask", "question": question})
             if answered >= self.ANSWERS_BEFORE_READY:
-                return json.dumps({"action": "ready"})
+                last = next(
+                    (turn["text"] for turn in reversed(payload.get("chat", []))
+                     if turn.get("role") == "user"),
+                    "",
+                )
+                return json.dumps({
+                    "action": "ready",
+                    "reply": f"That is enough. Give me a moment and I will write up {last[:40]}.",
+                })
             question = self.QUESTIONS[self.asked % len(self.QUESTIONS)]
             self.asked += 1
             return json.dumps({"action": "ask", "question": question})
         if mode == "consolidate":
             return self._consolidated(payload)
+        if "chat" not in payload:
+            # The Ranker's payload has no conversation: it ranks the options
+            # against the same evidence and may only cite what it was sent.
+            return self._ranking(payload)
         return self._advice(payload)
 
     @staticmethod
@@ -122,37 +165,36 @@ class ScriptedReplies:
         )
 
     @staticmethod
+    def _ranking(payload) -> str:
+        """Rank the options once each, citing an id that was sent."""
+        ids = [item["id"] for item in payload.get("tendencies") or ()]
+        ids += [item["id"] for item in payload.get("session_evidence") or ()]
+        ids += [item["id"] for item in payload.get("similar_decisions") or ()]
+        ranked = [
+            {
+                "option": option,
+                "rank": rank,
+                "justification": (
+                    "The person's own account of this points the same way "
+                    f"[{ids[(rank - 1) % len(ids)]}]."
+                ),
+            }
+            for rank, option in enumerate(payload.get("options") or (), start=1)
+        ]
+        return json.dumps({"ranked_options": ranked}, ensure_ascii=False)
+
+    @staticmethod
     def _advice(payload) -> str:
-        """Rank the options and cite only the ids the advisor offered."""
-        citable = list(payload.get("citable_ids", {}).get("traits") or []) + list(
-            payload.get("citable_ids", {}).get("decisions") or []
-        )
-        pattern = " ".join(payload.get("required_sentences") or []) or (
-            "The context you described sets out two options in your own words."
-        )
-        ranked = []
-        for position, option in enumerate(payload.get("options", []), start=1):
-            citation = (
-                f" [{citable[(position - 1) % len(citable)]}]" if citable else ""
-            )
-            ranked.append(
-                {
-                    "option": option,
-                    "rank": position,
-                    "justification": (
-                        "The context you wrote describes this option directly."
-                        f"{citation}"
-                    ),
-                }
-            )
+        """Write a reading: two short paragraphs, no ranking, no citations."""
         return json.dumps(
             {
-                "pattern": pattern,
-                "tension": (
-                    "The two options pull in different directions in the context "
-                    "you described."
+                "pattern": (
+                    "The choice sets the monthly cost against the length of the "
+                    "commitment.\n\nThe two paths pull in different directions."
                 ),
-                "ranked_options": ranked,
+                "tension": (
+                    "Which cost matters more is what the decision rests on."
+                ),
             },
             ensure_ascii=False,
         )
@@ -177,10 +219,12 @@ def build_backend(use_real: bool, db_path: str):
     auth.clear_store_cache()
     store = auth.get_store()
     if use_real:
-        if not os.getenv("GROQ_API_KEY"):
+        from decision_mirror.common.gateway import gateway_available
+
+        if not gateway_available():
             raise SystemExit(
-                "GROQ_API_KEY is not set: put it in .env or the environment, "
-                "or run without --real for the fake run."
+                "No model provider is configured: fill the provider keys in "
+                ".env (see .env.example), or run without --real for the fake run."
             )
         runtime = runtime_from_env()
     else:
@@ -449,7 +493,7 @@ def main(argv=None) -> int:
         p.error("--resume belongs to a --real run; a fake run always starts fresh")
     if args.real and not _groq_key():
         print(
-            "GROQ_API_KEY is not set, so the real model cannot be used.\n"
+            "No model provider is configured, so the real model cannot be used.\n"
             "Run without --real for the fake run, or put the key in .env.",
             file=sys.stderr,
         )
@@ -462,7 +506,9 @@ def _groq_key() -> bool:
     from dotenv import load_dotenv
 
     load_dotenv()
-    return bool(os.getenv("GROQ_API_KEY"))
+    from decision_mirror.common.gateway import gateway_available
+
+    return gateway_available()
 
 
 if __name__ == "__main__":

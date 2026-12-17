@@ -1,17 +1,17 @@
 export function PrivacyNotice() {
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+    <section className="rounded-xl border border-[var(--dm-line)] dm-surface p-6 shadow-sm">
       <div className="mb-5">
-        <h2 className="text-xl font-semibold text-gray-900">
+        <h2 className="text-xl font-semibold text-[var(--dm-ink)]">
           Privacy Notice
         </h2>
 
-        <p className="mt-1 text-sm text-gray-500">
+        <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
           Last updated: 9 December 2026
         </p>
       </div>
 
-      <div className="space-y-5 text-sm leading-6 text-gray-600">
+      <div className="space-y-5 text-sm leading-6 text-[var(--dm-ink-2)]">
         <p>
           Decision Mirror is a research prototype. This notice says what the
           app stores, where it is kept, who can see it, and how to remove it.
@@ -20,7 +20,7 @@ export function PrivacyNotice() {
         </p>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             What the app stores
           </h3>
           <p>
@@ -64,14 +64,16 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             What leaves the server, and to whom
           </h3>
           <p>
             Some features ask a language model for help. The model is not ours.
-            The text goes to <strong>Groq</strong> (groq.com), which serves the
-            model <code>openai/gpt-oss-120b</code>, through its API. Groq
-            receives:
+            The text goes to <strong>Cloudflare</strong> (Cloudflare Workers AI,
+            cloudflare.com) or, if Cloudflare cannot answer, to{' '}
+            <strong>Groq</strong> (groq.com). Both serve the same model,{' '}
+            <code>gpt-oss-120b</code>, through their API, and the app sends
+            each request to one of them. Whichever provider answers receives:
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
@@ -87,7 +89,8 @@ export function PrivacyNotice() {
             </li>
           </ul>
           <p className="mt-2">
-            Your email address and your password are never sent to Groq.
+            Your email address and your password are never sent to either
+            provider.
           </p>
           <p className="mt-2">
             Groq&apos;s published API terms say it does not use what you send to
@@ -96,7 +99,10 @@ export function PrivacyNotice() {
             compliance with its acceptable-use policy. That is Groq&apos;s
             statement about Groq&apos;s own systems, not something this app can
             enforce. The source is section 4.2 of the Groq Services Agreement,
-            last modified 22 June 2026.
+            last modified 22 June 2026. Cloudflare&apos;s Workers AI terms apply
+            when Cloudflare answers; Cloudflare states that it does not use
+            Workers AI inputs or outputs to train its models. Neither statement
+            is something this app can enforce.
           </p>
           <p className="mt-2">
             Nothing else leaves the server. There is no analytics, no
@@ -108,13 +114,13 @@ export function PrivacyNotice() {
             One part of the app is not switched on yet. When the advice step is
             turned on, it will send your trait scores, the situation, the
             options and short text of up to three of your own earlier approved
-            decisions to the same provider. We will update this notice and its
+            decisions to the same providers. We will update this notice and its
             date before that happens.
           </p>
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             Who can see your data
           </h3>
           <ul className="mt-2 list-disc space-y-1 pl-5">
@@ -136,8 +142,8 @@ export function PrivacyNotice() {
               account, they see the text in it.
             </li>
             <li>
-              <strong>Groq</strong>, for the text listed above, when a feature
-              calls the model.
+              <strong>Cloudflare</strong> and <strong>Groq</strong>, for the
+              text listed above, when a feature calls the model.
             </li>
             <li>
               <strong>Nobody else.</strong> We do not sell your data or share it
@@ -147,7 +153,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             How long we keep it
           </h3>
           <p>
@@ -157,7 +163,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             Deleting your account
           </h3>
           <p>
@@ -169,15 +175,16 @@ export function PrivacyNotice() {
             confirmation only after that finishes.
           </p>
           <p className="mt-2">
-            Two things deletion cannot undo. Text already sent to Groq is
-            handled under Groq&apos;s terms, and anything you have copied out of
-            the app is outside our control. If you cannot use the control,
-            contact the project supervisor and ask for deletion.
+            Two things deletion cannot undo. Text already sent to Cloudflare or
+            Groq is handled under that provider&apos;s terms, and anything you
+            have copied out of the app is outside our control. If you cannot
+            use the control, contact the project supervisor and ask for
+            deletion.
           </p>
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             When the research project ends
           </h3>
           <p>
@@ -188,7 +195,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">
             Please do not enter
           </h3>
           <p>
@@ -199,7 +206,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">Mistakes</h3>
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">Mistakes</h3>
           <p>
             This is a research prototype. It can be wrong about you, and its
             output is not professional, medical, legal or financial advice. Do
@@ -208,7 +215,7 @@ export function PrivacyNotice() {
         </div>
 
         <div>
-          <h3 className="mb-1 font-semibold text-gray-900">Changes</h3>
+          <h3 className="mb-1 font-semibold text-[var(--dm-ink)]">Changes</h3>
           <p>
             If what the app does changes, this notice changes with it and the
             date at the top changes too.

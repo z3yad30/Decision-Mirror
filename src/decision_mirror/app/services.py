@@ -1,13 +1,23 @@
 from __future__ import annotations
 
+import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
+import threading
+from collections.abc import Sequence
+from contextlib import contextmanager
 from typing import Any, Callable, Protocol
 from uuid import uuid4
 
 from decision_mirror.advisory import describer as describer_role
+from decision_mirror.app import context as service_context
+from decision_mirror.advisory.constants import ADVICE_OPENING
+from decision_mirror.advisory.prompt_registry import load_prompt
+from decision_mirror.advisory.ranker import citations_in
+from decision_mirror.common.language import require_english
 from decision_mirror.common.config import Settings
+from decision_mirror.common.gateway import last_provider
 from decision_mirror.common.models import (
     DecisionRecord,
     Source,
@@ -16,6 +26,9 @@ from decision_mirror.common.models import (
     TraitObservation,
 )
 from decision_mirror.app.schemas import (
+    RankedOption,
+    AdviceBasis,
+    SessionReading,
     AdviceResponse,
     ApproveRequest,
     AuthResponse,
@@ -26,7 +39,6 @@ from decision_mirror.app.schemas import (
     HistoryEntry,
     HistoryPeriod,
     HistoryResponse,
-    LoginRequest,
     OpenSessionRequest,
     ProfileEvidence,
     ProfileEvidenceSource,
@@ -54,14 +66,19 @@ from decision_mirror.app.roles import (
     Describer,
     Elicitation,
     FindRelevant,
+    Ranker,
     StubAdvisor,
     StubElicitation,
+    StubRanker,
 )
 from decision_mirror.quiz.content import load_quiz
 from decision_mirror.retrieval.retrieval import RelevantDecision, RetrievedTrait
 from decision_mirror.quiz.scoring import score_answers
 from decision_mirror.sessions.approval import ApprovalPipeline
 from decision_mirror.sessions.state import apply_event, is_reminder_due
+
+# The reading opens the way the use case does. Everything after that opening is
+# the person's own material, so no sentence of the reading is boilerplate.
 
 
 class _ProfileStore(Protocol):
@@ -83,6 +100,10 @@ def configure_store(store: _ProfileStore) -> None:
 
 
 def _configured_store() -> _ProfileStore:
+    """This request's store when it has one, else the configured default."""
+    store = service_context.value("store")
+    if store is not None:
+        return store
     if _profile_store is None:
         raise RuntimeError(
             "Profile store is not configured; call configure_store(store) first"
@@ -106,61 +127,235 @@ class RoleUnavailableError(RuntimeError):
     """A model-backed role failed; the caller may retry the same request."""
 
 
+class ChoiceNotAllowedError(ValueError):
+    """The chosen option is not one of the options stored with the session."""
+
+
+# One approval at a time per session. Two requests that approve the same
+# decision at the same moment would both see it pending and both extract it; the
+# second waits here and then finds the work already done. The dict grows by one
+# small lock per approved session, and the guard lock protects the dict itself.
+_approval_claims: dict[tuple[str, str], threading.Lock] = {}
+_approval_claims_guard = threading.Lock()
+
+
+@contextmanager
+def _claim_approval(user_id: str, session_id: str):
+    """Hold this session's approval claim for the length of the block."""
+    key = (user_id, session_id)
+    with _approval_claims_guard:
+        claim = _approval_claims.setdefault(key, threading.Lock())
+    claim.acquire()
+    try:
+        yield
+    finally:
+        claim.release()
+
+
 _RELEVANT_DECISIONS = 3
 _HISTORY_DAYS = {"30d": 30, "90d": 90, "1y": 365}
 
+# The process-wide defaults: what a script, the CLI or a single-threaded test
+# gets after one configure_services call. A request never reads these; it reads
+# its own ServiceContext (see app/context.py), so two requests in flight at once
+# cannot see each other's store or collaborators. Tests still patch these names,
+# so the accessors below fall back to them whenever no context is active.
 _approval_pipeline: ApprovalPipeline | None = None
 _elicitation: Elicitation = StubElicitation()
 _advisor: Advisor = StubAdvisor()
+_ranker: Ranker = StubRanker()
 _clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 _settings: Settings = Settings()
+_model_version: str | None = None
 _find_relevant: FindRelevant | None = None
 _describer: Describer | None = None
 
+
+def _pipeline() -> ApprovalPipeline | None:
+    return _value("approval_pipeline", _approval_pipeline)
+
+
+def _elicitation_role() -> Elicitation:
+    return _value("elicitation", _elicitation)
+
+
+def _advisor_role() -> Advisor:
+    return _value("advisor", _advisor)
+
+
+def _ranker_role() -> Ranker:
+    return _value("ranker", _ranker)
+
+
+def _now() -> datetime:
+    return _value("clock", _clock)()
+
+
+def _current_settings() -> Settings:
+    return _value("settings", _settings)
+
+
+def _current_model_version() -> str | None:
+    return _value("model_version", _model_version)
+
+
+def _finder() -> FindRelevant | None:
+    return _value("find_relevant", _find_relevant)
+
+
+def _describer_role() -> Describer | None:
+    return _value("describer", _describer)
+
+
+def _value(name: str, default):
+    """One field of the request's context, or the process default."""
+    context = service_context.current()
+    if context is None:
+        return default
+    found = getattr(context, name, None)
+    return default if found is None else found
+
 logger = logging.getLogger(__name__)
 
-# The current sentence, used whenever no description can be produced.
-_PROFILE_DESCRIPTION_FALLBACK = (
-    "Scores are computed from this user's saved observations."
+# Shown where the paragraph goes when no written summary is stored for this
+# profile. The paragraph is written once per approval, never on page load, so a
+# dead model or an exhausted key cannot change what the page says.
+_PROFILE_DESCRIPTION_UNAVAILABLE = (
+    "The written summary of your profile is not available right now."
 )
 
-# GET /profile is read on every dashboard load, so the same profile must not pay
-# for a model call twice, and a failing model must not be called again on every
-# request: the service holds one global lock while it waits. Both caches are
-# keyed by the user and by the exact scores and confidences that are sent, are
-# small, and live at module level on purpose: configure_services runs on every
-# request and must not empty them.
-_DESCRIPTION_CACHE_LIMIT = 128
-_description_cache: dict[tuple[Any, ...], str] = {}
-# A failure is remembered for a short while, then the model is tried again.
-_FAILURE_CACHE_SECONDS = 30.0
-_failure_cache: dict[tuple[Any, ...], float] = {}
 
-# Module level so a test can move time without sleeping.
+# A paragraph is normally written at approval. An account that predates that
+# gets one on its first profile load instead, so it does not open on the honest
+# line. A failed attempt is remembered for this long, so a broken model cannot
+# turn every page load into a model call.
+_PROFILE_BACKFILL_WINDOW_SECONDS = 30.0
+_backfill_failures: dict[str, float] = {}
 _monotonic: Callable[[], float] = time.monotonic
 
 
-def _clear_description_cache() -> None:
-    """Forget the cached descriptions and failures (tests, prompt change)."""
-    _description_cache.clear()
-    _failure_cache.clear()
-
-
-def _failure_is_fresh(key: tuple[Any, ...]) -> bool:
-    """True while a recent failure for this key is still worth remembering."""
-    deadline = _failure_cache.get(key)
+def _backfill_is_cooling(user_id: str) -> bool:
+    """Whether a failed backfill is still inside its wait window."""
+    deadline = _backfill_failures.get(user_id)
     if deadline is None:
         return False
     if _monotonic() >= deadline:
-        _failure_cache.pop(key, None)
+        _backfill_failures.pop(user_id, None)
         return False
     return True
 
 
-def _remember_failure(key: tuple[Any, ...]) -> None:
-    if len(_failure_cache) >= _DESCRIPTION_CACHE_LIMIT:
-        _failure_cache.clear()
-    _failure_cache[key] = _monotonic() + _FAILURE_CACHE_SECONDS
+def _remember_backfill_failure(user_id: str) -> None:
+    _backfill_failures[user_id] = _monotonic() + _PROFILE_BACKFILL_WINDOW_SECONDS
+
+
+def _forget_backfill_failure(user_id: str) -> None:
+    _backfill_failures.pop(user_id, None)
+
+
+def _backfill_profile_description(
+    user_id: str, traits: list[TraitProfile]
+) -> str:
+    """Write the paragraph once for an account that has none yet.
+
+    This is the only place a profile load may reach the model, it happens once
+    per account, and a failure is remembered so the next loads serve the honest
+    line without calling again.
+    """
+    described = describer_role.prepare_traits(traits)
+    if not describer_role.has_scores(described):
+        return describer_role.EMPTY_PROFILE_TEXT
+    if _describer_role() is None or _backfill_is_cooling(user_id):
+        return _PROFILE_DESCRIPTION_UNAVAILABLE
+
+    try:
+        text = _regenerate_profile_description(user_id)
+    except Exception as error:  # noqa: BLE001 - the page still has to answer
+        logger.warning("Profile description failed: %s", type(error).__name__)
+        text = None
+
+    if text:
+        _forget_backfill_failure(user_id)
+        return text
+
+    _remember_backfill_failure(user_id)
+    return _PROFILE_DESCRIPTION_UNAVAILABLE
+
+
+def _stored_profile_description(user_id: str) -> str:
+    """The paragraph written for this user's last approved decision."""
+    row = _service_store().get_profile_description(user_id)
+    return row["description"] if row is not None else ""
+
+
+def _profile_description(traits: list[TraitProfile]) -> str:
+    """One honest line for a profile whose scores have no stored paragraph.
+
+    A profile with no score at all keeps the empty-profile sentence: there is
+    nothing for a summary to describe yet.
+    """
+    described = describer_role.prepare_traits(traits)
+    if not describer_role.has_scores(described):
+        return describer_role.EMPTY_PROFILE_TEXT
+    return _PROFILE_DESCRIPTION_UNAVAILABLE
+
+
+def _profile_traits(user_id: str) -> list[TraitProfile]:
+    """The trait scores the profile paragraph is written from."""
+    observations = _service_store().list_user_observations(user_id)
+    profile = _compute_profile(observations, Settings())
+    return [
+        TraitProfile(
+            trait_id=trait_id.value,
+            score=state.score,
+            confidence=(state.confidence if state.n_decision > 0 else None),
+            status=state.status,
+            n_observations_used=state.n_observations_used,
+        )
+        for trait_id, state in profile.items()
+    ]
+
+
+def _regenerate_profile_description(user_id: str) -> str | None:
+    """Write the profile paragraph now, once, and store it.
+
+    Called from the approval path: a new approved decision changes the scores,
+    so the paragraph that describes them is written again and replaces the
+    stored one. A failure stores nothing and leaves the page saying the summary
+    is unavailable, because an older paragraph would describe other scores.
+    """
+    store = _service_store()
+    traits = _profile_traits(user_id)
+    described = describer_role.prepare_traits(traits)
+    if not describer_role.has_scores(described) or _describer_role() is None:
+        return None
+
+    evidence = _profile_evidence(user_id)
+    try:
+        if hasattr(_describer_role(), "describe_person"):
+            text = _describer_role().describe_person(traits, evidence)
+        else:
+            text = _describer_role().describe(traits)
+    except Exception as error:  # the scores must still be returned
+        logger.warning("Profile description failed: %s", type(error).__name__)
+        store.clear_profile_description(user_id)
+        return None
+
+    store.save_profile_description(
+        user_id,
+        text,
+        getattr(_describer_role(), "prompt_version", None),
+        _now().isoformat(),
+    )
+    return text
+
+
+def _refresh_profile_description(user_id: str) -> None:
+    """Write the paragraph after an approval; never fail the approval itself."""
+    try:
+        _regenerate_profile_description(user_id)
+    except Exception as error:  # noqa: BLE001 - the approval already happened
+        logger.warning("Profile description skipped: %s", type(error).__name__)
 
 
 def _default_find_relevant(
@@ -197,10 +392,12 @@ def configure_services(
     approval_pipeline: ApprovalPipeline | None = None,
     elicitation: Elicitation | None = None,
     advisor: Advisor | None = None,
+    ranker: Ranker | None = None,
     describer: Describer | None = None,
     find_relevant: FindRelevant | None = None,
     clock: Callable[[], datetime] | None = None,
     settings: Settings | None = None,
+    model_version: str | None = None,
 ) -> None:
     """Wire the collaborators the services need; omitted ones reset to defaults.
 
@@ -209,15 +406,18 @@ def configure_services(
     ``describer`` left out means no model description: ``get_profile`` returns
     the fallback sentence and the scores are unaffected.
     """
-    global _approval_pipeline, _elicitation, _advisor, _find_relevant
-    global _clock, _settings, _describer
+    global _approval_pipeline, _elicitation, _advisor
+    global _ranker, _find_relevant, _clock
+    global _settings, _describer, _model_version
     _approval_pipeline = approval_pipeline
     _elicitation = elicitation or StubElicitation()
     _advisor = advisor or StubAdvisor()
+    _ranker = ranker or StubRanker()
     _find_relevant = find_relevant
     _clock = clock or (lambda: datetime.now(timezone.utc))
     _settings = settings or Settings()
     _describer = describer
+    _model_version = model_version
 
 
 def _service_store() -> Any:
@@ -247,8 +447,37 @@ def _summary_fields(session: DecisionRecord, now: datetime) -> dict[str, Any]:
         "options": session.options,
         "decision_date": session.decision_date,
         "status": session.status,
-        "reminder_due": is_reminder_due(session, now, _settings),
+        "reminder_due": is_reminder_due(session, now, _current_settings()),
+        "needs_retry": session.retry_flag,
+        "chosen_option": session.chosen_option,
+        "chosen_rank": session.chosen_rank,
+        "chosen_is_top": session.chosen_is_top,
     }
+
+
+def _session_readings(session: DecisionRecord) -> list[SessionReading]:
+    """Every reading of this session, structured, keyed by its chat message."""
+    return [
+        SessionReading(
+            message_id=row["chat_message_id"],
+            pattern=row["pattern"],
+            tension=row["tension"],
+            ranked_options=[
+                RankedOption(**item)
+                for item in json.loads(row["ranking_json"] or "[]")
+            ],
+            ranking_status=row["ranking_status"],
+            basis=[
+                AdviceBasis(**item) for item in json.loads(row["basis_json"] or "[]")
+            ],
+            history_level=(
+                json.loads(row["payload_json"] or "{}").get("history") or {}
+            ).get("level"),
+        )
+        for row in _service_store().list_advice_readings(
+            session.user_id, session.session_id
+        )
+    ]
 
 
 def _chat_messages(user_id: str, session_id: str) -> list[ChatMessage]:
@@ -266,6 +495,7 @@ def _detail(session: DecisionRecord, now: datetime) -> SessionDetailResponse:
     return SessionDetailResponse(
         **_summary_fields(session, now),
         saved_chat=_chat_messages(session.user_id, session.session_id),
+        readings=_session_readings(session),
     )
 
 
@@ -280,7 +510,7 @@ def _consolidate_decision_text(session: DecisionRecord) -> None:
     if not any(message["role"] == "user" for message in messages):
         return
     try:
-        decision_text = _elicitation.consolidate(session, messages)
+        decision_text = _elicitation_role().consolidate(session, messages)
     except Exception as error:
         raise RoleUnavailableError(
             "The assistant could not prepare the decision; retry"
@@ -296,6 +526,9 @@ def _action_response(user_id: str, session_id: str) -> SessionActionResponse:
         session_id=session.session_id,
         status=session.status,
         approval_date=session.approval_date,
+        chosen_option=session.chosen_option,
+        chosen_rank=session.chosen_rank,
+        chosen_is_top=session.chosen_is_top,
     )
 
 
@@ -326,7 +559,7 @@ def submit_quiz(
 
     observations = score_answers(request.answers)  # validates before saving
     submission_id = f"quiz-{uuid4().hex}"
-    created_at = _clock().isoformat()
+    created_at = _now().isoformat()
     with store.transaction():  # all answers and observations, or none
         for (question_id, option_id), observation in zip(
             request.answers.items(), observations
@@ -361,8 +594,12 @@ def open_session(
         raise ValueError("options must be a non-empty list of non-blank text")
     if len(set(options)) != len(options):
         raise ValueError("options must be unique")
+    # English only for now (review D4): the person is told plainly, not handed a
+    # reading built on text the roles cannot follow.
+    for value in (request.name or "", context, *options):
+        require_english(value)
 
-    now = _clock()
+    now = _now()
     session_id = f"ses-{uuid4().hex}"
     decision_id = f"dec-{uuid4().hex}"
     _service_store().create_session(
@@ -383,6 +620,44 @@ def open_session(
     return _detail(_find_session(user_id, session_id), now)
 
 
+def open_conversation(user_id: str, session_id: str) -> SessionDetailResponse:
+    """Start the conversation: the assistant asks the first question.
+
+    The assistant already has the session's context and options, so the person
+    does not have to write an opening message to get it talking. Idempotent: a
+    session that already has messages is returned unchanged, so a reload or a
+    retry never duplicates the opening turn.
+    """
+    session = _find_session(user_id, session_id)
+    if session.status != SessionStatus.PENDING:
+        raise ConflictError("Only pending sessions can be opened")
+    store = _service_store()
+    if store.list_chat_messages(user_id, session_id):
+        return _detail(session, _now())
+
+    try:
+        turn = _elicitation_role().next_turn(session, [])
+    except Exception as error:
+        raise RoleUnavailableError(
+            "The assistant could not open the conversation; retry"
+        ) from error
+
+    text = turn.text.strip()
+    if not text:
+        return _detail(session, _now())
+
+    opened_at = _now().replace(microsecond=0)
+    store.append_chat_message(
+        user_id,
+        session_id,
+        f"msg-{0:06d}-{uuid4().hex[:12]}",
+        "system",
+        text,
+        opened_at.isoformat(),
+    )
+    return _detail(_find_session(user_id, session_id), opened_at)
+
+
 def send_message(
     user_id: str, session_id: str, request: SendMessageRequest
 ) -> ChatResponse:
@@ -393,12 +668,13 @@ def send_message(
     text = request.message.strip()
     if not text:
         raise ValueError("message must not be blank")
+    require_english(text)
 
     store = _service_store()
     history = store.list_chat_messages(user_id, session_id)
     # Whole-second timestamps sort correctly as stored text; the sequence in
     # each message id keeps order within one second.
-    user_at = _clock().replace(microsecond=0)
+    user_at = _now().replace(microsecond=0)
     if history:
         user_at = max(user_at, datetime.fromisoformat(
                 history[-1]["created_at"].replace("Z", "+00:00")
@@ -407,10 +683,17 @@ def send_message(
     history.append(
         {"role": "user", "text": text, "created_at": user_at.isoformat()}
     )
+    # Each reading starts a new round of questions. The role derives the budget
+    # from the chat itself (Stage 3, item 3), so nothing is set here.
+
     try:
-        turn = _elicitation.next_turn(session, history)
+        turn = _elicitation_role().next_turn(session, history)
     except Exception as error:
         raise RoleUnavailableError("The assistant is unavailable; retry") from error
+
+    reply = turn.text
+    answered_by = last_provider()
+    elicitation_version, elicitation_sha = _prompt_meta("elicitation")
 
     assistant_at = user_at
     with store.transaction():  # both messages, or neither
@@ -420,27 +703,173 @@ def send_message(
         )
         store.append_chat_message(
             user_id, session_id, f"msg-{sequence + 1:06d}-{uuid4().hex[:12]}",
-            "system", turn.text, assistant_at.isoformat(),
+            "system", reply, assistant_at.isoformat(),
+            prompt_version=elicitation_version,
+            prompt_sha256=elicitation_sha,
+            model_version=_current_model_version(),
+            provider=answered_by,
         )
     return ChatResponse(
         user_message=ChatMessage(role="user", text=text, created_at=user_at),
-        assistant_message=ChatMessage(
-            role="system", text=turn.text, created_at=assistant_at
-        ),
+        assistant_message=ChatMessage(role="system", text=reply, created_at=assistant_at),
         ready_to_consolidate=turn.ready_to_consolidate,
     )
 
 
-def get_advice(user_id: str, session_id: str) -> AdviceResponse:
-    """Return the pattern, tension, and ranked options for a user's session."""
-    session = _find_session(user_id, session_id)
+_BASIS_QUOTES_PER_SOURCE = 4
+
+
+def _distinct_quotes(quotes: list[str]) -> list[str]:
+    """Each quote once, and nothing that is only part of a longer quote.
+
+    The extraction can return the same sentence under two observations of one
+    decision, and a short quote often sits inside a longer one; the panel must
+    show neither twice.
+    """
+    cleaned: list[str] = []
+    for quote in quotes:
+        text = " ".join((quote or "").split())
+        if text and text not in cleaned:
+            cleaned.append(text)
+    kept: list[str] = []
+    for text in sorted(cleaned, key=len, reverse=True):
+        if not any(text in longer for longer in kept):
+            kept.append(text)
+    return [text for text in cleaned if text in kept]
+
+
+def _advice_payload_for(
+    session: DecisionRecord, profile: dict, relevant: list, store: Any
+) -> dict:
+    """The payload the Advisor was given, rebuilt with the same function.
+
+    The Ranker must rank against exactly the evidence the reading used, so the
+    two roles cannot disagree about what was sent (Stage 4.3).
+    """
+    from decision_mirror.advisory.advisor import (
+        assess_history,
+        build_payload,
+        reading_inputs,
+    )
+
+    context = session.context_paragraph or session.decision_text
+    options = list(session.options or [])
+    chat = store.list_chat_messages(session.user_id, session.session_id)
+    person_words = [
+        message.get("text") or ""
+        for message in chat
+        if message.get("role") == "user"
+    ]
+    reading = reading_inputs(context=context, options=options, person_words=person_words)
+    t06 = compute_t06(store.list_sessions(session.user_id), _current_settings())
+    return build_payload(
+        context=context,
+        options=options,
+        profile=profile,
+        t06=t06,
+        similar=relevant,
+        history=assess_history(profile, _current_settings()),
+        chat=chat,
+        reading=reading,
+        observations=store.list_user_observations(session.user_id),
+    )
+
+
+_ADVICE_QUERY_ANSWERS = 3
+_ADVICE_QUERY_CHARS = 600
+
+
+def _advice_query(session: DecisionRecord, history: list[dict]) -> str:
+    """What retrieval is asked for: the context and this session's answers.
+
+    The answers are bounded, so a long conversation cannot crowd out the
+    context it is deciding (Stage 4.4).
+    """
+    answers = [row["text"] for row in history if row["role"] == "user"]
+    parts = [session.context_paragraph or session.decision_text]
+    parts.extend(answers[-_ADVICE_QUERY_ANSWERS:])
+    return " ".join(part for part in parts if part).strip()[:_ADVICE_QUERY_CHARS]
+
+
+def _prompt_meta(role: str) -> tuple[str | None, str | None]:
+    """The prompt version and hash a role used, for the message it wrote."""
+    try:
+        loaded = load_prompt(role)
+    except Exception:  # a test that injected its own prompt text
+        return None, None
+    return loaded.version, loaded.sha256
+
+
+def _basis_from_payload(
+    payload: dict, ranked: Sequence[RankedOption]
+) -> list[AdviceBasis]:
+    """Exactly the evidence the reading was built from (Stage 4.4).
+
+    Every item carries the id the model was given for it and says whether the
+    ranking cites it. A tendency's quotes carry the tendency's id, because that
+    is the id a justification can cite.
+    """
+    cited = {
+        citation
+        for item in ranked
+        for citation in citations_in(item.justification)
+    }
+    basis: list[AdviceBasis] = []
+    for item in payload.get("session_evidence") or ():
+        basis.append(
+            AdviceBasis(
+                id=str(item.get("id")),
+                label="Something you wrote in this conversation",
+                text=str(item.get("text") or ""),
+                cited=str(item.get("id")) in cited,
+            )
+        )
+    for item in payload.get("similar_decisions") or ():
+        basis.append(
+            AdviceBasis(
+                id=str(item.get("id")),
+                label=f"An earlier decision: {item.get('date') or item.get('id')}",
+                text=str(item.get("text") or ""),
+                cited=str(item.get("id")) in cited,
+            )
+        )
+    # 4D item 10: a quote is labelled by where it really came from. The same
+    # tendency can carry words from this conversation and words from an earlier
+    # decision, so the label is decided per quote, not per tendency.
+    conversation = " ".join(
+        str(item.get("text") or "")
+        for item in payload.get("session_evidence") or ()
+    ).casefold()
+    for tendency in payload.get("tendencies") or ():
+        for quote in tendency.get("supporting_quotes") or ():
+            from_here = bool(quote) and str(quote).casefold() in conversation
+            basis.append(
+                AdviceBasis(
+                    id=str(tendency.get("id")),
+                    label=(
+                        "Your own words in this conversation"
+                        if from_here
+                        else "Your own words from an earlier decision"
+                    ),
+                    text=str(quote),
+                    cited=str(tendency.get("id")) in cited,
+                )
+            )
+    return basis
+
+
+def _advise(
+    user_id: str, session: DecisionRecord
+) -> tuple[AdviceResponse, dict, tuple[str | None, str | None, str | None], str | None]:
+    """Ask the advisor for one reading of this session, and rank the options."""
     if not session.options:
         raise ValueError("The session has no options to advise on")
     store = _service_store()
-    profile = _compute_profile(store.list_user_observations(user_id), _settings)
-    finder = _find_relevant or _default_find_relevant
+    profile = _compute_profile(store.list_user_observations(user_id), _current_settings())
+    history = store.list_chat_messages(user_id, session.session_id)
+    finder = _finder() or _default_find_relevant
     try:
-        found = finder(user_id, session.context_paragraph or "", _RELEVANT_DECISIONS)
+        found = finder(user_id, _advice_query(session, history), _RELEVANT_DECISIONS)
         # Approved decisions of this user only, whatever the finder returns.
         owned = {
             item.decision_id
@@ -448,9 +877,283 @@ def get_advice(user_id: str, session_id: str) -> AdviceResponse:
             if item.status == SessionStatus.APPROVED
         }
         relevant = [item for item in found if item.decision_id in owned]
-        return _advisor.advise(session, profile, relevant)
+        advice = _advisor_role().advise(session, profile, relevant)
+        advisor_provider = last_provider()
+    except RoleUnavailableError:
+        raise
     except Exception as error:
         raise RoleUnavailableError("The advisor is unavailable; retry") from error
+    # Building the payload and ranking it is the ranking step: whatever happens
+    # there, the reading is returned with an explicit failed status (4C.2).
+    payload, ranked, status, version, sha256, ranker_provider = _rank_for(
+        session, profile, relevant, store
+    )
+    return (
+        advice.model_copy(
+            update={
+                "ranked_options": ranked,
+                "ranking_status": status,
+                "basis": _basis_from_payload(payload, ranked),
+                "history_level": (payload.get("history") or {}).get("level"),
+            }
+        ),
+        payload,
+        (version, sha256, ranker_provider),
+        advisor_provider,
+    )
+
+
+def _rank_for(
+    session: DecisionRecord, profile: dict, relevant: list, store: Any
+) -> tuple[dict, list[RankedOption], str, str | None, str | None, str | None]:
+    """The payload the reading used, and its ranking; never raises."""
+    try:
+        payload = _advice_payload_for(session, profile, relevant, store)
+    except Exception as error:
+        logger.warning(
+            "The ranking payload for session %s could not be built: %s",
+            session.session_id,
+            error,
+        )
+        return {}, [], "failed", None, None, None
+    ranked, status, version, sha256, provider = _rank(session, payload)
+    return payload, ranked, status, version, sha256, provider
+
+
+def _rank(
+    session: DecisionRecord, payload: dict
+) -> tuple[list[RankedOption], str, str | None, str | None, str | None]:
+    """Rank the options, or report that the ranking is not available yet."""
+    try:
+        ranking = _ranker_role().rank(session, list(session.options or []), payload)
+        ranked = [RankedOption(**item) for item in ranking]
+        provider = last_provider()
+    except Exception as error:  # a bad reply, a timeout, a missing key
+        logger.warning(
+            "The ranking for session %s could not be produced: %s",
+            session.session_id,
+            error,
+        )
+        return [], "failed", None, None, None
+    if not ranked:
+        return [], "failed", None, None, None
+    return (
+        ranked,
+        "ranked",
+        getattr(_ranker_role(), "prompt_version", None),
+        getattr(_ranker_role(), "prompt_sha256", None),
+        provider,
+    )
+
+
+def _advice_text(advice: AdviceResponse) -> str:
+    """The reading as the person reads it in the conversation."""
+    return f"{ADVICE_OPENING} {advice.pattern}\n\n{advice.tension}"
+
+
+def _store_assistant_message(
+    user_id: str,
+    session_id: str,
+    text: str,
+    prompt_version: str | None = None,
+    prompt_sha256: str | None = None,
+    provider: str | None = None,
+) -> tuple[ChatMessage, str]:
+    store = _service_store()
+    history = store.list_chat_messages(user_id, session_id)
+    at = _now().replace(microsecond=0)
+    if history:
+        at = max(
+            at,
+            datetime.fromisoformat(history[-1]["created_at"].replace("Z", "+00:00")),
+        )
+    sequence = len(history)
+    message_id = f"msg-{sequence:06d}-{uuid4().hex[:12]}"
+    store.append_chat_message(
+        user_id,
+        session_id,
+        message_id,
+        "system",
+        text,
+        at.isoformat(),
+        prompt_version=prompt_version,
+        prompt_sha256=prompt_sha256,
+        model_version=_current_model_version(),
+        provider=provider,
+    )
+    return ChatMessage(role="system", text=text, created_at=at), message_id
+
+
+def _reading_from_row(session: DecisionRecord, row: dict) -> AdviceResponse:
+    try:
+        level = (json.loads(row["payload_json"] or "{}").get("history") or {}).get(
+            "level"
+        )
+    except Exception:
+        level = None
+    return AdviceResponse(
+        pattern=row["pattern"],
+        tension=row["tension"],
+        options=list(session.options or []),
+        ranked_options=[
+            RankedOption(**item) for item in json.loads(row["ranking_json"] or "[]")
+        ],
+        ranking_status=row["ranking_status"],
+        basis=[AdviceBasis(**item) for item in json.loads(row["basis_json"] or "[]")],
+        history_level=level,
+    )
+
+
+def _stored_reading(
+    user_id: str, session: DecisionRecord, history: list[dict]
+) -> tuple[AdviceResponse, dict | None] | None:
+    """The reading already in the conversation, and the row holding it.
+
+    A second request for the same turn (a double click, a retried POST, two
+    views asking at once) must not add a second reading or a different one.
+    The row is read, never the chat text.
+    """
+    if not history:
+        return None
+    last = history[-1]
+    if last["role"] != "system" or not last["text"].startswith(ADVICE_OPENING):
+        return None
+    row = _service_store().get_advice_reading_for_message(
+        user_id, last["message_id"]
+    )
+    if row is not None:
+        return _reading_from_row(session, row), row
+    # A reading stored before readings were kept: read its text, unranked.
+    body = last["text"][len(ADVICE_OPENING):].strip()
+    pattern, _, tension = body.rpartition("\n\n")
+    return (
+        AdviceResponse(
+            pattern=pattern.strip(),
+            tension=tension.strip(),
+            options=list(session.options or []),
+            ranked_options=[],
+            ranking_status="failed",
+            basis=[],
+        ),
+        None,
+    )
+
+
+def _save_reading(
+    user_id: str,
+    session_id: str,
+    message_id: str,
+    advice: AdviceResponse,
+    payload: dict,
+    ranker_meta: tuple[str | None, str | None, str | None],
+    provider: str | None = None,
+) -> None:
+    """Keep the reading, its evidence payload and its ranking together."""
+    advisor_version, advisor_sha = _prompt_meta("advisor")
+    _service_store().save_advice_reading(
+        user_id,
+        f"reading-{uuid4().hex[:16]}",
+        session_id,
+        message_id,
+        advice.pattern,
+        advice.tension,
+        json.dumps([item.model_dump() for item in advice.ranked_options]),
+        advice.ranking_status,
+        json.dumps([item.model_dump() for item in advice.basis]),
+        json.dumps(payload),
+        advisor_version,
+        advisor_sha,
+        ranker_meta[0],
+        ranker_meta[1],
+        _current_model_version(),
+        _now().isoformat(),
+        provider=provider,
+        ranker_provider=ranker_meta[2],
+    )
+
+
+def get_advice(user_id: str, session_id: str) -> AdviceResponse:
+    """Give the session one reading and put it in the conversation.
+
+    One reading per turn: while the last message is still that reading, the
+    stored one is returned instead of asking the model for another. When that
+    reading has no ranking, only the ranking is asked for again, from the
+    payload stored with the reading (Stage 4.4).
+    """
+    session = _find_session(user_id, session_id)
+    store = _service_store()
+    history = store.list_chat_messages(user_id, session_id)
+    stored = _stored_reading(user_id, session, history)
+    if stored is not None:
+        advice, row = stored
+        if advice.ranking_status == "ranked":
+            return advice
+        return _retry_ranking(user_id, session, advice, row)
+    advice, payload, ranker_meta, advisor_provider = _advise(user_id, session)
+    advisor_version, advisor_sha = _prompt_meta("advisor")
+    with store.transaction():  # the reading and its row, or neither
+        _message, message_id = _store_assistant_message(
+            user_id,
+            session_id,
+            _advice_text(advice),
+            prompt_version=advisor_version,
+            prompt_sha256=advisor_sha,
+            provider=advisor_provider,
+        )
+        _save_reading(
+            user_id,
+            session_id,
+            message_id,
+            advice,
+            payload,
+            ranker_meta,
+            provider=advisor_provider,
+        )
+    return advice
+
+
+def _retry_ranking(
+    user_id: str,
+    session: DecisionRecord,
+    advice: AdviceResponse,
+    row: dict | None,
+) -> AdviceResponse:
+    """Ask the Ranker again for a reading that is already in the conversation.
+
+    It ranks against the payload stored with the reading, so the ids and the
+    citations still match the reading even if the profile moved on (4C.1).
+    """
+    payload: dict = {}
+    if row is not None:
+        try:
+            payload = json.loads(row["payload_json"] or "{}")
+        except Exception:  # an unreadable payload is a failed ranking
+            payload = {}
+    try:
+        ranked, status, version, sha256, ranker_provider = _rank(session, payload)
+    except Exception as error:  # never lose the reading to the ranking
+        logger.warning(
+            "The ranking retry for session %s failed: %s", session.session_id, error
+        )
+        ranked, status, version, sha256, ranker_provider = [], "failed", None, None, None
+    updated = advice.model_copy(
+        update={
+            "ranked_options": ranked,
+            "ranking_status": status,
+            "basis": _basis_from_payload(payload, ranked),
+        }
+    )
+    if row is not None:
+        _service_store().update_advice_ranking(
+            user_id,
+            row["reading_id"],
+            json.dumps([item.model_dump() for item in ranked]),
+            status,
+            version,
+            sha256,
+            ranker_provider,
+        )
+    return updated
 
 
 def approve(
@@ -458,15 +1161,82 @@ def approve(
 ) -> SessionActionResponse:
     """Approve a pending session belonging to the specified user."""
     session = _find_session(user_id, session_id)
-    if _approval_pipeline is None:
+    if _pipeline() is None:
         raise NotConfiguredError(
             "Approval pipeline is not configured; "
             "call configure_services(approval_pipeline=...) first"
         )
-    if session.status == SessionStatus.PENDING:
-        _consolidate_decision_text(session)
-    _approval_pipeline.approve(user_id, session.decision_id)
-    return _action_response(user_id, session_id)
+    chosen = _validated_choice(session, request.chosen_option)
+    with _claim_approval(user_id, session.session_id):
+        # Re-read inside the claim: a second approval that arrived at the same
+        # moment waited here, and this one sees whatever it left behind, so the
+        # decision is extracted once.
+        session = _find_session(user_id, session_id)
+        if session.status == SessionStatus.PENDING:
+            _consolidate_decision_text(session)
+        outcome = _pipeline().approve(user_id, session.decision_id)
+        if chosen is not None or session.chosen_option is None:
+            rank, is_top = _ranking_agreement(user_id, session.session_id, chosen)
+            _service_store().save_session_choice(
+                user_id, session.decision_id, chosen, rank, is_top
+            )
+    _forget_backfill_failure(user_id)
+    # The paragraph is built from the profile, so it is only rewritten when the
+    # extraction that feeds the profile actually succeeded.
+    if outcome.extraction_ok:
+        _refresh_profile_description(user_id)
+    response = _action_response(user_id, session_id)
+    return response.model_copy(
+        update={
+            "extraction_ok": outcome.extraction_ok,
+            "embedding_ok": outcome.embedding_ok,
+            "needs_retry": outcome.retry_flag,
+        }
+    )
+
+
+def _validated_choice(session: DecisionRecord, chosen: str | None) -> str | None:
+    """The chosen option, or None. An option the session does not hold is refused."""
+    if chosen is None:
+        return None
+    text = str(chosen).strip()
+    options = [str(option) for option in (session.options or [])]
+    if text not in options:
+        raise ChoiceNotAllowedError(
+            "That is not one of the options you listed for this decision."
+        )
+    return text
+
+
+def _ranking_agreement(
+    user_id: str, session_id: str, chosen: str | None
+) -> tuple[int | None, bool | None]:
+    """Where the chosen option stood in the last ranking of this session.
+
+    A failed or empty ranking gives (None, None): agreement is recorded, never
+    guessed.
+    """
+    if chosen is None:
+        return None, None
+    store = _service_store()
+    try:
+        rows = store.list_advice_readings(user_id, session_id)
+    except Exception:  # a store without readings is no ranking at all
+        return None, None
+    for row in reversed(list(rows)):
+        if str(row.get("ranking_status")) != "ranked":
+            continue
+        try:
+            ranked = json.loads(row.get("ranking_json") or "[]")
+        except ValueError:
+            return None, None
+        for item in ranked:
+            if str(item.get("option") or "").strip() == chosen:
+                rank = item.get("rank")
+                if isinstance(rank, int) and not isinstance(rank, bool):
+                    return rank, rank == 1
+        return None, None
+    return None, None
 
 
 def reject(
@@ -474,7 +1244,7 @@ def reject(
 ) -> SessionActionResponse:
     """Reject a pending session belonging to the specified user."""
     session = _find_session(user_id, session_id)
-    rejected = apply_event(session, "reject", _clock())
+    rejected = apply_event(session, "reject", _now())
     _service_store().update_session_status(
         user_id, session.decision_id, rejected.status.value, None
     )
@@ -484,7 +1254,7 @@ def reject(
 def list_sessions(user_id: str) -> SessionListResponse:
     """List sessions belonging to the specified user."""
     _require_user(user_id)
-    now = _clock()
+    now = _now()
     sessions = _service_store().list_sessions(user_id)
     return SessionListResponse(
         sessions=[
@@ -496,56 +1266,24 @@ def list_sessions(user_id: str) -> SessionListResponse:
 
 def get_session(user_id: str, session_id: str) -> SessionDetailResponse:
     """Return one session and its saved chat for the specified user."""
-    return _detail(_find_session(user_id, session_id), _clock())
+    return _detail(_find_session(user_id, session_id), _now())
 
 
-def _profile_description(user_id: str, traits: list[TraitProfile]) -> str:
-    """Describe the trait scores, or return a neutral sentence instead.
+def _profile_evidence(user_id: str) -> list[str]:
+    """The person's own words behind the profile: reflection answers, decisions."""
+    store = _service_store()
+    quotes: list[str] = []
+    for observation in store.list_user_observations(user_id):
+        if observation.source == Source.QUIZ:
+            quotes.extend(observation.evidence[:2])
+    for session in store.list_sessions(user_id):
+        if session.status != SessionStatus.APPROVED:
+            continue
+        for observation in session.observations:
+            if observation.source == Source.DECISION:
+                quotes.extend(observation.evidence[:2])
+    return list(dict.fromkeys(q.strip() for q in quotes if q and q.strip()))[:10]
 
-    Only the supplied scores and confidences reach the model. A missing
-    describer, a failing client and a rejected reply all leave the request at
-    200 with the scores and the fallback sentence; nothing but the error type
-    is logged. A profile with no score at all is answered with the Describer's
-    own empty-profile sentence and no model call. A failure is remembered for
-    ``_FAILURE_CACHE_SECONDS`` so the next request does not wait on the model
-    again; a success is remembered until the scores change.
-    """
-    try:
-        described = describer_role.prepare_traits(traits)
-    except (TypeError, ValueError):
-        logger.warning("Profile description skipped: unusable trait values")
-        return _PROFILE_DESCRIPTION_FALLBACK
-    if not describer_role.has_scores(described):
-        return describer_role.EMPTY_PROFILE_TEXT
-
-    key = (
-        user_id,
-        tuple(
-            (item.trait_id.value, item.score, item.confidence)
-            for item in described
-        ),
-    )
-    cached = _description_cache.get(key)
-    if cached is not None:
-        return cached
-    if _failure_is_fresh(key):
-        return _PROFILE_DESCRIPTION_FALLBACK
-    if _describer is None:
-        return _PROFILE_DESCRIPTION_FALLBACK
-
-    try:
-        text = _describer.describe(traits)
-    except Exception as error:  # the scores must still be returned
-        logger.warning(
-            "Profile description failed: %s", type(error).__name__
-        )
-        _remember_failure(key)
-        return _PROFILE_DESCRIPTION_FALLBACK
-
-    if len(_description_cache) >= _DESCRIPTION_CACHE_LIMIT:
-        _description_cache.clear()
-    _description_cache[key] = text
-    return text
 
 
 def get_profile(user_id: str) -> ProfileResponse:
@@ -568,7 +1306,11 @@ def get_profile(user_id: str) -> ProfileResponse:
         )
         for trait_id, state in profile.items()
     ]
-    description = _profile_description(user_id, traits)
+    # The paragraph is written at approval; an account that has none yet gets
+    # one written once here, and never again on every load.
+    description = _stored_profile_description(
+        user_id
+    ) or _backfill_profile_description(user_id, traits)
 
     # T06 is per trait, from the stored history (docs/design/t06_policy.md).
     t06_states = compute_t06(
@@ -604,6 +1346,9 @@ def get_profile(user_id: str) -> ProfileResponse:
                 ProfileEvidenceSource(
                     source="decision",
                     text=session.decision_text,
+                    name=session.name,
+                    session_id=session.session_id,
+                    decision_id=session.decision_id,
                     observations=[
                         ProfileEvidence(
                             trait_id=observation.trait_id,
@@ -657,7 +1402,7 @@ def get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse:
     _require_user(user_id)
     cutoff = None
     if period in _HISTORY_DAYS:
-        cutoff = _clock() - timedelta(days=_HISTORY_DAYS[period])
+        cutoff = _now() - timedelta(days=_HISTORY_DAYS[period])
     entries = [
         HistoryEntry(
             decision_id=session.decision_id,

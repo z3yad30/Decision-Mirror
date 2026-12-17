@@ -209,6 +209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sessions/{session_id}/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Conversation */
+        post: operations["open_conversation_sessions__session_id__opening_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sessions/{session_id}/reject": {
         parameters: {
             query?: never;
@@ -230,19 +247,62 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdviceBasis
+         * @description One piece of evidence the reading was built from (Stage 4.4).
+         *
+         *     ``id`` is the id the model was given for it (`E1`, `D2`, `TD3`), ``label``
+         *     is what it is in plain words, and ``cited`` says whether the ranking cites
+         *     it.
+         */
+        AdviceBasis: {
+            /**
+             * Cited
+             * @default false
+             */
+            cited: boolean;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Text */
+            text: string;
+        };
         /** AdviceResponse */
         AdviceResponse: {
+            /** Basis */
+            basis?: components["schemas"]["AdviceBasis"][];
+            /** History Level */
+            history_level?: ("no_data" | "quiz_only" | "few_decisions" | "established") | null;
             /** Options */
             options: string[];
             /** Pattern */
             pattern: string;
             /** Ranked Options */
-            ranked_options: components["schemas"]["RankedOption"][];
+            ranked_options?: components["schemas"]["RankedOption"][];
+            /**
+             * Ranking Status
+             * @default failed
+             * @enum {string}
+             */
+            ranking_status: "ranked" | "failed";
             /** Tension */
             tension: string;
         };
-        /** ApproveRequest */
-        ApproveRequest: Record<string, never>;
+        /**
+         * ApproveRequest
+         * @description Approval, with the option the person says they chose (Stage 5).
+         *
+         *     ``chosen_option`` is one of the session's stored options, or null when the
+         *     person has not decided yet. Anything else is refused with a 422.
+         */
+        ApproveRequest: {
+            /**
+             * Chosen Option
+             * @description The option the person says they chose: one of the options stored with the session, or null when they have not decided yet.
+             */
+            chosen_option?: string | null;
+        };
         /** AuthResponse */
         AuthResponse: {
             /** Access Token */
@@ -353,8 +413,14 @@ export interface components {
         };
         /** ProfileEvidenceSource */
         ProfileEvidenceSource: {
+            /** Decision Id */
+            decision_id?: string | null;
+            /** Name */
+            name?: string | null;
             /** Observations */
             observations: components["schemas"]["ProfileEvidence"][];
+            /** Session Id */
+            session_id?: string | null;
             /**
              * Source
              * @enum {string}
@@ -439,12 +505,33 @@ export interface components {
         SessionActionResponse: {
             /** Approval Date */
             approval_date?: string | null;
+            /** Chosen Is Top */
+            chosen_is_top?: boolean | null;
+            /** Chosen Option */
+            chosen_option?: string | null;
+            /** Chosen Rank */
+            chosen_rank?: number | null;
+            /** Embedding Ok */
+            embedding_ok?: boolean | null;
+            /** Extraction Ok */
+            extraction_ok?: boolean | null;
+            /**
+             * Needs Retry
+             * @default false
+             */
+            needs_retry: boolean;
             /** Session Id */
             session_id: string;
             status: components["schemas"]["SessionStatus"];
         };
         /** SessionDetailResponse */
         SessionDetailResponse: {
+            /** Chosen Is Top */
+            chosen_is_top?: boolean | null;
+            /** Chosen Option */
+            chosen_option?: string | null;
+            /** Chosen Rank */
+            chosen_rank?: number | null;
             /** Context Paragraph */
             context_paragraph?: string | null;
             /**
@@ -458,8 +545,15 @@ export interface components {
             decision_text: string;
             /** Name */
             name?: string | null;
+            /**
+             * Needs Retry
+             * @default false
+             */
+            needs_retry: boolean;
             /** Options */
             options?: string[] | null;
+            /** Readings */
+            readings?: components["schemas"]["SessionReading"][];
             /** Reminder Due */
             reminder_due: boolean;
             /** Saved Chat */
@@ -474,12 +568,42 @@ export interface components {
             sessions: components["schemas"]["SessionSummary"][];
         };
         /**
+         * SessionReading
+         * @description The structured reading behind one chat message (Stage 4.4).
+         */
+        SessionReading: {
+            /** Basis */
+            basis?: components["schemas"]["AdviceBasis"][];
+            /** History Level */
+            history_level?: ("no_data" | "quiz_only" | "few_decisions" | "established") | null;
+            /** Message Id */
+            message_id: string;
+            /** Pattern */
+            pattern: string;
+            /** Ranked Options */
+            ranked_options?: components["schemas"]["RankedOption"][];
+            /**
+             * Ranking Status
+             * @default failed
+             * @enum {string}
+             */
+            ranking_status: "ranked" | "failed";
+            /** Tension */
+            tension: string;
+        };
+        /**
          * SessionStatus
          * @enum {string}
          */
         SessionStatus: "pending" | "approved" | "rejected";
         /** SessionSummary */
         SessionSummary: {
+            /** Chosen Is Top */
+            chosen_is_top?: boolean | null;
+            /** Chosen Option */
+            chosen_option?: string | null;
+            /** Chosen Rank */
+            chosen_rank?: number | null;
             /** Context Paragraph */
             context_paragraph?: string | null;
             /**
@@ -493,6 +617,11 @@ export interface components {
             decision_text: string;
             /** Name */
             name?: string | null;
+            /**
+             * Needs Retry
+             * @default false
+             */
+            needs_retry: boolean;
             /** Options */
             options?: string[] | null;
             /** Reminder Due */
@@ -1377,6 +1506,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatResponse"];
+                };
+            };
+            /** @description The request is valid JSON but not acceptable. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, invalid or expired bearer token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such resource for this user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request conflicts with the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description A model-backed step failed or is not configured. When the response has a Retry-After header the same request can be retried unchanged and nothing was saved. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    open_conversation_sessions__session_id__opening_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDetailResponse"];
                 };
             };
             /** @description The request is valid JSON but not acceptable. */

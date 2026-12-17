@@ -82,7 +82,19 @@ class SendMessageRequest(RequestModel):
 
 
 class ApproveRequest(RequestModel):
-    pass
+    """Approval, with the option the person says they chose (Stage 5).
+
+    ``chosen_option`` is one of the session's stored options, or null when the
+    person has not decided yet. Anything else is refused with a 422.
+    """
+
+    chosen_option: str | None = Field(
+        default=None,
+        description=(
+            "The option the person says they chose: one of the options stored "
+            "with the session, or null when they have not decided yet."
+        ),
+    )
 
 
 class RejectRequest(RequestModel):
@@ -111,16 +123,47 @@ class RankedOption(BaseModel):
     justification: str
 
 
+class AdviceBasis(BaseModel):
+    """One piece of evidence the reading was built from (Stage 4.4).
+
+    ``id`` is the id the model was given for it (`E1`, `D2`, `TD3`), ``label``
+    is what it is in plain words, and ``cited`` says whether the ranking cites
+    it.
+    """
+
+    id: str
+    label: str
+    text: str
+    cited: bool = False
+
+
 class AdviceResponse(BaseModel):
     pattern: str
     tension: str
     options: list[str] = Field(min_length=1)
-    ranked_options: list[RankedOption]
+    # A reading describes the pattern and the tension; it does not have to
+    # rank the options. "ranked" means ranked_options covers every option;
+    # "failed" means the ranking could not be produced and may be retried
+    # without asking for another reading (4B.1).
+    ranked_options: list[RankedOption] = Field(default_factory=list)
+    ranking_status: Literal["ranked", "failed"] = "failed"
+    # What the ranking rests on: the person's own words that fed the profile.
+    # Empty for a role that does not report its evidence.
+    basis: list[AdviceBasis] = Field(default_factory=list)
+    # How much history the reading rests on. The screen shows a fixed line for
+    # the thin levels instead of asking the model to say it (4C.1).
+    history_level: Literal["no_data", "quiz_only", "few_decisions", "established"] | None = None
 
     @model_validator(mode="after")
     def validate_ranked_options(self) -> AdviceResponse:
         if len(set(self.options)) != len(self.options):
             raise ValueError("options must be unique")
+        if not self.ranked_options:
+            if self.ranking_status == "ranked":
+                raise ValueError("a ranked reading needs a ranking")
+            return self
+        if self.ranking_status != "ranked":
+            raise ValueError("ranked_options need ranking_status 'ranked'")
         ranked_names = [item.option for item in self.ranked_options]
         if len(ranked_names) != len(set(ranked_names)):
             raise ValueError("each option must appear exactly once")
@@ -136,6 +179,16 @@ class SessionActionResponse(BaseModel):
     session_id: str
     status: SessionStatus
     approval_date: datetime | None = None
+    # What approval actually did, so the screen can say "saved, but the profile
+    # was not updated" instead of a flat success.
+    extraction_ok: bool | None = None
+    embedding_ok: bool | None = None
+    needs_retry: bool = False
+    # Stage 5: the choice saved with the approval, so the screen can confirm
+    # what was recorded instead of assuming.
+    chosen_option: str | None = None
+    chosen_rank: int | None = None
+    chosen_is_top: bool | None = None
 
 
 class SessionSummary(BaseModel):
@@ -148,10 +201,28 @@ class SessionSummary(BaseModel):
     decision_date: datetime
     status: SessionStatus
     reminder_due: bool
+    needs_retry: bool = False
+    chosen_option: str | None = None
+    chosen_rank: int | None = None
+    chosen_is_top: bool | None = None
+
+
+class SessionReading(BaseModel):
+    """The structured reading behind one chat message (Stage 4.4)."""
+
+    message_id: str
+    pattern: str
+    tension: str
+    ranked_options: list[RankedOption] = Field(default_factory=list)
+    ranking_status: Literal["ranked", "failed"] = "failed"
+    basis: list[AdviceBasis] = Field(default_factory=list)
+    history_level: Literal["no_data", "quiz_only", "few_decisions", "established"] | None = None
 
 
 class SessionDetailResponse(SessionSummary):
     saved_chat: list[ChatMessage]
+    # One entry per reading message, so the screen never parses the text.
+    readings: list[SessionReading] = Field(default_factory=list)
 
 
 class SessionListResponse(BaseModel):
@@ -218,6 +289,11 @@ class ProfileEvidenceSource(BaseModel):
     source: Literal["quiz", "decision"]
     text: str
     observations: list[ProfileEvidence]
+    # For a decision: what it was called and which session it came from, so the
+    # profile can name it instead of numbering it.
+    name: str | None = None
+    session_id: str | None = None
+    decision_id: str | None = None
 
 
 class ProfileResponse(BaseModel):
@@ -262,3 +338,4 @@ class HistoryResponse(BaseModel):
 
 class DeleteAccountResponse(BaseModel):
     deleted: bool
+

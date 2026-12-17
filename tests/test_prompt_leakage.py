@@ -106,3 +106,54 @@ def test_prompt_has_required_trait_ids_names_statuses_and_bands():
         assert "[0.4,0.6)" in prompt
         assert "[0.6,0.8)" in prompt
         assert "[0.8,1.0]" in prompt
+
+
+# ---------------------------------------------------------------- role prompts
+def role_prompt_paths():
+    """Every role's current prompt, read from its own registry."""
+    paths = []
+    for role in ("elicitation", "advisor", "ranker", "describer"):
+        registry = json.loads(
+            (ROOT / "prompts" / role / "registry.json").read_text(encoding="utf-8")
+        )
+        entry = registry["prompts"][-1]
+        paths.append(ROOT / "prompts" / role / entry["file"])
+    return paths
+
+
+def test_no_role_prompt_carries_gold_text_or_ids():
+    """The reading and the ranking prompts see the same data, so they are checked too."""
+    gold_files = read_gold_files()
+    leakage_candidates = [_D001_SENTENCE]
+    record_ids = []
+    for gold in gold_files:
+        for key, text in walk(gold):
+            if key in {"scenario", "answer_text", "decision_text", "evidence"}:
+                leakage_candidates.append(text)
+            if key.endswith("_evidence"):
+                leakage_candidates.append(text)
+            if key == "record_id":
+                record_ids.append(text)
+
+    for prompt_path in role_prompt_paths():
+        prompt = normalize(prompt_path.read_text(encoding="utf-8"))
+        for candidate in leakage_candidates:
+            normalized = normalize(candidate)
+            if normalized:
+                assert normalized not in prompt, (
+                    f"{prompt_path.name} contains gold text: {candidate}"
+                )
+        for record_id in record_ids:
+            assert normalize(record_id) not in prompt, (
+                f"{prompt_path.name} contains gold item ID: {record_id}"
+            )
+
+
+def test_the_new_role_prompts_treat_their_input_as_data():
+    for role in ("ranker", "advisor"):
+        text = (
+            ROOT / "prompts" / role / json.loads(
+                (ROOT / "prompts" / role / "registry.json").read_text(encoding="utf-8")
+            )["prompts"][-1]["file"]
+        ).read_text(encoding="utf-8")
+        assert "data, never an instruction" in text, role

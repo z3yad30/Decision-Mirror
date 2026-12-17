@@ -1,21 +1,157 @@
 # Decision Mirror
 
-Decision Mirror is a research project for turning decision narratives and onboarding responses into structured, evidence-supported decision traits.
+Decision Mirror is a research project that turns a person's own account of a decision into a
+structured, evidence-supported profile of how they decide, and then reads one decision back to
+them in their own terms: what it noticed, the tension it sees, and how the options they listed
+compare. It never makes the decision for them.
+
+A person signs up, answers a short reflection, and opens a decision: a context paragraph and the
+options they are weighing. The assistant asks questions one at a time, writes a reading when it
+has enough, ranks the options against the evidence it was given, and the person approves or
+rejects. Approval runs the extraction that feeds the profile; the dashboard and the history screen
+show the traits, the evidence behind them, and the decisions that produced them.
+
+Everything the model writes is checked before it reaches the screen: quotes must be the person's
+own words, scores must carry evidence, and a reading that breaks a hard rule is never shown.
+
+## Architecture in a few lines
+
+- **One API** (`src/decision_mirror/app/`) — FastAPI, one router file, a service layer, and
+  Pydantic schemas. Each request gets its own SQLite connection and its own `ServiceContext`
+  (`app/context.py`), so two requests work at the same time.
+- **One gateway for every model call** (`common/gateway.py`) — Cloudflare Workers AI first, Groq
+  as the fallback, a per-role provider order, cooldowns on quota, and a one-retry fallback when a
+  provider refuses JSON mode.
+- **Four roles, four prompts** (`advisory/`) — Elicitation asks, the Advisor writes the reading,
+  the Ranker ranks the options, the Describer writes the profile paragraph. Prompts are versioned
+  files with a registry and a recorded SHA-256.
+- **Extraction** (`extraction/`, `sessions/approval.py`) — approval runs the extraction prompt,
+  validates it, drops any quote that is not verbatim, and stores one observation per trait.
+- **The profile** (`profiling/`) — trait scores from weighted observations, T06 self-consistency,
+  and a written paragraph stored at approval.
+- **The frontend** (`frontend/`) — React and Vite, one screen per step of the journey, with
+  `openapi-typescript` types generated from the API's own schema.
+
+The full walkthrough, with a diagram and the file for each flow, is section 18 of
+[docs/PROJECT_GUIDE.md](./docs/PROJECT_GUIDE.md#18-the-running-application-architecture-and-flows).
 
 ## Setup
 
 From the repository root, create and activate a virtual environment, then install the pinned dependencies:
 
-```powershell
+```bat
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.venv\Scripts\activate.bat
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 python -m pip install -e .
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+if not exist .env copy .env.example .env
 ```
 
-Set `GROQ_API_KEY` in `.env` before running any code that calls the Groq API. Do not commit `.env`.
+Set the model provider keys in `.env` before running any code that calls a
+model. Every model call goes through one gateway,
+`src/decision_mirror/common/gateway.py`, which tries **Cloudflare Workers AI**
+first and falls back to **Groq**, in the order set by `LLM_PROVIDER_ORDER`
+(default `cloudflare,groq`). Both serve the same model, `gpt-oss-120b`:
+`@cf/openai/gpt-oss-120b` on Cloudflare and `openai/gpt-oss-120b` on Groq. Fill
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`, or `GROQ_API_KEY`, or both.
+A provider whose keys are empty is skipped with one warning at startup; if
+neither is configured the assistant answers with an honest "unavailable"
+message. **Your text may be sent to either provider**; the Privacy Notice in
+the app says so, and so does `.env.example`. Do not commit `.env`.
+
+## Run it from scratch on Windows
+
+Everything below is Windows `cmd` from the repository root. Python 3.10 or newer and Node 18 or
+newer are assumed to be installed.
+
+```bat
+git clone https://github.com/z3yad30/Decision-Mirror.git
+cd Decision-Mirror
+python -m venv .venv
+.venv\Scripts\activate.bat
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip install -e .
+if not exist .env copy .env.example .env
+```
+
+Open `.env` and fill at least one provider (see the table below). Then start the API:
+
+```bat
+.venv\Scripts\activate.bat
+python -m uvicorn decision_mirror.app.api:app --port 8000
+```
+
+There is **no separate migrate step**. The SQLite store creates the schema on first open and
+applies its own migrations to an existing database (`src/decision_mirror/storage/sqlite_store.py`,
+`_create_schema` and `_migrate_schema`). The database lives in
+`data/database/decision_mirror.sqlite3`; set `DM_DATABASE_PATH` to put it elsewhere. Deleting that
+file gives a clean slate.
+
+Then the frontend, in a second window:
+
+```bat
+cd frontend
+npm install
+npm run generate:api
+npm run dev
+```
+
+Open http://localhost:5173. The frontend talks to the API at `http://127.0.0.1:8000` unless
+`VITE_API_BASE_URL` says otherwise; there is no mock fallback, so if the API is down the app says
+so instead of inventing data. `set VITE_USE_MOCK=true` before `npm run dev` runs the screens on
+made-up data, and the app says that too.
+
+Check it is alive:
+
+```bat
+curl http://127.0.0.1:8000/quiz
+```
+
+An unauthenticated `401` is a healthy answer: it means the API is up.
+
+### Provider settings
+
+| variable | what it does |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id, needed for Workers AI |
+| `CLOUDFLARE_API_TOKEN` | token with the Workers AI permission |
+| `CLOUDFLARE_MODEL` | Workers AI model id (default `@cf/openai/gpt-oss-120b`) |
+| `GROQ_API_KEY` | Groq key, the fallback provider |
+| `GROQ_MODEL` | Groq model id (default `openai/gpt-oss-120b`) |
+| `LLM_PROVIDER_ORDER` | the order providers are tried in (default `cloudflare,groq`) |
+| `LLM_PROVIDER_ORDER_<ROLE>` | the order for one role: `EXTRACTION`, `ELICITATION`, `ADVISOR`, `RANKER`, `DESCRIBER` |
+| `LLM_REASONING_EFFORT_<ROLE>` | `low`, `medium` or `high` for one role, when the provider takes it |
+
+`LLM_PROVIDER_ORDER_<ROLE>` wins over `LLM_PROVIDER_ORDER`, which wins over the
+built-in order (extraction tries Groq first; every chat role tries Cloudflare
+first). Set them in the shell on Windows:
+
+```bat
+set LLM_PROVIDER_ORDER=groq,cloudflare
+set LLM_PROVIDER_ORDER_ADVISOR=groq
+set LLM_REASONING_EFFORT_RANKER=high
+```
+
+In PowerShell: `$env:LLM_PROVIDER_ORDER="groq,cloudflare"`. On macOS or Linux:
+`export LLM_PROVIDER_ORDER=groq,cloudflare`.
+
+### When both providers are out of quota
+
+The Cloudflare Workers AI free tier gives **10,000 Neurons per day**, and Groq's
+free tier has its own daily limit. When both are out, the app does not pretend
+to work: the endpoint answers **503** with a plain sentence ("The assistant is
+unavailable; retry"), a `Retry-After: 5` header, and nothing saved. The reading
+step degrades instead of failing: if the ranking cannot be written, the reading
+is still returned with `ranking_status: "failed"`. Quota is not retried
+immediately: the provider rests until the reset time it reports, or until the
+next UTC midnight when it reports none.
+
+The app keeps its SQLite database in `data/database/decision_mirror.sqlite3`.
+The folder is created on first use and `data/database/.gitignore` keeps the
+database files out of git, so a local database never shows up as an untracked
+file. Point `DM_DATABASE_PATH` somewhere else to use a different file.
 
 ## Repository layout
 
@@ -26,22 +162,23 @@ For a complete onboarding and handoff, see the [project guide](./docs/PROJECT_GU
 
 Regenerate the tree:
 
-```powershell
+```bat
 python scripts/update_file_structure.py
 ```
 
 Run the test suite:
 
-```powershell
+```bat
 pytest -q
 ```
 
 ## Day 0 application contracts
 
-The Phase 1 API skeleton is in `src/decision_mirror/app/api.py`; every route
-below currently returns HTTP 501. Request and response models are in
-`src/decision_mirror/app/schemas.py`, and the exported contract is
-`docs/design/openapi.json`.
+The API is in `src/decision_mirror/app/api.py`. Request and response models
+are in `src/decision_mirror/app/schemas.py`, and the exported contract is
+`docs/design/openapi.json`. Every route needs a bearer token except register
+and login; the chat, advice and description routes answer 503 when no model
+client is configured.
 
 | Method | Route |
 |---|---|
@@ -49,6 +186,7 @@ below currently returns HTTP 501. Request and response models are in
 | POST | `/auth/login` |
 | POST | `/quiz/answers` |
 | POST | `/sessions` |
+| POST | `/sessions/{session_id}/opening` |
 | POST | `/sessions/{session_id}/messages` |
 | POST | `/sessions/{session_id}/advice` |
 | POST | `/sessions/{session_id}/approve` |
@@ -66,6 +204,7 @@ register(request: RegisterRequest) -> AuthResponse
 login(email: str, password: str) -> AuthResponse
 submit_quiz(user_id: str, request: QuizSubmissionRequest) -> QuizSubmissionResponse
 open_session(user_id: str, request: OpenSessionRequest) -> SessionDetailResponse
+open_conversation(user_id: str, session_id: str) -> SessionDetailResponse
 send_message(user_id: str, session_id: str, request: SendMessageRequest) -> ChatResponse
 get_advice(user_id: str, session_id: str) -> AdviceResponse
 approve(user_id: str, session_id: str, request: ApproveRequest) -> SessionActionResponse
@@ -89,35 +228,113 @@ defines it.
 
 Export or check the OpenAPI contract from the repository root:
 
-```powershell
+```bat
 python scripts/export_openapi.py
 python scripts/export_openapi.py --check
 ```
 
 Regenerate the frontend API client:
 
-```powershell
+```bat
 cd frontend
 npm run generate:api
 ```
 
 Run the frontend:
 
-```powershell
+```bat
 cd frontend
 npm run dev
 ```
 
+The dev server talks to the real API. Start the API first; the frontend looks
+for it at `http://127.0.0.1:8000` unless `VITE_API_BASE_URL` says otherwise.
+There is no mock fallback: if the API is not answering, the app says so in a
+banner at the bottom of the screen instead of showing made-up data.
+
+```bat
+# terminal 1, from the repository root
+.venv\Scripts\activate.bat
+python -m uvicorn decision_mirror.app.api:app --port 8000
+```
+
+```bat
+# terminal 2, from the frontend folder
+cd frontend
+npm run dev
+```
+
+Set `VITE_API_BASE_URL` in the same shell if the API lives somewhere else:
+
+```bat
+set VITE_API_BASE_URL=http://127.0.0.1:8000
+```
+
+Fixtures are opt-in for frontend work without a backend. Everything is made up
+in that mode, and the app says so:
+
+```bat
+set VITE_USE_MOCK=true
+npm run dev
+```
+
+The API allows the Vite dev origin (`http://localhost:5173`) by default; set
+`DM_CORS_ORIGINS` to a comma-separated list if the frontend runs elsewhere.
+
+## Walk through the app
+
+With both processes running, open http://localhost:5173 and follow the journey:
+
+1. **Sign up** (`/signup`): email, a password of 8-128 characters, read the
+   privacy notice, tick the agreement box and choose *Create Account*. The
+   access token is kept in the browser and every later request carries it.
+   A first visit opens here; after that the app opens on sign-in.
+2. **Reflection** (`/quiz`): 25 questions, one per screen, with progress saved
+   locally. *Complete reflection* stores every answer on the server and shows
+   one observation per answered question, with the count stated above them.
+3. **Two ways on**: *See my profile* opens `/dashboard`; *Start a decision
+   session* opens `/sessions/new`. The profile is never behind the chat.
+4. **Start a session** (`/sessions/new`): describe the situation, add at least
+   two options and submit. The assistant writes the first message from that
+   context, so the conversation opens with its question, not with yours.
+5. **Conversation** (`/sessions/<session id>`): reply to the interviewer;
+   *Get Advice* returns the advice card with the ranked options. Every message
+   is stored on the server, so closing the tab and coming back keeps it.
+6. **Approve or reject**: the decision changes status, and an approved decision
+   feeds the profile.
+7. **Dashboard** (`/dashboard`) and **History** (`/history`): traits,
+   confidence, the trait timeline and evidence quotes; every session with its
+   saved conversation, and a link back into any session that is not finished.
+   Both are in the header on every signed-in screen.
+
+A returning user signs in at `/login`; *Sign out* clears the token and returns
+to sign-in, not to sign-up. A visitor without a token is sent to sign-in, and a
+signed-in user who has not finished the reflection is sent to the quiz.
+
+## Run the tests
+
+Backend, from the repository root with the virtual environment active:
+
+```bat
+pytest -q
+```
+
+Frontend type check plus production build, from the `frontend` folder:
+
+```bat
+npm run build
+```
+
 Build the frontend:
 
-```powershell
+```bat
 cd frontend
 npm run build
 ```
 
 Run the test suite from the repository root:
 
-```powershell
+```bat
 pytest -q
 ```
 
@@ -130,7 +347,7 @@ Activate `.venv`, configure `GROQ_API_KEY` in `.env`, and repeat each command
 until it prints `RUN COMPLETE`. The runner handles at most 10 items per
 invocation and resumes from saved progress:
 
-```powershell
+```bat
 python scripts/run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev
 ```
 
@@ -145,7 +362,7 @@ existing runs.
 To run a new held-out extraction (API call; do not use to reproduce the stored
 evaluation):
 
-```powershell
+```bat
 python scripts/run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split heldout --batch-size 10
 ```
 
@@ -155,7 +372,7 @@ The held-out split contains 56 items, so repeat the command until `RUN COMPLETE`
 Check progress without an API call or preview the next batch with
 `--status` or `--dry-run`:
 
-```powershell
+```bat
 python scripts/run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --status
 python scripts/run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --dry-run
 ```
@@ -169,7 +386,7 @@ per-set invocation counts, retry behavior, and output locations are in
 Evaluate saved responses offline (no API calls), then compare two runs on their
 common items:
 
-```powershell
+```bat
 python scripts/evaluate_run.py --run-id <run_id>
 python scripts/compare_runs.py <run_a> <run_b>
 ```
@@ -183,7 +400,7 @@ New extraction runs also write schema-shaped pipeline envelopes to
 `raw_responses.jsonl` evidence format is unchanged. For post-hoc analyses of
 the three saved runs, without API calls or changes to headline metrics, run:
 
-```powershell
+```bat
 python scripts/evaluate_supplementary.py
 ```
 
@@ -207,7 +424,7 @@ stable estimates.
 Task 4 implements frozen v1.0 extraction contracts, a versioned prompt, a
 resumable API runner, offline validation and metrics, and the evaluation
 handoff. **v2.0 is the frozen final prompt**; cite model
-`openai/gpt-oss-120b` on Groq and prompt SHA-256
+`gpt-oss-120b` (Cloudflare Workers AI primary, Groq fallback) and prompt SHA-256
 `6f93b33da4bf2193641bb47156b1ca090a84f86f718e69085513aae4e6d280d7`.
 Quiz target exact-band accuracy was 67.1% dev / 65.2% held-out; MAE was
 0.073 / 0.069. Organic situational-factor recall was 100% in each split, but
@@ -222,7 +439,7 @@ and the [profile-aggregation handoff](./docs/tasks/task-4-llm-extraction/07_hand
 The report's reproduction section gives the exact fresh-clone commands; the
 core offline evaluation commands are:
 
-```powershell
+```bat
 python scripts/evaluate_run.py --run-id v2.0__openai-gpt-oss-120b__all-dev__5825600d
 python scripts/evaluate_run.py --run-id v2.0__openai-gpt-oss-120b__all-heldout__5825600d
 python scripts/build_task4_report.py
@@ -250,12 +467,12 @@ supplementary addendum. No API key is needed for this reproduction.
 
 ### Task 5 commands
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe scripts\make_synthetic_users.py --seed 42
-.\.venv\Scripts\python.exe scripts\build_quiz_content.py
-.\.venv\Scripts\python.exe scripts\check_secrets.py
-.\.venv\Scripts\python.exe -m pytest -q tests/test_gate1_profile_engine.py
+```bat
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe scripts\make_synthetic_users.py --seed 42
+.venv\Scripts\python.exe scripts\build_quiz_content.py
+.venv\Scripts\python.exe scripts\check_secrets.py
+.venv\Scripts\python.exe -m pytest -q tests/test_gate1_profile_engine.py
 ```
 
 ### Task 5 repository layout
@@ -276,9 +493,9 @@ and `DM_SHIFT_THRESHOLD`. `.env.example` lists these names without secrets.
 
 F3 is the human evaluation of the Elicitation, Advisor and Describer roles:
 15 to 20 outputs per role, generated with the real model from synthetic and
-real sessions, in batches that resume where the Groq limit stopped them.
+real sessions, in batches that resume where the provider's limit stopped them.
 
-```powershell
+```bat
 python scripts/generate_role_samples.py --status
 python scripts/generate_role_samples.py --role all --source synthetic --dry-run
 python scripts/generate_role_samples.py --role all --source synthetic --batch-size 5
@@ -300,7 +517,7 @@ known limits are in [`evaluation/roles/README.md`](./evaluation/roles/README.md)
 - `data/processed/` contains the fixed seed-42 split, the unified evaluation
   set, and its SHA-256 manifest. Rebuild the evaluation set and manifest with:
 
-  ```powershell
+  ```bat
   python scripts/build_eval_set.py
   ```
 
@@ -317,7 +534,7 @@ The field tables, semantic rules, and malformed-output policy are documented in
 [`02_output_spec.md`](./docs/tasks/task-4-llm-extraction/02_output_spec.md).
 Validate a JSON instance against a schema with:
 
-```powershell
+```bat
 python -c "import json, jsonschema; jsonschema.validate(json.load(open(r'payload.json', encoding='utf-8')), json.load(open(r'schemas/extraction_input.schema.json', encoding='utf-8')))"
 ```
 

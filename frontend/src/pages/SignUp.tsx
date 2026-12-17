@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { Link, useNavigate } from "react-router-dom";
+import { api, errorMessage as apiErrorMessage } from "../api/client";
+import { markAccountCreated } from "../lib/journey";
 import { PrivacyNotice } from "../components/PrivacyNotice";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { Button } from "../components/ui/button";
 
 export function SignUp() {
@@ -13,13 +15,11 @@ export function SignUp() {
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     setErrorMessage("");
-    setSuccessMessage("");
 
     if (!acceptedPrivacy) {
       setErrorMessage("Please accept the Privacy Notice to continue.");
@@ -29,7 +29,7 @@ export function SignUp() {
     setLoading(true);
 
     try {
-      const { data, error } = await api.POST("/auth/register", {
+      const { data, error, response } = await api.POST("/auth/register", {
         body: {
           email,
           password,
@@ -38,18 +38,26 @@ export function SignUp() {
       });
 
       if (error || !data) {
-        setErrorMessage("Registration failed. Please try again.");
+        setErrorMessage(
+          apiErrorMessage(
+            response.status,
+            error,
+            "Registration failed. Please try again.",
+          ),
+        );
         return;
       }
 
       // Save the access token after successful registration
       localStorage.setItem("access_token", data.access_token);
 
-      setSuccessMessage(
-        `Account created successfully! Your user ID is ${data.user_id}.`,
-      );
+      // From now on this browser has an account, so it opens on sign-in.
+      markAccountCreated();
 
+      // The account exists: leave this screen entirely. The next screen says
+      // what the reflection is before the first question.
       setPassword("");
+      navigate("/intro", { replace: true });
     } catch {
       setErrorMessage("Something went wrong. Please try again.");
     } finally {
@@ -58,8 +66,12 @@ export function SignUp() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f4f1] p-4 md:p-8">
-      <div className="mx-auto grid min-h-[850px] max-w-7xl overflow-hidden rounded-[32px] bg-white shadow-2xl lg:grid-cols-2">
+    <div className="relative min-h-screen p-4 md:p-8">
+      <div className="absolute right-4 top-4 z-10 md:right-8 md:top-8">
+        <ThemeToggle />
+      </div>
+
+      <div className="mx-auto grid min-h-[850px] max-w-7xl overflow-hidden rounded-[32px] border border-[var(--dm-line)] dm-surface shadow-2xl lg:grid-cols-2">
 
         {/* LEFT SIDE - MIRROR EXPERIENCE */}
 
@@ -119,15 +131,15 @@ export function SignUp() {
           <div className="w-full max-w-md">
 
             <div className="mb-10">
-              <p className="mb-3 text-xs font-semibold uppercase tracking-[0.25em] text-[#8278b9]">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-[0.25em] text-[var(--dm-accent)]">
                 Your journey starts here
               </p>
 
-              <h2 className="text-3xl font-semibold tracking-tight text-[#20232b]">
+              <h2 className="dm-display text-4xl text-[var(--dm-ink)]">
                 Create your account
               </h2>
 
-              <p className="mt-3 text-sm leading-6 text-gray-500">
+              <p className="mt-3 text-sm leading-6 text-[var(--dm-ink-2)]">
                 A little reflection can change the way you see
                 your decisions.
               </p>
@@ -138,7 +150,7 @@ export function SignUp() {
               <div>
                 <label
                   htmlFor="email"
-                  className="mb-2 block text-sm font-medium text-[#30313a]"
+                  className="mb-2 block text-sm font-medium text-[var(--dm-ink)]"
                 >
                   Email address
                 </label>
@@ -157,7 +169,7 @@ export function SignUp() {
               <div>
                 <label
                   htmlFor="password"
-                  className="mb-2 block text-sm font-medium text-[#30313a]"
+                  className="mb-2 block text-sm font-medium text-[var(--dm-ink)]"
                 >
                   Password
                 </label>
@@ -179,11 +191,11 @@ export function SignUp() {
                 </p>
               </div>
 
-              <div className="max-h-52 overflow-y-auto rounded-2xl border border-gray-100 bg-[#faf9fc] p-4">
+              <div className="max-h-52 overflow-y-auto rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-4">
                 <PrivacyNotice />
               </div>
 
-              <label className="flex cursor-pointer items-start gap-3 text-sm leading-6 text-gray-600">
+              <label className="flex cursor-pointer items-start gap-3 text-sm leading-6 text-[var(--dm-ink-2)]">
                 <input
                   type="checkbox"
                   checked={acceptedPrivacy}
@@ -199,28 +211,9 @@ export function SignUp() {
               </label>
 
               {errorMessage && (
-                <p role="alert" className="text-sm text-red-600">
+                <p role="alert" className="text-sm text-red-600 dark:text-red-300">
                   {errorMessage}
                 </p>
-              )}
-
-              {successMessage && (
-                <div className="space-y-3">
-                  <p
-                    role="status"
-                    className="rounded-xl bg-green-50 p-3 text-sm text-green-700"
-                  >
-                    {successMessage}
-                  </p>
-
-                  <Button
-                    type="button"
-                    onClick={() => navigate("/quiz")}
-                    className="dm-button w-full border-0"
-                  >
-                    Start Your Reflection →
-                  </Button>
-                </div>
               )}
 
               <Button
@@ -233,7 +226,14 @@ export function SignUp() {
 
             </form>
 
-            <p className="mt-8 text-center text-xs text-gray-400">
+            <p className="mt-6 text-center text-sm text-[var(--dm-ink-2)]">
+              Already have an account?{" "}
+              <Link className="font-semibold text-[var(--dm-accent)]" to="/login">
+                Sign in
+              </Link>
+            </p>
+
+            <p className="mt-6 text-center text-xs text-gray-400">
               Decision Mirror · A journey towards self-understanding
             </p>
 
