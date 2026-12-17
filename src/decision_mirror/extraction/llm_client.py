@@ -1,14 +1,9 @@
 from __future__ import annotations
 
 import json
-import os
-import time
 from dataclasses import dataclass
-from inspect import signature
 from typing import Any, Protocol
 
-from dotenv import load_dotenv
-from groq import Groq
 
 
 @dataclass(frozen=True)
@@ -17,6 +12,9 @@ class Completion:
     finish_reason: str | None
     usage: dict[str, Any] | None
     reasoning_text: str | None = None
+    # Which provider and model answered, for the extraction result's record.
+    provider: str | None = None
+    model: str | None = None
 
 
 class LLMClient(Protocol):
@@ -25,75 +23,63 @@ class LLMClient(Protocol):
     ) -> Completion: ...
 
 
-class GroqClient:
+class GatewayExtractionClient:
+    """The extraction client: one JSON request in, one JSON reply out.
+
+    Every call goes through ``common.gateway``, which chooses the provider and
+    fails over. The reply keeps the provider and model that answered, so an
+    extraction result records what produced it.
+    """
+
     def __init__(
         self,
         *,
-        model: str,
+        model: str | None = None,
         temperature: float = 0.0,
         max_completion_tokens: int = 4096,
         reasoning_effort: str = "medium",
         response_format: dict[str, str] | None = None,
     ) -> None:
-        load_dotenv()
-        api_key = os.getenv("GROQ_API_KEY")
-        if not api_key:
-            raise ValueError("GROQ_API_KEY was not found in the environment or .env")
-
         self.model = model
         self.temperature = temperature
         self.max_completion_tokens = max_completion_tokens
         self.reasoning_effort = reasoning_effort
         self.response_format = response_format or {"type": "json_object"}
-        self._client = Groq(api_key=api_key)
-        self._verify_parameters()
+        self.last_provider: str | None = None
+        self.last_model: str | None = None
 
-    def _verify_parameters(self) -> None:
-        supported = signature(
-            self._client.chat.completions.create
-        ).parameters
-        required = {
-            "temperature",
-            "max_completion_tokens",
-            "reasoning_effort",
-            "response_format",
-        }
-        missing = sorted(required.difference(supported))
-        if missing:
-            raise RuntimeError(
-                "Installed Groq SDK does not support required completion "
-                f"parameter(s): {', '.join(missing)}"
-            )
+    def complete(self, prompt: str, request: dict[str, Any]) -> Completion:
+        from decision_mirror.common.gateway import gateway
 
-    def complete(
-        self, prompt: str, request: dict[str, Any]
-    ) -> Completion:
-        response = self._client.chat.completions.create(
-            model=self.model,
-            messages=[
+        reply = gateway().chat(
+            [
                 {"role": "system", "content": prompt},
                 {
                     "role": "user",
                     "content": json.dumps(request, ensure_ascii=False),
                 },
             ],
+            role="extraction",
             temperature=self.temperature,
-            max_completion_tokens=self.max_completion_tokens,
+            max_tokens=self.max_completion_tokens,
+            json_mode=True,
             reasoning_effort=self.reasoning_effort,
-            response_format=self.response_format,
         )
-        choice = response.choices[0]
-        message = choice.message
-        usage = response.usage
-        if usage is not None:
-            usage = usage.model_dump(mode="json")
-        content = message.content
+        self.last_provider = reply.provider
+        self.last_model = reply.model
         return Completion(
-            content=content if isinstance(content, str) else "",
-            finish_reason=choice.finish_reason,
-            usage=usage,
-            reasoning_text=getattr(message, "reasoning", None),
+            content=reply.text,
+            finish_reason=reply.finish_reason,
+            usage=reply.usage,
+            reasoning_text=None,
+            provider=reply.provider,
+            model=reply.model,
         )
+
+
+# The old name, kept so the scripts and tests that use it keep working. It no
+# longer reaches a provider directly: every call goes through the gateway.
+GroqClient = GatewayExtractionClient
 
 
 class MockClient:
@@ -110,31 +96,15 @@ class MockClient:
         self.captured_requests.append(request)
 
         if self.mode == "rate_limit":
-            from groq import RateLimitError
-            from httpx import Request, Response
+            from decision_mirror.common.gateway import ProviderError
 
-            response = Response(
-                429,
-                headers={"retry-after": "0"},
-                request=Request("POST", "https://api.groq.com"),
-            )
-            raise RateLimitError(
-                "simulated rate limit",
-                response=response,
-                body={"error": {"message": "simulated rate limit"}},
+            raise ProviderError(
+                "mock", "simulated rate limit", status=429, retry_after=0.0
             )
         if self.mode == "server_error":
-            from groq import InternalServerError
-            from httpx import Request, Response
+            from decision_mirror.common.gateway import ProviderError
 
-            response = Response(
-                500, request=Request("POST", "https://api.groq.com")
-            )
-            raise InternalServerError(
-                "simulated server error",
-                response=response,
-                body={"error": {"message": "simulated server error"}},
-            )
+            raise ProviderError("mock", "simulated server error", status=500)
         if self.mode == "malformed":
             return Completion(
                 content="not valid JSON",

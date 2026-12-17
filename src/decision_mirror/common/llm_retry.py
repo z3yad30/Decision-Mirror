@@ -211,6 +211,9 @@ def is_transient(error: BaseException) -> bool:
 
 def retry_after_seconds(error: BaseException) -> float | None:
     """The provider's ``Retry-After`` in seconds, if it sent a usable one."""
+    direct = getattr(error, "retry_after", None)
+    if isinstance(direct, (int, float)) and not isinstance(direct, bool):
+        return max(0.0, float(direct))
     response = getattr(error, "response", None)
     headers = getattr(response, "headers", None)
     if headers is None:

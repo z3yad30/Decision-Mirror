@@ -159,6 +159,37 @@ class SQLiteStore(
             self.connection.execute(
                 "ALTER TABLE chat_messages ADD COLUMN model_version TEXT"
             )
+        # The provider that actually answered, next to the model it ran.
+        if "provider" not in chat_columns:
+            self.connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN provider TEXT"
+            )
+
+        reading_columns = {
+            column["name"]
+            for column in self.connection.execute(
+                "PRAGMA table_info(advice_readings)"
+            ).fetchall()
+        }
+        if "provider" not in reading_columns:
+            self.connection.execute(
+                "ALTER TABLE advice_readings ADD COLUMN provider TEXT"
+            )
+        if "ranker_provider" not in reading_columns:
+            self.connection.execute(
+                "ALTER TABLE advice_readings ADD COLUMN ranker_provider TEXT"
+            )
+
+        extraction_columns = {
+            column["name"]
+            for column in self.connection.execute(
+                "PRAGMA table_info(extraction_results)"
+            ).fetchall()
+        }
+        if "provider" not in extraction_columns:
+            self.connection.execute(
+                "ALTER TABLE extraction_results ADD COLUMN provider TEXT"
+            )
 
         self._commit()
 
@@ -1151,6 +1182,7 @@ class SQLiteStore(
         prompt_version: str | None = None,
         prompt_sha256: str | None = None,
         model_version: str | None = None,
+        provider: str | None = None,
     ) -> None:
         session = self.connection.execute(
             """
@@ -1186,9 +1218,10 @@ class SQLiteStore(
                 created_at,
                 prompt_version,
                 prompt_sha256,
-                model_version
+                model_version,
+                provider
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 message_id,
@@ -1200,6 +1233,7 @@ class SQLiteStore(
                 prompt_version,
                 prompt_sha256,
                 model_version,
+                provider,
             ),
         )
 
@@ -1223,6 +1257,8 @@ class SQLiteStore(
         ranker_prompt_sha256: str | None,
         model_version: str | None,
         created_at: str,
+        provider: str | None = None,
+        ranker_provider: str | None = None,
     ) -> None:
         if ranking_status not in {"ranked", "failed"}:
             raise ValueError(f"Invalid ranking status: {ranking_status}")
@@ -1245,9 +1281,11 @@ class SQLiteStore(
                 ranker_prompt_version,
                 ranker_prompt_sha256,
                 model_version,
-                created_at
+                created_at,
+                provider,
+                ranker_provider
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(reading_id) DO UPDATE SET
                 ranking_json = excluded.ranking_json,
                 ranking_status = excluded.ranking_status,
@@ -1272,6 +1310,8 @@ class SQLiteStore(
                 ranker_prompt_sha256,
                 model_version,
                 self._iso_utc(created_at),
+                provider,
+                ranker_provider,
             ),
         )
 
@@ -1312,6 +1352,7 @@ class SQLiteStore(
         ranking_status: str,
         ranker_prompt_version: str | None,
         ranker_prompt_sha256: str | None,
+        ranker_provider: str | None = None,
     ) -> None:
         if ranking_status not in {"ranked", "failed"}:
             raise ValueError(f"Invalid ranking status: {ranking_status}")
@@ -1322,7 +1363,8 @@ class SQLiteStore(
             SET ranking_json = ?,
                 ranking_status = ?,
                 ranker_prompt_version = ?,
-                ranker_prompt_sha256 = ?
+                ranker_prompt_sha256 = ?,
+                ranker_provider = ?
             WHERE user_id = ? AND reading_id = ?
             """,
             (
@@ -1330,6 +1372,7 @@ class SQLiteStore(
                 ranking_status,
                 ranker_prompt_version,
                 ranker_prompt_sha256,
+                ranker_provider,
                 user_id,
                 reading_id,
             ),
@@ -1404,7 +1447,8 @@ class SQLiteStore(
                 created_at,
                 prompt_version,
                 prompt_sha256,
-                model_version
+                model_version,
+                provider
             FROM chat_messages
             WHERE user_id = ? AND session_id = ?
             ORDER BY created_at, message_id
@@ -1688,6 +1732,7 @@ class SQLiteStore(
         user_id: str,
         decision_id: str,
         result: ExtractionResult,
+        provider: str | None = None,
     ) -> None:
         session = self._require_session(
             user_id,
@@ -1718,9 +1763,10 @@ class SQLiteStore(
                 schema_valid,
                 semantic_valid,
                 warnings_json,
-                created_at
+                created_at,
+                provider
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 decision_id,
@@ -1738,6 +1784,7 @@ class SQLiteStore(
                 self._iso_utc(
                     datetime.now(timezone.utc)
                 ),
+                provider,
             ),
         )
 

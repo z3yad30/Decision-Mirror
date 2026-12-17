@@ -30,23 +30,17 @@ SECRET = "my manager offered me a role and I said nothing yet"
 
 
 def groq_error(kind: str, status: int, *, retry_after: str | None = None):
-    """Build a real Groq SDK error the way the provider raises it."""
-    import groq
+    """A provider failure the way the gateway reports it, raw header included."""
+    from decision_mirror.common.gateway import ProviderError
     from httpx import Request, Response
 
+    del kind
     headers = {} if retry_after is None else {"retry-after": retry_after}
-    response = Response(status, headers=headers, request=Request("POST", "https://api.groq.com"))
-    classes = {
-        "rate_limit": groq.RateLimitError,
-        "bad_request": groq.BadRequestError,
-        "unauthorized": groq.AuthenticationError,
-        "server": groq.InternalServerError,
-        "unavailable": groq.InternalServerError,
-    }
-    body = {"error": {"message": kind}}
-    return classes[kind](
-        f"{kind} while handling: {SECRET}", response=response, body=body
+    error = ProviderError("mock", f"simulated {status}", status=status)
+    error.response = Response(
+        status, headers=headers, request=Request("POST", "https://api.groq.com")
     )
+    return error
 
 
 def rate_limit(retry_after: str | None = "0"):
@@ -219,7 +213,7 @@ def test_giving_up_says_how_many_attempts_and_leaks_no_text():
     error = caught.value
     assert error.attempts == 3
     assert error.status == 429
-    assert error.last_error_type == "RateLimitError"
+    assert error.last_error_type == "ProviderError"
     assert "chat model call" in str(error)
     assert SECRET not in str(error)
     assert isinstance(error.__cause__, Exception)

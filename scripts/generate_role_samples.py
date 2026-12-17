@@ -43,7 +43,7 @@ Usage
     python scripts/generate_role_samples.py --source real --db /tmp/dm-demo/demo.sqlite3
     python scripts/generate_role_samples.py --role elicitation --fake --new-run
 
-The last command needs no GROQ_API_KEY and writes samples whose manifest says
+The last command needs no provider key and writes samples whose manifest says
 ``"client": "fake"``, so fake output can never be mistaken for a real run.
 """
 from __future__ import annotations
@@ -62,7 +62,6 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 from dotenv import load_dotenv
-from groq import APIConnectionError, APIStatusError, RateLimitError
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "src") not in sys.path:
@@ -82,6 +81,7 @@ from decision_mirror.advisory.elicitation import (
     next_turn,
 )
 from decision_mirror.common.config import Settings
+from decision_mirror.common.gateway import ProviderError, model_name as gateway_model_name
 from decision_mirror.common.llm import (
     DEFAULT_MODEL,
     FakeChatClient,
@@ -134,10 +134,11 @@ _SETTINGS = Settings()
 _FAKE_MODEL = "fake-client"
 MIN_F3_SAMPLES = 15  # below this the review is too thin to report
 _ROLE_OUTPUT_ERRORS = (ElicitationOutputError, AdvisorOutputError, DescriberOutputError)
+# A provider failure reaches this script as the gateway's ProviderError (or a
+# retry that ran out); both carry the status, so nothing here imports a
+# provider SDK.
 _TRANSIENT_ERRORS = (
-    RateLimitError,
-    APIStatusError,
-    APIConnectionError,
+    ProviderError,
     TimeoutError,
     RetryExhaustedError,
 )
@@ -1892,7 +1893,7 @@ def retry_rejected(
     if offline:
         chat_client = client
     else:
-        model_name = model or os.getenv("GROQ_MODEL") or DEFAULT_MODEL
+        model_name = model or gateway_model_name()
         chat_client = RetryingChatClient(
             GroqChatClient(model=model_name), policy=retry_policy_from_env()
         )
@@ -2053,7 +2054,7 @@ def run_invocation(
     if client_kind == "fake":
         model = model or _FAKE_MODEL
     else:
-        model = model or os.getenv("GROQ_MODEL") or DEFAULT_MODEL
+        model = model or gateway_model_name()
     request_delay = (
         float(os.getenv("REQUEST_DELAY_SECONDS", "3")) if delay is None else float(delay)
     )
@@ -2304,8 +2305,8 @@ def run_invocation(
 def _is_quota(error: BaseException | None) -> bool:
     if error is None:
         return False
-    if isinstance(error, RateLimitError):
-        return True
+    if isinstance(error, ProviderError):
+        return error.status == 429
     if isinstance(error, RetryExhaustedError):
         return error.status == 429
     return False

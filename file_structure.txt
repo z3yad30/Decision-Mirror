@@ -361,6 +361,7 @@ Decision-Mirror/
 |       |-- common/
 |       |   |-- __init__.py
 |       |   |-- config.py
+|       |   |-- gateway.py
 |       |   |-- llm.py
 |       |   |-- llm_retry.py
 |       |   |-- models.py
@@ -422,15 +423,18 @@ Decision-Mirror/
 |   |-- test_freeze_role_prompts.py
 |   |-- test_gate1_profile_engine.py
 |   |-- test_gate2_roles_pipeline.py
+|   |-- test_gateway.py
 |   |-- test_generate_role_samples.py
 |   |-- test_get_profile.py
 |   |-- test_injection_replay.py
 |   |-- test_llm_client.py
+|   |-- test_llm_gateway.py
 |   |-- test_measure_latency.py
 |   |-- test_models.py
 |   |-- test_omar_api.py
 |   |-- test_pr54_stage1.py
 |   |-- test_profile_description.py
+|   |-- test_provider_record.py
 |   |-- test_prompt_leakage.py
 |   |-- test_prompt_loader.py
 |   |-- test_quiz_content.py

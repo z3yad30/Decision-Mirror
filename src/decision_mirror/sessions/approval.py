@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Callable, Protocol
 
 from decision_mirror.common.config import Settings
+from decision_mirror.common.gateway import last_provider
 from decision_mirror.common.models import (
     DecisionEmbedding,
     DecisionRecord,
@@ -70,6 +71,7 @@ class ApprovalStore(Protocol):
         user_id: str,
         decision_id: str,
         result: ExtractionResult,
+        provider: str | None = None,
     ) -> None: ...
 
     def save_embedding(self, embedding: DecisionEmbedding) -> None: ...
@@ -295,6 +297,7 @@ class ApprovalPipeline:
             session.user_id,
             session.decision_id,
             result,
+            provider=last_provider(),
         )
         self.store.update_session_flags(
             session.user_id,

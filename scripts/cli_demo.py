@@ -188,10 +188,12 @@ def build_backend(use_real: bool, db_path: str):
     auth.clear_store_cache()
     store = auth.get_store()
     if use_real:
-        if not os.getenv("GROQ_API_KEY"):
+        from decision_mirror.common.gateway import gateway_available
+
+        if not gateway_available():
             raise SystemExit(
-                "GROQ_API_KEY is not set: put it in .env or the environment, "
-                "or run without --real for the fake run."
+                "No model provider is configured: fill the provider keys in "
+                ".env (see .env.example), or run without --real for the fake run."
             )
         runtime = runtime_from_env()
     else:
@@ -460,7 +462,7 @@ def main(argv=None) -> int:
         p.error("--resume belongs to a --real run; a fake run always starts fresh")
     if args.real and not _groq_key():
         print(
-            "GROQ_API_KEY is not set, so the real model cannot be used.\n"
+            "No model provider is configured, so the real model cannot be used.\n"
             "Run without --real for the fake run, or put the key in .env.",
             file=sys.stderr,
         )
@@ -473,7 +475,9 @@ def _groq_key() -> bool:
     from dotenv import load_dotenv
 
     load_dotenv()
-    return bool(os.getenv("GROQ_API_KEY"))
+    from decision_mirror.common.gateway import gateway_available
+
+    return gateway_available()
 
 
 if __name__ == "__main__":

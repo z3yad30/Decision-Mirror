@@ -453,26 +453,8 @@ def test_pipeline_keeps_reasoning_separate_from_verbatim_content():
 
 
 def test_server_error_mode_is_typed_api_failure():
-    from groq import InternalServerError
+    from decision_mirror.common.gateway import ProviderError
 
-    with pytest.raises(InternalServerError):
+    with pytest.raises(ProviderError) as caught:
         MockClient(mode="server_error").complete("prompt", {})
-
-
-def test_groq_client_fails_loudly_when_sdk_parameters_are_missing(
-    monkeypatch,
-):
-    from decision_mirror.extraction import llm_client
-
-    class FakeCompletions:
-        def create(self, *, temperature):
-            del temperature
-
-    class FakeClient:
-        chat = type("FakeChat", (), {"completions": FakeCompletions()})()
-
-    monkeypatch.setenv("GROQ_API_KEY", "not-used")
-    monkeypatch.setattr(llm_client, "Groq", lambda api_key: FakeClient())
-
-    with pytest.raises(RuntimeError, match="max_completion_tokens"):
-        llm_client.GroqClient(model="example-model")
+    assert caught.value.status == 500

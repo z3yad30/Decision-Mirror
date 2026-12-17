@@ -69,9 +69,11 @@ export function PrivacyNotice() {
           </h3>
           <p>
             Some features ask a language model for help. The model is not ours.
-            The text goes to <strong>Groq</strong> (groq.com), which serves the
-            model <code>openai/gpt-oss-120b</code>, through its API. Groq
-            receives:
+            The text goes to <strong>Cloudflare</strong> (Cloudflare Workers AI,
+            cloudflare.com) or, if Cloudflare cannot answer, to{' '}
+            <strong>Groq</strong> (groq.com). Both serve the same model,{' '}
+            <code>gpt-oss-120b</code>, through their API, and the app sends
+            each request to one of them. Whichever provider answers receives:
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             <li>
@@ -87,7 +89,8 @@ export function PrivacyNotice() {
             </li>
           </ul>
           <p className="mt-2">
-            Your email address and your password are never sent to Groq.
+            Your email address and your password are never sent to either
+            provider.
           </p>
           <p className="mt-2">
             Groq&apos;s published API terms say it does not use what you send to
@@ -96,7 +99,10 @@ export function PrivacyNotice() {
             compliance with its acceptable-use policy. That is Groq&apos;s
             statement about Groq&apos;s own systems, not something this app can
             enforce. The source is section 4.2 of the Groq Services Agreement,
-            last modified 22 June 2026.
+            last modified 22 June 2026. Cloudflare&apos;s Workers AI terms apply
+            when Cloudflare answers; Cloudflare states that it does not use
+            Workers AI inputs or outputs to train its models. Neither statement
+            is something this app can enforce.
           </p>
           <p className="mt-2">
             Nothing else leaves the server. There is no analytics, no
@@ -108,7 +114,7 @@ export function PrivacyNotice() {
             One part of the app is not switched on yet. When the advice step is
             turned on, it will send your trait scores, the situation, the
             options and short text of up to three of your own earlier approved
-            decisions to the same provider. We will update this notice and its
+            decisions to the same providers. We will update this notice and its
             date before that happens.
           </p>
         </div>
@@ -136,8 +142,8 @@ export function PrivacyNotice() {
               account, they see the text in it.
             </li>
             <li>
-              <strong>Groq</strong>, for the text listed above, when a feature
-              calls the model.
+              <strong>Cloudflare</strong> and <strong>Groq</strong>, for the
+              text listed above, when a feature calls the model.
             </li>
             <li>
               <strong>Nobody else.</strong> We do not sell your data or share it
@@ -169,10 +175,11 @@ export function PrivacyNotice() {
             confirmation only after that finishes.
           </p>
           <p className="mt-2">
-            Two things deletion cannot undo. Text already sent to Groq is
-            handled under Groq&apos;s terms, and anything you have copied out of
-            the app is outside our control. If you cannot use the control,
-            contact the project supervisor and ask for deletion.
+            Two things deletion cannot undo. Text already sent to Cloudflare or
+            Groq is handled under that provider&apos;s terms, and anything you
+            have copied out of the app is outside our control. If you cannot
+            use the control, contact the project supervisor and ask for
+            deletion.
           </p>
         </div>
 

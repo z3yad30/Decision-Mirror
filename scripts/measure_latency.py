@@ -52,6 +52,10 @@ from decision_mirror.advisory import advisor as advisor_role  # noqa: E402
 from decision_mirror.advisory.advisor import AdvisorOutputError  # noqa: E402
 from decision_mirror.advisory import elicitation as chat_elicitation  # noqa: E402
 from decision_mirror.common.config import Settings  # noqa: E402
+from decision_mirror.common.gateway import (  # noqa: E402
+    gateway_available,
+    model_name as gateway_model_name,
+)
 from decision_mirror.common.llm import (  # noqa: E402
     DEFAULT_MODEL,
     FakeChatClient,
@@ -178,18 +182,10 @@ class _FailFirst:
         if self._failed:
             return
         self._failed = True
-        from groq import RateLimitError
-        from httpx import Request, Response
+        from decision_mirror.common.gateway import ProviderError
 
-        response = Response(
-            429,
-            headers={"retry-after": "0"},
-            request=Request("POST", "https://api.groq.com"),
-        )
-        raise RateLimitError(
-            "simulated rate limit",
-            response=response,
-            body={"error": {"message": "simulated rate limit"}},
+        raise ProviderError(
+            "mock", "simulated rate limit", status=429, retry_after=0.0
         )
 
     def complete(self, *args: Any, **kwargs: Any) -> Any:
@@ -482,7 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--model",
         default=None,
-        help="model identifier (default: GROQ_MODEL or the app's default)",
+        help="model identifier (default: the gateway's configured model)",
     )
     parser.add_argument(
         "--out",
@@ -506,14 +502,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--runs must be at least 1")
 
     load_dotenv()
-    model = args.model or os.getenv("GROQ_MODEL") or DEFAULT_MODEL
+    model = args.model or gateway_model_name()
     policy = retry_policy_from_env()
 
-    if not args.dry_run and not os.getenv("GROQ_API_KEY"):
+    if not args.dry_run and not gateway_available():
         print(
-            "GROQ_API_KEY was not found in the environment or .env.\n"
-            "Add it to .env (see .env.example) and run this again, or use "
-            "--dry-run to check the harness without the model.",
+            "No model provider is configured; fill the provider keys in .env "
+            "(both providers are listed in .env.example) and run this again, "
+            "or use --dry-run to check the harness without the model.",
             file=sys.stderr,
         )
         return 2

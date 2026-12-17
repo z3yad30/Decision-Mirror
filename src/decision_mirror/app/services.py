@@ -14,6 +14,7 @@ from decision_mirror.advisory.prompt_registry import load_prompt
 from decision_mirror.advisory.ranker import citations_in
 from decision_mirror.common.language import require_english
 from decision_mirror.common.config import Settings
+from decision_mirror.common.gateway import last_provider
 from decision_mirror.common.models import (
     DecisionRecord,
     Source,
@@ -603,6 +604,7 @@ def send_message(
         raise RoleUnavailableError("The assistant is unavailable; retry") from error
 
     reply = turn.text
+    answered_by = last_provider()
     elicitation_version, elicitation_sha = _prompt_meta("elicitation")
 
     assistant_at = user_at
@@ -617,6 +619,7 @@ def send_message(
             prompt_version=elicitation_version,
             prompt_sha256=elicitation_sha,
             model_version=_model_version,
+            provider=answered_by,
         )
     return ChatResponse(
         user_message=ChatMessage(role="user", text=text, created_at=user_at),
@@ -757,7 +760,7 @@ def _basis_from_payload(
 
 def _advise(
     user_id: str, session: DecisionRecord
-) -> tuple[AdviceResponse, dict, tuple[str | None, str | None]]:
+) -> tuple[AdviceResponse, dict, tuple[str | None, str | None, str | None], str | None]:
     """Ask the advisor for one reading of this session, and rank the options."""
     if not session.options:
         raise ValueError("The session has no options to advise on")
@@ -775,13 +778,14 @@ def _advise(
         }
         relevant = [item for item in found if item.decision_id in owned]
         advice = _advisor.advise(session, profile, relevant)
+        advisor_provider = last_provider()
     except RoleUnavailableError:
         raise
     except Exception as error:
         raise RoleUnavailableError("The advisor is unavailable; retry") from error
     # Building the payload and ranking it is the ranking step: whatever happens
     # there, the reading is returned with an explicit failed status (4C.2).
-    payload, ranked, status, version, sha256 = _rank_for(
+    payload, ranked, status, version, sha256, ranker_provider = _rank_for(
         session, profile, relevant, store
     )
     return (
@@ -794,13 +798,14 @@ def _advise(
             }
         ),
         payload,
-        (version, sha256),
+        (version, sha256, ranker_provider),
+        advisor_provider,
     )
 
 
 def _rank_for(
     session: DecisionRecord, profile: dict, relevant: list, store: Any
-) -> tuple[dict, list[RankedOption], str, str | None, str | None]:
+) -> tuple[dict, list[RankedOption], str, str | None, str | None, str | None]:
     """The payload the reading used, and its ranking; never raises."""
     try:
         payload = _advice_payload_for(session, profile, relevant, store)
@@ -810,32 +815,34 @@ def _rank_for(
             session.session_id,
             error,
         )
-        return {}, [], "failed", None, None
-    ranked, status, version, sha256 = _rank(session, payload)
-    return payload, ranked, status, version, sha256
+        return {}, [], "failed", None, None, None
+    ranked, status, version, sha256, provider = _rank(session, payload)
+    return payload, ranked, status, version, sha256, provider
 
 
 def _rank(
     session: DecisionRecord, payload: dict
-) -> tuple[list[RankedOption], str, str | None, str | None]:
+) -> tuple[list[RankedOption], str, str | None, str | None, str | None]:
     """Rank the options, or report that the ranking is not available yet."""
     try:
         ranking = _ranker.rank(session, list(session.options or []), payload)
         ranked = [RankedOption(**item) for item in ranking]
+        provider = last_provider()
     except Exception as error:  # a bad reply, a timeout, a missing key
         logger.warning(
             "The ranking for session %s could not be produced: %s",
             session.session_id,
             error,
         )
-        return [], "failed", None, None
+        return [], "failed", None, None, None
     if not ranked:
-        return [], "failed", None, None
+        return [], "failed", None, None, None
     return (
         ranked,
         "ranked",
         getattr(_ranker, "prompt_version", None),
         getattr(_ranker, "prompt_sha256", None),
+        provider,
     )
 
 
@@ -850,6 +857,7 @@ def _store_assistant_message(
     text: str,
     prompt_version: str | None = None,
     prompt_sha256: str | None = None,
+    provider: str | None = None,
 ) -> tuple[ChatMessage, str]:
     store = _service_store()
     history = store.list_chat_messages(user_id, session_id)
@@ -871,6 +879,7 @@ def _store_assistant_message(
         prompt_version=prompt_version,
         prompt_sha256=prompt_sha256,
         model_version=_model_version,
+        provider=provider,
     )
     return ChatMessage(role="system", text=text, created_at=at), message_id
 
@@ -936,7 +945,8 @@ def _save_reading(
     message_id: str,
     advice: AdviceResponse,
     payload: dict,
-    ranker_meta: tuple[str | None, str | None],
+    ranker_meta: tuple[str | None, str | None, str | None],
+    provider: str | None = None,
 ) -> None:
     """Keep the reading, its evidence payload and its ranking together."""
     advisor_version, advisor_sha = _prompt_meta("advisor")
@@ -957,6 +967,8 @@ def _save_reading(
         ranker_meta[1],
         _model_version,
         _clock().isoformat(),
+        provider=provider,
+        ranker_provider=ranker_meta[2],
     )
 
 
@@ -977,7 +989,7 @@ def get_advice(user_id: str, session_id: str) -> AdviceResponse:
         if advice.ranking_status == "ranked":
             return advice
         return _retry_ranking(user_id, session, advice, row)
-    advice, payload, ranker_meta = _advise(user_id, session)
+    advice, payload, ranker_meta, advisor_provider = _advise(user_id, session)
     advisor_version, advisor_sha = _prompt_meta("advisor")
     with store.transaction():  # the reading and its row, or neither
         _message, message_id = _store_assistant_message(
@@ -986,8 +998,17 @@ def get_advice(user_id: str, session_id: str) -> AdviceResponse:
             _advice_text(advice),
             prompt_version=advisor_version,
             prompt_sha256=advisor_sha,
+            provider=advisor_provider,
         )
-        _save_reading(user_id, session_id, message_id, advice, payload, ranker_meta)
+        _save_reading(
+            user_id,
+            session_id,
+            message_id,
+            advice,
+            payload,
+            ranker_meta,
+            provider=advisor_provider,
+        )
     return advice
 
 
@@ -1009,12 +1030,12 @@ def _retry_ranking(
         except Exception:  # an unreadable payload is a failed ranking
             payload = {}
     try:
-        ranked, status, version, sha256 = _rank(session, payload)
+        ranked, status, version, sha256, ranker_provider = _rank(session, payload)
     except Exception as error:  # never lose the reading to the ranking
         logger.warning(
             "The ranking retry for session %s failed: %s", session.session_id, error
         )
-        ranked, status, version, sha256 = [], "failed", None, None
+        ranked, status, version, sha256, ranker_provider = [], "failed", None, None, None
     updated = advice.model_copy(
         update={
             "ranked_options": ranked,
@@ -1030,6 +1051,7 @@ def _retry_ranking(
             status,
             version,
             sha256,
+            ranker_provider,
         )
     return updated
 

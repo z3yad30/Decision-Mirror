@@ -15,7 +15,17 @@ python -m pip install -e .
 if not exist .env copy .env.example .env
 ```
 
-Set `GROQ_API_KEY` in `.env` before running any code that calls the Groq API. Do not commit `.env`.
+Set the model provider keys in `.env` before running any code that calls a
+model. Every model call goes through one gateway,
+`src/decision_mirror/common/gateway.py`, which tries **Cloudflare Workers AI**
+first and falls back to **Groq**, in the order set by `LLM_PROVIDER_ORDER`
+(default `cloudflare,groq`). Both serve the same model, `gpt-oss-120b`:
+`@cf/openai/gpt-oss-120b` on Cloudflare and `openai/gpt-oss-120b` on Groq. Fill
+`CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`, or `GROQ_API_KEY`, or both.
+A provider whose keys are empty is skipped with one warning at startup; if
+neither is configured the assistant answers with an honest "unavailable"
+message. **Your text may be sent to either provider**; the Privacy Notice in
+the app says so, and so does `.env.example`. Do not commit `.env`.
 
 The app keeps its SQLite database in `data/database/decision_mirror.sqlite3`.
 The folder is created on first use and `data/database/.gitignore` keeps the
@@ -293,7 +303,7 @@ stable estimates.
 Task 4 implements frozen v1.0 extraction contracts, a versioned prompt, a
 resumable API runner, offline validation and metrics, and the evaluation
 handoff. **v2.0 is the frozen final prompt**; cite model
-`openai/gpt-oss-120b` on Groq and prompt SHA-256
+`gpt-oss-120b` (Cloudflare Workers AI primary, Groq fallback) and prompt SHA-256
 `6f93b33da4bf2193641bb47156b1ca090a84f86f718e69085513aae4e6d280d7`.
 Quiz target exact-band accuracy was 67.1% dev / 65.2% held-out; MAE was
 0.073 / 0.069. Organic situational-factor recall was 100% in each split, but
@@ -362,7 +372,7 @@ and `DM_SHIFT_THRESHOLD`. `.env.example` lists these names without secrets.
 
 F3 is the human evaluation of the Elicitation, Advisor and Describer roles:
 15 to 20 outputs per role, generated with the real model from synthetic and
-real sessions, in batches that resume where the Groq limit stopped them.
+real sessions, in batches that resume where the provider's limit stopped them.
 
 ```bat
 python scripts/generate_role_samples.py --status

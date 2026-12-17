@@ -120,84 +120,68 @@ def test_fake_rejects_bad_messages():
         client.complete([{"role": "user", "content": 5}])
 
 
-# --- GroqChatClient -------------------------------------------------------
+# --- GatewayChatClient ----------------------------------------------------
 
 
-def test_groq_refuses_without_key(monkeypatch):
-    monkeypatch.setattr(llm, "load_dotenv", lambda *a, **k: None)
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="GROQ_API_KEY"):
-        GroqChatClient()
+class _StubGateway:
+    """Stands in for the model gateway: one reply, and who produced it."""
+
+    def __init__(self, text: str = "stub reply", provider: str = "cloudflare"):
+        self.text = text
+        self.provider = provider
+        self.calls: list[dict] = []
+
+    def chat(self, messages, **kwargs):
+        from decision_mirror.common.gateway import ProviderReply
+
+        self.calls.append({"messages": messages, **kwargs})
+        return ProviderReply(
+            text=self.text,
+            provider=self.provider,
+            model="gpt-oss-120b",
+            latency_ms=12,
+            usage={"total_tokens": 3},
+        )
 
 
-def test_groq_refuses_with_empty_key(monkeypatch):
-    monkeypatch.setattr(llm, "load_dotenv", lambda *a, **k: None)
-    monkeypatch.setenv("GROQ_API_KEY", "")
-    with pytest.raises(ValueError, match="GROQ_API_KEY"):
-        GroqChatClient()
+def test_the_client_sends_the_messages_through_the_gateway():
+    stub = _StubGateway()
+    client = llm.GatewayChatClient(model_gateway=stub)
 
-
-def test_groq_uses_the_project_model_by_default(groq_stub):
-    client = GroqChatClient()
-    assert client.model == "openai/gpt-oss-120b"
     assert client.complete(USER) == "stub reply"
-    call = groq_stub.last_instance.last_call
-    assert call["model"] == "openai/gpt-oss-120b"
-    assert call["messages"] == USER
-    assert call["temperature"] == 0.0
-    assert call["max_completion_tokens"] == 8192
-    assert call["reasoning_effort"] == "medium"
-    assert call["response_format"] is None
+    assert stub.calls[0]["messages"] == USER
 
 
-def test_groq_per_call_overrides(groq_stub):
-    client = GroqChatClient()
-    client.complete(USER, temperature=0.7, max_tokens=300)
-    call = groq_stub.last_instance.last_call
-    assert call["temperature"] == 0.7
-    assert call["max_completion_tokens"] == 300
+def test_the_client_records_which_provider_and_model_answered():
+    client = llm.GatewayChatClient(model_gateway=_StubGateway(provider="groq"))
 
-
-def test_groq_reads_env_settings(groq_stub, monkeypatch):
-    monkeypatch.setenv("GROQ_MODEL", "some/other-model")
-    monkeypatch.setenv("GROQ_MAX_TOKENS", "123")
-    client = GroqChatClient()
-    assert client.model == "some/other-model"
-    assert client.max_tokens == 123
-
-
-def test_groq_json_mode_is_opt_in(groq_stub):
-    client = GroqChatClient(response_format={"type": "json_object"})
     client.complete(USER)
-    assert groq_stub.last_instance.last_call["response_format"] == {
-        "type": "json_object"
-    }
+
+    assert client.last_reply is not None
+    assert client.last_reply.provider == "groq"
+    assert client.model == "gpt-oss-120b"
 
 
-def test_groq_none_content_becomes_empty_text(groq_stub):
-    client = GroqChatClient()
-    groq_stub.last_instance.reply = None
-    assert client.complete(USER) == ""
+def test_the_client_rejects_bad_messages_before_calling():
+    stub = _StubGateway()
+    client = llm.GatewayChatClient(model_gateway=stub)
 
-
-def test_groq_rejects_bad_messages_before_calling(groq_stub):
-    client = GroqChatClient()
     with pytest.raises(ValueError):
         client.complete([])
-    assert groq_stub.last_instance.last_call is None
+
+    assert stub.calls == []
 
 
-def test_groq_checks_sdk_supports_required_parameters(monkeypatch):
-    class OldCompletions:
-        def create(self, *, model, messages):
-            pass
+def test_no_configured_provider_fails_loudly(monkeypatch):
+    from decision_mirror.common import gateway as gateway_module
 
-    class OldGroq:
-        def __init__(self, api_key, timeout=None, max_retries=None):
-            self.chat = type("Chat", (), {"completions": OldCompletions()})()
-
-    monkeypatch.setattr(llm, "Groq", OldGroq)
-    monkeypatch.setattr(llm, "load_dotenv", lambda *a, **k: None)
-    monkeypatch.setenv("GROQ_API_KEY", "test-key")
-    with pytest.raises(RuntimeError, match="does not support"):
-        GroqChatClient()
+    for name in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "GROQ_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    gateway_module.configure_gateway(
+        gateway_module.Gateway([])
+    )
+    try:
+        with pytest.raises(gateway_module.AllProvidersFailed):
+            llm.GatewayChatClient().complete(USER)
+    finally:
+        gateway_module.configure_gateway(None)

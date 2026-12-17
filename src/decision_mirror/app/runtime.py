@@ -129,20 +129,23 @@ class Runtime:
 
 
 def runtime_from_env() -> Runtime:
-    """Build the real runtime. Without GROQ_API_KEY the model roles are off.
+    """Build the real runtime from the model gateway's providers.
 
-    In that case chat and advice use the development stubs and approval answers
-    503 "not configured" instead of failing at import or startup.
+    The gateway is the only code that talks to a provider, and it reads which
+    providers are configured. With no provider configured the model roles are
+    off: chat and advice use the development stubs and approval answers 503
+    "not configured" instead of failing at import or startup.
     """
     load_dotenv()
+    from decision_mirror.common.gateway import provider_configs
     from decision_mirror.retrieval.embedder import SentenceTransformerEmbedder
 
     embedder = SentenceTransformerEmbedder()  # loads the model on first use
-    if not os.getenv("GROQ_API_KEY"):
+    if not provider_configs():
         return Runtime(embedder=embedder)
 
-    from decision_mirror.common.llm import GroqChatClient
-    from decision_mirror.extraction.llm_client import GroqClient
+    from decision_mirror.common.llm import GatewayChatClient
+    from decision_mirror.extraction.llm_client import GatewayExtractionClient
     from decision_mirror.extraction.prompt_loader import load_prompt
 
     version = os.getenv("DM_EXTRACTION_PROMPT", DEFAULT_EXTRACTION_PROMPT)
@@ -156,11 +159,11 @@ def runtime_from_env() -> Runtime:
     # completions endpoint, and openai/gpt-oss-120b is served there; the
     # tolerant reader in common/json_reply.py still guards the reply, so a
     # provider that ignores or rejects the mode cannot break a role.
-    base_chat_client = GroqChatClient(response_format={"type": "json_object"})
+    base_chat_client = GatewayChatClient()
     chat_client = RetryingChatClient(base_chat_client, policy=policy)
     return Runtime(
         extraction_client=RetryingExtractionClient(
-            GroqClient(model=chat_client.model), policy=policy
+            GatewayExtractionClient(), policy=policy
         ),
         chat_client=chat_client,
         embedder=embedder,

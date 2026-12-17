@@ -55,18 +55,10 @@ ADVICE = json.dumps(
 
 
 def rate_limit_error():
-    from groq import RateLimitError
-    from httpx import Request, Response
+    """A 429 the way the gateway reports it, with the provider's retry-after."""
+    from decision_mirror.common.gateway import ProviderError
 
-    return RateLimitError(
-        "simulated rate limit",
-        response=Response(
-            429,
-            headers={"retry-after": "0"},
-            request=Request("POST", "https://api.groq.com"),
-        ),
-        body={"error": {"message": "simulated rate limit"}},
-    )
+    return ProviderError("mock", "simulated rate limit", status=429, retry_after=0.0)
 
 
 class Sleeper:

@@ -1,12 +1,9 @@
 from __future__ import annotations
 
 import copy
-import os
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, Protocol, TypedDict
 
-from dotenv import load_dotenv
-from groq import Groq
 
 DEFAULT_MODEL = "openai/gpt-oss-120b"
 _VALID_ROLES = {"system", "user", "assistant"}
@@ -37,67 +34,26 @@ def _check_messages(messages: Sequence[Message]) -> None:
             raise ValueError(f"messages[{index}] content must be a string")
 
 
-class GroqChatClient:
-    """Real client for the three roles (messages in, text out).
+class GatewayChatClient:
+    """The chat client the roles use, backed by the one model gateway.
 
-    Reads the key and defaults the same way extraction/llm_client.py does:
-    GROQ_API_KEY from the environment or .env, and it refuses to start
-    without one. It never makes a network call at construction time.
+    It is the only chat client that talks to a provider; it keeps the
+    ``ChatClient`` shape so the fake client and the tests are unchanged. After
+    a call, ``last_reply`` says which provider and model answered, so the caller
+    can store it with what was written.
     """
 
     def __init__(
-        self,
-        *,
-        model: str | None = None,
-        temperature: float | None = None,
-        max_tokens: int | None = None,
-        reasoning_effort: str | None = None,
-        response_format: dict[str, str] | None = None,
+        self, *, model: str | None = None, model_gateway: Any = None, **_: Any
     ) -> None:
-        load_dotenv()
-        api_key = os.getenv("GROQ_API_KEY")
-        if not api_key:
-            raise ValueError("GROQ_API_KEY was not found in the environment or .env")
+        from decision_mirror.common.gateway import GatewayChatClient as _Client
+        from decision_mirror.common.gateway import model_name
 
-        self.model = model or os.getenv("GROQ_MODEL") or DEFAULT_MODEL
-        self.temperature = (
-            temperature
-            if temperature is not None
-            else float(os.getenv("GROQ_TEMPERATURE", "0"))
-        )
-        self.max_tokens = (
-            max_tokens
-            if max_tokens is not None
-            else int(os.getenv("GROQ_MAX_TOKENS", "8192"))
-        )
-        self.reasoning_effort = reasoning_effort or os.getenv(
-            "GROQ_REASONING_EFFORT", "medium"
-        )
-        # None means plain text (Elicitation, Describer). The Advisor can
-        # pass {"type": "json_object"} to get strict JSON.
-        self.response_format = response_format
-        # A provider call that never answers must not hold the request open:
-        # the timeout and one SDK retry bound the worst case.
-        self._client = Groq(
-            api_key=api_key,
-            timeout=float(os.getenv("GROQ_TIMEOUT", "45")),
-            max_retries=int(os.getenv("GROQ_SDK_RETRIES", "1")),
-        )
-        self._verify_parameters()
-
-    def _verify_parameters(self) -> None:
-        from inspect import signature
-
-        supported = signature(self._client.chat.completions.create).parameters
-        required = {"temperature", "max_completion_tokens", "reasoning_effort"}
-        if self.response_format is not None:
-            required.add("response_format")
-        missing = sorted(required.difference(supported))
-        if missing:
-            raise RuntimeError(
-                "Installed Groq SDK does not support required completion "
-                f"parameter(s): {', '.join(missing)}"
-            )
+        # The model the first configured provider will use; after a call this
+        # becomes the model that actually answered.
+        self.model = model or model_name()
+        self._client = _Client(model_gateway)
+        self.last_reply = None
 
     def complete(
         self,
@@ -107,27 +63,22 @@ class GroqChatClient:
         max_tokens: int | None = None,
     ) -> str:
         _check_messages(messages)
-        params: dict[str, Any] = {
-            "model": self.model,
-            "messages": [dict(message) for message in messages],
-            "temperature": self.temperature if temperature is None else temperature,
-            "max_completion_tokens": (
-                self.max_tokens if max_tokens is None else max_tokens
-            ),
-            "reasoning_effort": self.reasoning_effort,
-        }
-        if self.response_format is not None:
-            params["response_format"] = self.response_format
-        response = self._client.chat.completions.create(**params)
-        content = response.choices[0].message.content
-        return content if isinstance(content, str) else ""
+        text = self._client.complete(
+            messages, temperature=temperature, max_tokens=max_tokens
+        )
+        self.last_reply = self._client.last_reply
+        if self.last_reply is not None:
+            self.model = self.last_reply.model
+        return text
+
+
+# The old name, kept so imports and tests that name it keep working. It no
+# longer reaches Groq directly: every call goes through the gateway.
+GroqChatClient = GatewayChatClient
 
 
 class FakeClientExhaustedError(RuntimeError):
     """Raised when a FakeChatClient is asked for more replies than recorded."""
-
-
-Reply = str | Callable[[list[Message]], str]
 
 
 class FakeChatClient:
