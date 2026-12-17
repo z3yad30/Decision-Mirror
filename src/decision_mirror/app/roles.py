@@ -29,6 +29,7 @@ from decision_mirror.advisory import elicitation as chat_elicitation
 from decision_mirror.app.schemas import AdviceResponse, RankedOption
 from decision_mirror.common.config import Settings
 from decision_mirror.common.llm import ChatClient
+from decision_mirror.profiling.aggregation import compute_profile
 from decision_mirror.common.models import DecisionRecord, TraitId
 from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import compute_t06
@@ -113,16 +114,27 @@ class RetrievalFinder:
 
 
 class ChatElicitation:
-    """Real Elicitation role (C4) behind the services interface."""
+    """Real Elicitation role (C4) behind the services interface.
+
+    Built per request around that request's store, like ``ChatAdvisor``: the
+    questions may use what the person's own evidence already covers, and the
+    decisions they made before (Stage 3, item 1).
+    """
 
     def __init__(
         self,
         client: ChatClient,
+        store: Any = None,
+        find_relevant: Any = None,
         *,
+        settings: Any = None,
         retries: int | None = None,
         prompt: Any = None,
     ) -> None:
         self._client = client
+        self._store = store
+        self._find_relevant = find_relevant
+        self._settings = settings
         self._extra: dict[str, Any] = {}
         if retries is not None:
             self._extra["retries"] = retries
@@ -133,12 +145,61 @@ class ChatElicitation:
         # starts after the last reading (Stage 3, item 3).
         self.max_questions: int | None = None
 
+    def _profile_summary(self, user_id: str) -> dict[str, Any] | None:
+        """Coverage only: which areas have evidence, and how many decisions.
+
+        No score leaves this function, so a summary cannot steer a question
+        towards a value the person never gave.
+        """
+        if self._store is None or self._settings is None:
+            return None
+        reader = getattr(self._store, "list_user_observations", None)
+        if reader is None:
+            return None
+        observations = reader(user_id)
+        if not observations:
+            return None
+        profile = compute_profile(observations, self._settings)
+        summary = {
+            trait_id.value: {
+                "status": state.status,
+                "n_decision": state.n_decision,
+            }
+            for trait_id, state in profile.items()
+        }
+        return summary or None
+
+    def _similar(self, user_id: str, session: DecisionRecord, messages: list[dict]) -> list[Any] | None:
+        """The person's own earlier decisions that bear on this question.
+
+        Only this user's approved decisions come back from the finder; the
+        query is the context plus the answers so far, bounded.
+        """
+        if self._find_relevant is None:
+            return None
+        answers = " ".join(
+            str(message.get("text") or "")
+            for message in messages
+            if message.get("role") == "user"
+        )
+        query = f"{session.context_paragraph or ''} {answers}".strip()
+        if not query:
+            return None
+        found = self._find_relevant(user_id, query[:2000], 3)
+        return list(found) if found else None
+
     def next_turn(
         self, session: DecisionRecord, messages: list[dict]
     ) -> ElicitationTurn:
         extra = dict(self._extra)
         if self.max_questions is not None:
             extra["max_questions"] = self.max_questions
+        profile_summary = self._profile_summary(session.user_id)
+        if profile_summary is not None:
+            extra["profile_summary"] = profile_summary
+        similar = self._similar(session.user_id, session, messages)
+        if similar is not None:
+            extra["similar_past_decisions"] = similar
         turn = chat_elicitation.next_turn(
             self._client,
             context_paragraph=session.context_paragraph or "",

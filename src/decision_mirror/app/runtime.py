@@ -86,7 +86,18 @@ class Runtime:
         services.configure_services(
             approval_pipeline=pipeline,
             elicitation=(
-                ChatElicitation(self.chat_client)
+                ChatElicitation(
+                    self.chat_client,
+                    store,
+                    (
+                        RetrievalFinder(
+                            store, self.embedder, min_similarity=self.min_similarity
+                        )
+                        if self.embedder is not None
+                        else None
+                    ),
+                    settings=settings,
+                )
                 if self.chat_client is not None
                 else None
             ),

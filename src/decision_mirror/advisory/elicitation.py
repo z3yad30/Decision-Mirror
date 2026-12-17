@@ -185,9 +185,19 @@ def _summarize_profile(profile: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 def _summarize_past(decisions: Sequence[Any]) -> list[dict[str, Any]]:
     """Only the date and the person's own text, no traits or similarity."""
     return [
-        {"date": _field(item, "date"), "text": _field(item, "text")}
+        {"date": _iso_date(_field(item, "date")), "text": _field(item, "text")}
         for item in decisions
     ]
+
+
+def _iso_date(value: Any) -> Any:
+    """A date or datetime as an ISO date string; anything else unchanged."""
+    if hasattr(value, "date") and hasattr(value, "isoformat"):
+        try:
+            return value.date().isoformat()
+        except TypeError:  # already a date
+            return value.isoformat()
+    return value
 
 
 def _build_messages(
