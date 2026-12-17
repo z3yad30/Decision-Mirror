@@ -365,3 +365,38 @@ def test_a_second_reading_sees_the_first_one_in_the_conversation(client):
         turn for turn in advisor_payload["chat"] if turn["role"] == "assistant"
     ]
     assert readings_in_chat and ADVICE.split('"')[3][:20] in readings_in_chat[0]["text"]
+
+
+def test_reloading_a_session_returns_the_same_reading_twice(client):
+    chat = FakeChatClient([ADVICE, ranking_reply])
+    api.set_runtime(_runtime(chat))
+    headers, _user_id = _register(client)
+    session_id = _open(client, headers)
+    _advice(client, headers, session_id)
+
+    first = client.get(f"/sessions/{session_id}", headers=headers).json()["readings"]
+    second = client.get(f"/sessions/{session_id}", headers=headers).json()["readings"]
+
+    assert first == second and len(first) == 1
+
+
+def test_a_quiz_only_user_gets_a_reading_and_a_ranking(client):
+    chat = FakeChatClient([ADVICE, ranking_reply])
+    api.set_runtime(_runtime(chat))
+    headers, _user_id = _register(client)
+    quiz = client.get("/quiz", headers=headers).json()
+    answers = {q["question_id"]: q["options"][0]["option_id"] for q in quiz["questions"]}
+    submitted = client.post(
+        "/quiz/answers", json={"answers": answers}, headers=headers
+    )
+    assert submitted.status_code == 200, submitted.text
+    session_id = _open(client, headers)
+
+    body = _advice(client, headers, session_id)
+
+    assert body["ranking_status"] == "ranked"
+    assert [item["option"] for item in body["ranked_options"]] == OPTIONS
+    advisor_payload = next(
+        _ranker_payload(call) for call in reversed(chat.calls) if not _is_ranker_call(call)
+    )
+    assert advisor_payload["history"]["level"] == "quiz_only"
