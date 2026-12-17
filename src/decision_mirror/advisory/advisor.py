@@ -46,7 +46,7 @@ from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
-ADVISOR_PROMPT_VERSION = "v1.0"
+ADVISOR_PROMPT_VERSION = "v1.1"
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
@@ -132,7 +132,6 @@ RULES: dict[str, str] = {
     "satisfy_wording": SOFT,
     "supported_by_parts": SOFT,
     "repeated_sentence": SOFT,
-    "states_thin_evidence": SOFT,
 }
 
 
@@ -141,15 +140,32 @@ def tier_of(rule: str) -> str:
     return RULES.get(rule, HARD)
 
 
+class SoftProblems(list):
+    """The soft messages, with the names of the rules that produced them."""
+
+    def __init__(self, messages: Sequence[str] = (), *, rules: Sequence[str] = ()):
+        super().__init__(messages)
+        self.rules = list(rules)
+
+
 class RuleProblems:
     """Collect rule failures by tier, so the caller can tell them apart."""
 
     def __init__(self) -> None:
         self.hard: list[str] = []
         self.soft: list[str] = []
+        # The names of the rules that failed, in order, so a log line can say
+        # which ones (4C.1).
+        self.hard_rules: list[str] = []
+        self.soft_rules: list[str] = []
 
     def add(self, rule: str, message: str) -> None:
-        (self.soft if tier_of(rule) == SOFT else self.hard).append(message)
+        if tier_of(rule) == SOFT:
+            self.soft.append(message)
+            self.soft_rules.append(rule)
+        else:
+            self.hard.append(message)
+            self.hard_rules.append(rule)
 
     def extend(self, rule: str, messages: Sequence[str]) -> None:
         for message in messages:
@@ -297,7 +313,13 @@ def reading_inputs(
         for sentence in _sentences(text):
             if len(sentence.split()) >= 4 and sentence not in evidence:
                 evidence.append(sentence)
-    return ReadingInputs(condition, raised, raised_option, tuple(evidence[:12]))
+    # Every sentence the person wrote is sent (4C.1). The old cap of twelve
+    # dropped the newest answers, so the reading, the grounding check and the
+    # ranking never saw them. The limit below is a safety valve, and it keeps
+    # the newest sentences rather than the oldest.
+    if len(evidence) > MAX_EVIDENCE_SENTENCES:
+        evidence = evidence[-MAX_EVIDENCE_SENTENCES:]
+    return ReadingInputs(condition, raised, raised_option, tuple(evidence))
 
 
 def _chat_role(turn: Any) -> str:
@@ -568,7 +590,12 @@ def _text_errors(
         if trait not in allowed_traits:
             problems.append(("trait_ids", f"{label} mentions unknown trait id: {trait}"))
     without_citations = _BRACKET_RE.sub(" ", _drop_person_quotes(text, person_text))
+    # A word the person used about their own life is their vocabulary, not a
+    # judgment the reading made (4C.1).
+    theirs = set(re.findall(r"[a-z']+", (person_text or "").lower()))
     for match in sorted({m.group(1).lower() for m in _JUDGMENT_RE.finditer(without_citations)}):
+        if match in theirs:
+            continue
         problems.append(("judgment_words", f"{label} uses judgment language: {match!r}"))
     return problems, valid
 
@@ -576,6 +603,7 @@ def _text_errors(
 # A reading hands the person their own words back when a sentence says nothing
 # they did not already say. That is an information test, not a phrase list: the
 # sentence's content words are matched, in order, against theirs.
+MAX_EVIDENCE_SENTENCES = 200
 RESTATEMENT_OVERLAP = 0.8
 MIN_CONTENT_WORDS_FOR_RESTATEMENT = 3
 # Words that carry no information of their own. They are dropped before the
@@ -668,19 +696,8 @@ def _names_element(reading: str, element: str, minimum: int = 2) -> bool:
 
 # The hedge has to be about what is known, not about anything else in the
 # sentence: "the evidence is still early" counts, "you leave early" does not.
-_THIN_NOUN = (
-    r"(?:evidence|history|picture|information|answers?|past decisions?|"
-    r"what (?:you|we) (?:have|know|told me)|what is known|how you decide)"
-)
-_THIN_HEDGE = (
-    r"(?:early|thin|little|limited|few|not much|just starting|still learning|"
-    r"small amount|not enough|only just)"
-)
-_THIN_EVIDENCE = re.compile(
-    rf"(?:{_THIN_NOUN}[^.?!]{{0,40}}?\b{_THIN_HEDGE}\b"
-    rf"|\b{_THIN_HEDGE}\b[^.?!]{{0,40}}?{_THIN_NOUN})",
-    re.IGNORECASE,
-)
+
+
 _PAST_CLAIM = re.compile(
     r"\b(?:past decision|past choice|earlier decision|last time|that mirrors|"
     r"a similar decision|when you chose|in a past|a decision you made|your past)\b",
@@ -840,16 +857,9 @@ def check_advice(
                 f"quote, decision or session sentence supports: {sentence.strip()[:70]!r}",
             )
 
-    # 4a. NFR-10: when the evidence is early or thin, the reading has to say so
-    # in its own words (Stage 4A.1).
-    level = str((payload.get("history") or {}).get("level") or "")
-    if level in {"no_data", "quiz_only", "few_decisions"}:
-        if not _THIN_EVIDENCE.search(whole):
-            problems.add(
-                "states_thin_evidence",
-                "the evidence is " + level + " and the reading does not say it is "
-                "early or thin",
-            )
+    # 4a. NFR-10 is a line the screen shows from history.level (4C.1). Asking
+    # the model for it produced a filler sentence, so the rule is gone from the
+    # reading; the level travels with the response instead.
 
     # 4b. a past decision may only be one that was actually sent.
     if not (payload.get("similar_decisions") or ()):
@@ -925,7 +935,7 @@ def check_advice(
             options=list(options),
             ranked_options=[],
         ),
-        problems.soft,
+        SoftProblems(problems.soft, rules=problems.soft_rules),
     )
 
 
@@ -1072,8 +1082,9 @@ def advise(
                 # the prompt version. The messages themselves quote the person's
                 # sentences, so they stay out of the log.
                 logger.warning(
-                    "Advisor returned a reading with %s soft problem(s) (prompt %s)",
+                    "Advisor returned a reading with %s soft problem(s) %s (prompt %s)",
                     len(soft),
+                    sorted(set(getattr(soft, "rules", ()))),
                     ADVISOR_PROMPT_VERSION,
                 )
             return response

@@ -423,6 +423,52 @@ def _synthetic_turns(session: dict[str, Any]) -> list[dict[str, str]]:
     return turns
 
 
+def _load_session_file(sessions_path: Path = SESSIONS_PATH) -> Corpus:
+    """Load a session file that is not synthetic, as a fresh user's session.
+
+    The 4C.1 evaluation session is reconstructed from a real session, so it
+    carries no profile and no past decisions: it is what a new person's session
+    looks like, and the roles are run on it exactly that way.
+    """
+    document = json.loads(sessions_path.read_text(encoding="utf-8"))
+    sessions = document.get("sessions")
+    if not isinstance(sessions, list) or not sessions:
+        raise ValueError(f"no sessions in {sessions_path}")
+    cards: list[Card] = []
+    for session in sessions:
+        context = str(session.get("context_paragraph") or "").strip()
+        if not context:
+            raise ValueError(f"{session.get('session_id')}: context_paragraph is empty")
+        options = session.get("options") or []
+        if not isinstance(options, list) or not all(isinstance(o, str) for o in options):
+            raise ValueError(f"{session.get('session_id')}: options must be a list of strings")
+        cards.append(
+            Card(
+                session_id=str(session.get("session_id")),
+                user_ref=str(session.get("user_id") or "unknown"),
+                label=str(session.get("name") or session.get("session_id")),
+                context_paragraph=context,
+                options=tuple(options),
+                chat=tuple(_synthetic_turns(session)),
+                profile={},
+                t06={},
+                past_decisions=(),
+            )
+        )
+    return Corpus(
+        source="synthetic",
+        cards=tuple(cards),
+        profiles=(),
+        provenance={"sessions_file": _display(sessions_path)},
+    )
+
+
+def _is_synthetic_file(sessions_path: Path) -> bool:
+    """Whether a session file is the labelled synthetic set."""
+    document = json.loads(sessions_path.read_text(encoding="utf-8"))
+    return bool(document.get("synthetic"))
+
+
 def _load_synthetic_corpus(
     sessions_path: Path = SESSIONS_PATH, users_path: Path = USERS_PATH
 ) -> Corpus:
@@ -1829,7 +1875,11 @@ def retry_rejected(
         raise ValueError(f"--source must be one of {', '.join(SOURCES)}")
     load_dotenv()
     corpus = (
-        _load_synthetic_corpus(sessions_path, users_path)
+        (
+            _load_synthetic_corpus(sessions_path, users_path)
+            if _is_synthetic_file(sessions_path)
+            else _load_session_file(sessions_path)
+        )
         if source == "synthetic"
         else _load_real_corpus(db or "", emails=emails, user_ids=user_ids)
     )
@@ -1969,7 +2019,11 @@ def run_invocation(
 
     load_dotenv()
     corpus = (
-        _load_synthetic_corpus(sessions_path, users_path)
+        (
+            _load_synthetic_corpus(sessions_path, users_path)
+            if _is_synthetic_file(sessions_path)
+            else _load_session_file(sessions_path)
+        )
         if source == "synthetic"
         else _load_real_corpus(db or "", emails=emails, user_ids=user_ids)
     )
@@ -2264,6 +2318,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--role", choices=(*ROLES, "all"), default="all")
     parser.add_argument("--source", choices=(*SOURCES, "all"), default="all")
+    parser.add_argument(
+        "--sessions-file",
+        default=str(SESSIONS_PATH),
+        help=(
+            "session inputs to read (default: the synthetic set). Point it at "
+            "evaluation/roles/sessions/real_session_4c1.json to run the "
+            "reconstructed real session"
+        ),
+    )
     parser.add_argument("--batch-size", type=int, default=5)
     parser.add_argument(
         "--target",
@@ -2373,6 +2436,7 @@ def main(argv: list[str] | None = None) -> int:
                         dry_run=args.dry_run,
                         new_run=args.new_run,
                         delay=args.delay,
+                        sessions_path=Path(args.sessions_file),
                         runs_dir=RUNS_DIR,
                     )
                 )

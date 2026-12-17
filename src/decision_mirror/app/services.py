@@ -384,6 +384,9 @@ def _session_readings(session: DecisionRecord) -> list[SessionReading]:
             basis=[
                 AdviceBasis(**item) for item in json.loads(row["basis_json"] or "[]")
             ],
+            history_level=(
+                json.loads(row["payload_json"] or "{}").get("history") or {}
+            ).get("level"),
         )
         for row in _service_store().list_advice_readings(
             session.user_id, session.session_id
@@ -787,6 +790,7 @@ def _advise(
                 "ranked_options": ranked,
                 "ranking_status": status,
                 "basis": _basis_from_payload(payload, ranked),
+                "history_level": (payload.get("history") or {}).get("level"),
             }
         ),
         payload,
@@ -872,6 +876,12 @@ def _store_assistant_message(
 
 
 def _reading_from_row(session: DecisionRecord, row: dict) -> AdviceResponse:
+    try:
+        level = (json.loads(row["payload_json"] or "{}").get("history") or {}).get(
+            "level"
+        )
+    except Exception:
+        level = None
     return AdviceResponse(
         pattern=row["pattern"],
         tension=row["tension"],
@@ -881,6 +891,7 @@ def _reading_from_row(session: DecisionRecord, row: dict) -> AdviceResponse:
         ],
         ranking_status=row["ranking_status"],
         basis=[AdviceBasis(**item) for item in json.loads(row["basis_json"] or "[]")],
+        history_level=level,
     )
 
 

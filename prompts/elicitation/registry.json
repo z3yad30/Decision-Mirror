@@ -30,6 +30,16 @@
       "created": "2026-12-17",
       "placeholder": false,
       "summary": "Same interviewer as v0.2, plus the validator's own rules written out (one question mark, no yes/no question, the allowed polite openers, the leading phrases that are refused, the closing line), and a section on using the profile summary without ever revealing it."
+    },
+    {
+      "version": "v0.4",
+      "file": "v0.4.md",
+      "sha256": "379dd0cba478babcfaa7a9dc6a3813c420f08a36dfafcca15b577171e56883c0",
+      "status": "draft",
+      "parent": "v0.3",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "One thing at a time, build on the last answer, and ask early about who else the decision carries. Everything else is v0.3."
     }
   ]
 }

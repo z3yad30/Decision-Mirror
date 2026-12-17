@@ -236,40 +236,33 @@ def _payload(level):
     }
 
 
+# ---------------------------------------------------------------- NFR-10, 4C.1
+# The reading no longer has to say the evidence is thin: asking the model for it
+# produced a filler sentence. The level travels with the response and the screen
+# shows a fixed line for it.
 @pytest.mark.parametrize("level", ["no_data", "quiz_only", "few_decisions"])
-def test_a_thin_history_must_be_said_out_loud(level):
+def test_the_reading_is_not_asked_to_say_the_evidence_is_thin(level):
     _response, soft = check_advice(
         PLAIN_READING, options=["a", "b"], payload=_payload(level)
     )
-    assert any("early or thin" in item for item in soft)
+    assert "states_thin_evidence" not in getattr(soft, "rules", [])
 
 
-@pytest.mark.parametrize("level", ["no_data", "quiz_only", "few_decisions"])
-def test_saying_it_satisfies_the_rule(level):
-    _response, soft = check_advice(
-        THIN_READING, options=["a", "b"], payload=_payload(level)
-    )
-    assert not any("early or thin" in item for item in soft)
+def test_the_thin_evidence_rule_is_not_in_the_validator_any_more():
+    from decision_mirror.advisory.advisor import RULES
+
+    assert "states_thin_evidence" not in RULES
 
 
-def test_an_established_history_does_not_need_it():
-    _response, soft = check_advice(
-        PLAIN_READING, options=["a", "b"], payload=_payload("established")
-    )
-    assert not any("early or thin" in item for item in soft)
-
-
-# ---------------------------------------------------------------- the hedge's subject
 @pytest.mark.parametrize(
     "sentence",
     [
         "You leave early for work every day.",
         "There are few options in front of you.",
         "I have little time to decide.",
-        "You rarely look back at what you chose.",
     ],
 )
-def test_a_hedge_about_something_else_does_not_satisfy_the_rule(sentence):
+def test_a_hedge_about_something_else_is_not_a_rule_any_more(sentence):
     reading = json.dumps(
         {
             "pattern": f"{sentence}\n\nWhat is still open is how much commitment you carry.",
@@ -279,29 +272,7 @@ def test_a_hedge_about_something_else_does_not_satisfy_the_rule(sentence):
     _response, soft = check_advice(
         reading, options=["a", "b"], payload=_payload("few_decisions")
     )
-    assert any("early or thin" in item for item in soft)
-
-
-@pytest.mark.parametrize(
-    "sentence",
-    [
-        "The evidence is still early here.",
-        "What is known about how you decide is thin.",
-        "Not much is known about how you decide yet.",
-        "The evidence we have is limited.",
-    ],
-)
-def test_a_hedge_about_the_evidence_does_satisfy_the_rule(sentence):
-    reading = json.dumps(
-        {
-            "pattern": f"{sentence}\n\nWhat is still open is how much commitment you carry.",
-            "tension": "The two paths pull in different directions.",
-        }
-    )
-    _response, soft = check_advice(
-        reading, options=["a", "b"], payload=_payload("few_decisions")
-    )
-    assert not any("early or thin" in item for item in soft)
+    assert "states_thin_evidence" not in getattr(soft, "rules", [])
 
 
 def test_a_quote_that_repeats_a_similar_decision_is_kept():

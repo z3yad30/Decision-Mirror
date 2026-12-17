@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from threading import RLock
 from typing import Annotated
@@ -13,6 +14,8 @@ from decision_mirror.app.deps import get_current_user
 from decision_mirror.app.runtime import Runtime, runtime_from_env
 from decision_mirror.sessions.state import InvalidTransition
 
+
+_logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Decision Mirror API",
@@ -90,6 +93,18 @@ def _get_runtime() -> Runtime:
     return _runtime
 
 
+def _cause_chain(error: BaseException, limit: int = 4) -> list[str]:
+    """The reasons behind an error, outermost first, for the log only."""
+    chain: list[str] = []
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and len(chain) < limit and id(current) not in seen:
+        seen.add(id(current))
+        chain.append(f"{type(current).__name__}: {current}")
+        current = current.__cause__ or current.__context__
+    return chain
+
+
 def _call_service(function, *args):
     """Run a user-scoped service with the same store used by auth."""
     # The services module keeps its configured store globally, while SQLite
@@ -107,6 +122,14 @@ def _call_service(function, *args):
         except ValueError as error:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
         except services.RoleUnavailableError as error:
+            # Every 503 records why it happened (4C.1): the cause chain carries
+            # the role's own failure, which the response never shows.
+            _logger.warning(
+                "503 on %s: %s | cause: %r",
+                getattr(function, "__name__", function),
+                error,
+                _cause_chain(error),
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=str(error),

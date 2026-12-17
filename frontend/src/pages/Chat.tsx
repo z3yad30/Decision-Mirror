@@ -33,6 +33,7 @@ type AdviceData = {
     justification: string;
   }[];
   basis?: { id: string; label: string; text: string; cited?: boolean }[];
+  history_level?: "no_data" | "quiz_only" | "few_decisions" | "established" | null;
 };
 
 export function Chat() {

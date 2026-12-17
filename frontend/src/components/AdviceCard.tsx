@@ -1,3 +1,11 @@
+// A fixed line for the thin levels (4C.1): the reading no longer has to say
+// it in its own words, so the screen says it once, the same way every time.
+const THIN_EVIDENCE_LINE: Record<string, string> = {
+  no_data: "This reading rests on your answers in this conversation. There are no earlier decisions yet.",
+  quiz_only: "This reading rests on your reflection answers and this conversation. There are no earlier decisions yet.",
+  few_decisions: "This reading rests on early evidence: a few earlier decisions and this conversation.",
+};
+
 type AdviceBasis = {
   id: string;
   label: string;
@@ -16,6 +24,7 @@ type AdviceCardProps = {
       justification: string;
     }[];
     basis?: AdviceBasis[];
+    history_level?: "no_data" | "quiz_only" | "few_decisions" | "established" | null;
   };
 };
 
@@ -39,6 +48,12 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
           </span>
         )}
       </div>
+
+      {advice.history_level && THIN_EVIDENCE_LINE[advice.history_level] && (
+        <p className="rounded-xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] px-4 py-3 text-xs leading-6 text-[var(--dm-ink-2)]">
+          {THIN_EVIDENCE_LINE[advice.history_level]}
+        </p>
+      )}
 
       <div className="grid gap-3 md:grid-cols-2">
         <section className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-5">

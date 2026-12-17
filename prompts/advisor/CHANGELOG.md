@@ -64,3 +64,5 @@
   The fixed uncertainty sentences and the P1-P4 parts are gone; the two hints
   and the thin-evidence sentence take their place, and the ranking moves to the
   Ranker in 4.3.
+
+- **v1.1 - draft:** Two rules at the top of section 3: do not retell the situation, and connect two things the person said but did not connect (the deadline and what it costs them; the person who depends on the money and the option they are drawn to). The thin-evidence rule is removed: asking for that sentence produced filler, and the screen now says it from `history.level`. A real session on 4bd110f is why: the reading retold the situation and never connected a three-month trial to a two-week deadline.

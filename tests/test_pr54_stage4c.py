@@ -110,7 +110,7 @@ def test_the_reading_is_stored_with_the_payload_it_was_built_from(client):
     stored = json.loads(rows[0]["payload_json"])
     assert stored == _ranker_payload(reading_call)
     assert set(_ranker_payload(chat.calls[-1])) < set(stored)
-    assert rows[0]["advisor_prompt_version"] == "v1.0"
+    assert rows[0]["advisor_prompt_version"] == "v1.1"
     assert rows[0]["ranker_prompt_version"] == "v0.1"
     assert rows[0]["model_version"] == "test-model"
     assert rows[0]["ranking_status"] == "ranked"

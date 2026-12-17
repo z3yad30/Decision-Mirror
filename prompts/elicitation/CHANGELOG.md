@@ -20,3 +20,5 @@
   that are refused, and what a closing line may and may not do. A new section
   says how to use `profile_summary` to choose a topic without ever revealing it,
   a trait, a score or how much evidence there is.
+
+- **v0.4 - draft:** Three rules from a real session on 4bd110f: one thing at a time (no second question mark, no joined asks), build the next question on a word from the last answer, and ask in the first two questions who else the decision carries.

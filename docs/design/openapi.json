@@ -39,6 +39,23 @@
             "title": "Basis",
             "type": "array"
           },
+          "history_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_data",
+                  "quiz_only",
+                  "few_decisions",
+                  "established"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Level"
+          },
           "options": {
             "items": {
               "type": "string"
@@ -829,6 +846,23 @@
             },
             "title": "Basis",
             "type": "array"
+          },
+          "history_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_data",
+                  "quiz_only",
+                  "few_decisions",
+                  "established"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Level"
           },
           "message_id": {
             "title": "Message Id",

@@ -100,6 +100,16 @@
       "created": "2026-12-17",
       "placeholder": false,
       "summary": "The reading only: two paragraphs of noticing and one of tension, written in words the person used. Every sentence about how they decide rests on a tendency, a supporting quote, a similar decision or a session sentence. No numbers, no trait names, no profile vocabulary, no ranking. The hints and the thin-evidence sentence replace the fixed uncertainty sentences."
+    },
+    {
+      "version": "v1.1",
+      "file": "v1.1.md",
+      "sha256": "c45fb590e7a03ca2f7d994e039d7c67c892c96bd38d34915dcae1ea75c856ab8",
+      "status": "draft",
+      "parent": "v1.0",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "The reading connects what the person said but did not connect, instead of retelling the situation. The thin-evidence sentence is gone: the screen says it from history.level. Everything else is v1.0."
     }
   ]
 }

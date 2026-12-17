@@ -1,0 +1,54 @@
+{
+  "version": "v1",
+  "synthetic": false,
+  "synthetic_label": "PARAPHRASED_FROM_A_REAL_SESSION_NOT_VERBATIM",
+  "note": "One session reconstructed from a real session on 4bd110f. The answers are a paraphrase of what the person reported, so a role evaluation on this file measures the shape of the case, not the person's exact words.",
+  "sessions": [
+    {
+      "session_id": "REAL_4C1_graduate_offers",
+      "user_id": "REAL_4C1",
+      "name": "A graduate choosing between a large company, a startup, and a trial",
+      "context_paragraph": "I am finishing my degree and I am choosing between a large company, a startup, and asking the startup for a three-month trial before deciding.",
+      "options": [
+        "Large company",
+        "Startup",
+        "Ask the startup for a three-month trial"
+      ],
+      "chat": [
+        "I have an offer from a large company and one from a startup.",
+        {
+          "role": "system",
+          "text": "What matters most to you as you compare them?"
+        },
+        "The large company pays more and it is a good name to have. The startup is the work I actually want to do.",
+        {
+          "role": "system",
+          "text": "What would each of them ask of you in the first months?"
+        },
+        "The large company starts in two weeks. The startup said I could ask for a trial instead of deciding now.",
+        {
+          "role": "system",
+          "text": "How are you thinking about the two-week deadline?"
+        },
+        "The two weeks is the problem. I would rather try three months and then decide, but the large company will not wait.",
+        {
+          "role": "system",
+          "text": "Who else is affected by how this turns out?"
+        },
+        "My family depends on the salary. I am the one who is expected to start earning.",
+        {
+          "role": "system",
+          "text": "What would make the trial worth asking for?"
+        },
+        "If the trial paid enough to cover what I send home, it would settle it. I have not asked them about that.",
+        {
+          "role": "system",
+          "text": "What is still open for you after all of this?"
+        },
+        "Whether asking for the trial is even something they would say yes to."
+      ],
+      "synthetic": false,
+      "note": "Reconstructed from the report of a real session on 4bd110f (a graduate comparing a large company, a startup and a three-month trial, six answers, a two-week deadline, a family that depends on the salary). The wording of the answers is a paraphrase, not the person's verbatim text: the original transcript was not available. Kept as an evaluation session for the before/after comparison."
+    }
+  ]
+}

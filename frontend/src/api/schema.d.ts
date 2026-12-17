@@ -265,6 +265,11 @@ export interface components {
         AdviceResponse: {
             /** Basis */
             basis?: components["schemas"]["AdviceBasis"][];
+            /**
+             * History Level
+             * @enum {string|null}
+             */
+            history_level?: "no_data" | "quiz_only" | "few_decisions" | "established" | null;
             /** Options */
             options: string[];
             /** Pattern */

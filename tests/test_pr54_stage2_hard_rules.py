@@ -201,9 +201,18 @@ def test_a_person_who_wrote_bad_can_be_quoted_saying_it():
     )
 
 
-def test_the_same_word_outside_a_quote_is_still_judgment():
+def test_a_judgment_word_the_person_used_is_theirs_not_the_advisors():
+    """4C.1: "good" in the person's own answer is not the reading judging them."""
+    validate_advice(
+        reading(pattern=PATTERN + " You called the last contract good."),
+        options=OPTIONS,
+        person_words=("I said the last contract was good for me.",),
+    )
+
+
+def test_a_judgment_word_the_person_never_used_is_still_refused():
     error = refuse(
-        reading(pattern=PATTERN + " That was a bad deal."),
+        reading(pattern=PATTERN + " That was an irrational deal."),
         person_words=("I said the last contract was a bad deal for me.",),
     )
-    assert "judgment language: 'bad'" in " | ".join(error.errors)
+    assert "judgment language: 'irrational'" in " | ".join(error.errors)

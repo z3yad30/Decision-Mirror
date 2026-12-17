@@ -138,6 +138,9 @@ class AdviceResponse(BaseModel):
     # What the ranking rests on: the person's own words that fed the profile.
     # Empty for a role that does not report its evidence.
     basis: list[AdviceBasis] = Field(default_factory=list)
+    # How much history the reading rests on. The screen shows a fixed line for
+    # the thin levels instead of asking the model to say it (4C.1).
+    history_level: Literal["no_data", "quiz_only", "few_decisions", "established"] | None = None
 
     @model_validator(mode="after")
     def validate_ranked_options(self) -> AdviceResponse:
@@ -193,6 +196,7 @@ class SessionReading(BaseModel):
     ranked_options: list[RankedOption] = Field(default_factory=list)
     ranking_status: Literal["ranked", "failed"] = "failed"
     basis: list[AdviceBasis] = Field(default_factory=list)
+    history_level: Literal["no_data", "quiz_only", "few_decisions", "established"] | None = None
 
 
 class SessionDetailResponse(SessionSummary):
