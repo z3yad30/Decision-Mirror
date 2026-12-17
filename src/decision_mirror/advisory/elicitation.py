@@ -69,11 +69,41 @@ _LEADING_PATTERNS = re.compile(
     r"|\u0623\u0646\u0635\u062d|\u0628\u0627\u0644\u062a\u0623\u0643\u064a\u062f",
     re.IGNORECASE,
 )
+# A closed question opens with an auxiliary and has no question word. The
+# polite openers below ask for an account ("Can you tell me ...") and are open,
+# so they are checked first (Stage 3, item 2).
+_AUXILIARIES = (
+    "is", "are", "was", "were", "do", "does", "did", "have", "has", "had",
+    "will", "would", "can", "could", "should", "may",
+)
 _CLOSED_START = re.compile(
-    r"^(do|does|did|are|is|was|were|would|could|can|will|have|has|should|shall|am)\b"
-    r"|^\u0647\u0644\b",
+    r"^(?:" + "|".join(_AUXILIARIES) + r")\b",
     re.IGNORECASE,
 )
+_QUESTION_WORD = re.compile(
+    r"\b(?:what|why|how|when|where|who|whom|whose|which)\b", re.IGNORECASE
+)
+_POLITE_OPENER = re.compile(
+    r"^(?:can|could|would)\s+you\s+"
+    r"(?:tell\s+me|walk\s+me\s+through|describe|explain|share|say\s+more)\b",
+    re.IGNORECASE,
+)
+
+
+def is_closed_question(question: str) -> bool:
+    """True when the question can be answered with yes or no.
+
+    An auxiliary first, no question word anywhere, and not one of the polite
+    openers that ask the person to give an account of something.
+    """
+    text = question.lstrip(" \"'\u201c\u00ab(")
+    if text.startswith("\u0647\u0644"):  # the Arabic yes/no opener
+        return True
+    if _POLITE_OPENER.search(text):
+        return False
+    if not _CLOSED_START.search(text):
+        return False
+    return not _QUESTION_WORD.search(text)
 
 
 class ChatTurn(TypedDict):
@@ -220,7 +250,7 @@ def _check_question(question: Any) -> str:
         raise ElicitationOutputError(
             "question must contain exactly one question mark (one question per turn)"
         )
-    if _CLOSED_START.search(question.lstrip(" \"'\u201c\u00ab(")):
+    if is_closed_question(question):
         raise ElicitationOutputError(
             "question is a yes/no question; ask an open question"
         )
