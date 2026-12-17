@@ -131,36 +131,25 @@ class ScriptedReplies:
 
     @staticmethod
     def _advice(payload) -> str:
-        """Rank the options and cite only the ids the advisor offered."""
-        citable = list(payload.get("citable_ids", {}).get("traits") or []) + list(
-            payload.get("citable_ids", {}).get("decisions") or []
+        """Write a reading: two paragraphs of pattern, one of tension.
+
+        The demo's fake model speaks in the register the validator asks for: no
+        ranking, no citations, nothing about the machinery.
+        """
+        required = " ".join(payload.get("required_sentences") or [])
+        opening = (
+            "You set out a choice between two ways to go, and both of them cost "
+            "you something you named."
         )
-        pattern = " ".join(payload.get("required_sentences") or []) or (
-            "The context you described sets out two options in your own words."
-        )
-        ranked = []
-        for position, option in enumerate(payload.get("options", []), start=1):
-            citation = (
-                f" [{citable[(position - 1) % len(citable)]}]" if citable else ""
-            )
-            ranked.append(
-                {
-                    "option": option,
-                    "rank": position,
-                    "justification": (
-                        "The context you wrote describes this option directly."
-                        f"{citation}"
-                    ),
-                }
-            )
+        closing = "What is still open is which cost you are willing to carry."
+        pattern = f"{opening}\n\n{required} {closing}".strip()
         return json.dumps(
             {
                 "pattern": pattern,
                 "tension": (
-                    "The two options pull in different directions in the context "
-                    "you described."
+                    "The two options pull in different directions, and the "
+                    "context you described does not settle which one wins."
                 ),
-                "ranked_options": ranked,
             },
             ensure_ascii=False,
         )

@@ -25,3 +25,11 @@ This file lists, per Hard rule, what covered it before, which of that coverage i
 * "risky" is not in the judgment word list, so the case-insensitivity check uses "BAD", a word the list holds.
 * The new tests pass on the current code. No rule needed a test that fails for a stated reason.
 * If a strict xfail starts passing during Stage 2 it is moved to a normal test, not re-marked.
+
+## What changed once the tiers were wired in
+
+* Every rule now carries a name and a tier (`RULES`, `tier_of`, `RuleProblems` in `advisor.py`), and `AdvisorOutputError` carries `hard_errors` and `soft_errors` next to `errors`. An unknown rule counts as Hard.
+* Soft rules no longer refuse a reading. The style tests in `tests/test_reading_grounding.py` and `tests/test_pr54_stage1.py` now read the Soft problems through `check_advice` instead of expecting a raise; the rule and the message they assert are unchanged.
+* The unvalidated fallback (`_salvage`/`best`) is deleted, so a reply that breaks a Hard rule is never returned. Several scripted model replies in `scripts/cli_demo.py`, `scripts/generate_role_samples.py` and `scripts/measure_latency.py` were the old ranked shape and are rewritten in the current register; they are fixtures, not tests.
+* Three strict xfails started passing and were moved to normal tests, not re-marked: `test_an_invented_citation_never_reaches_the_caller`, `test_two_invalid_replies_raise_and_nothing_is_returned`, `test_a_dry_run_shows_what_a_retry_costs`.
+* The fixed uncertainty sentences (`SENTENCE_NO_DATA`, `SENTENCE_QUIZ_ONLY`, `SENTENCE_NO_SIMILAR`) are the product's own words and say "ranking" and "profile" on purpose, so they are taken out before the register rules are applied to the rest of the text. Without that, every reply that must carry one would fail the internal-vocabulary rule.

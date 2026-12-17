@@ -12,7 +12,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from decision_mirror.advisory.advisor import build_payload, validate_advice
+from decision_mirror.advisory.advisor import build_payload, check_advice, validate_advice
 from decision_mirror.app import api, auth
 from decision_mirror.app.runtime import Runtime
 from decision_mirror.common.config import Settings
@@ -62,6 +62,19 @@ def _check(raw: str, *, context: str = CONTEXT):
     )
 
 
+def _check_with_problems(raw: str, *, context: str = CONTEXT):
+    return check_advice(
+        raw,
+        options=OPTIONS,
+        citable_trait_ids=[],
+        citable_decision_ids=[],
+        required=[],
+        person_words=ANSWERS,
+        session_text=[context, *OPTIONS],
+        decision_texts=[],
+    )
+
+
 def test_a_reading_that_only_restates_the_context_paragraph_is_flagged():
     raw = json.dumps(
         {
@@ -72,9 +85,9 @@ def test_a_reading_that_only_restates_the_context_paragraph_is_flagged():
             "tension": "The offer sits against the team you already have.",
         }
     )
-    with pytest.raises(Exception) as error:
-        _check(raw)
-    assert "own words back" in str(error.value)
+    # Restatement is a Soft rule: the reading is shown and the problem logged.
+    _response, soft = _check_with_problems(raw)
+    assert any("own words back" in item for item in soft)
 
 
 def test_a_reading_that_adds_something_is_not_flagged_for_restating():

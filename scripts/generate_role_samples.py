@@ -1310,33 +1310,25 @@ class OfflineReplies:
 
     @staticmethod
     def _advice(payload: dict[str, Any]) -> str:
-        citable = list(payload.get("citable_ids", {}).get("traits") or []) + list(
-            payload.get("citable_ids", {}).get("decisions") or []
+        """Write a reading in the register the validator asks for.
+
+        Two paragraphs of pattern and one of tension: no ranking, no citations,
+        nothing about the machinery behind the reading.
+        """
+        required = " ".join(payload.get("required_sentences") or [])
+        opening = (
+            "You set out a choice between two ways to go, and both of them cost "
+            "you something you named."
         )
-        pattern = " ".join(payload.get("required_sentences") or []) or (
-            "The context you described sets out the options in your own words."
-        )
-        ranked = []
-        for position, option in enumerate(payload.get("options", []), start=1):
-            citation = f" [{citable[(position - 1) % len(citable)]}]" if citable else ""
-            ranked.append(
-                {
-                    "option": option,
-                    "rank": position,
-                    "justification": (
-                        "The context you wrote describes this option directly."
-                        f"{citation}"
-                    ),
-                }
-            )
+        closing = "What is still open is which cost you are willing to carry."
+        pattern = f"{opening}\n\n{required} {closing}".strip()
         return json.dumps(
             {
                 "pattern": pattern,
                 "tension": (
-                    "The options pull in different directions in the context you "
-                    "described."
+                    "The options pull in different directions, and the context "
+                    "you described does not settle which one wins."
                 ),
-                "ranked_options": ranked,
             },
             ensure_ascii=False,
         )
@@ -1420,14 +1412,6 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
             "pattern": advice.pattern,
             "tension": advice.tension,
             "options": list(advice.options),
-            "ranked_options": [
-                {
-                    "option": item.option,
-                    "rank": item.rank,
-                    "justification": item.justification,
-                }
-                for item in advice.ranked_options
-            ],
         }
     if candidate.kind == "description":
         profile_card = candidate.profile_card

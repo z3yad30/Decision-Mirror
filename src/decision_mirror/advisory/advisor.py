@@ -565,6 +565,14 @@ def _citations(text: str) -> tuple[list[str], list[str]]:
     return tokens, bare
 
 
+def _strip_fixed_sentence(text: str, sentence: str) -> str:
+    """Remove one fixed sentence from ``text``, whatever its spacing or case."""
+    words = [re.escape(word) for word in sentence.split()]
+    if not words:
+        return text
+    return re.sub(r"\s+".join(words), " ", text, flags=re.IGNORECASE)
+
+
 def _drop_person_quotes(text: str, person_text: str) -> str:
     """``text`` with every span the person wrote themselves taken out.
 
@@ -589,43 +597,27 @@ def _text_errors(
     allowed_ids: frozenset[str],
     allowed_traits: frozenset[str],
     person_text: str = "",
-) -> tuple[list[str], int]:
-    """Citation and judgment problems of one text, and how many valid citations it has."""
-    errors: list[str] = []
+) -> tuple[list[tuple[str, str]], int]:
+    """Citation and judgment problems of one text, and how many valid citations it has.
+
+    Each problem is a ``(rule name, message)`` pair, so the caller can tell a
+    Hard rule from a Soft one without reading the message.
+    """
+    problems: list[tuple[str, str]] = []
     tokens, bare = _citations(text)
     valid = 0
     for token in tokens:
         if token in allowed_ids:
             valid += 1
         else:
-            errors.append(f"{label} cites unknown evidence: [{token}]")
+            problems.append(("invented_citation", f"{label} cites unknown evidence: [{token}]"))
     for trait in bare:
         if trait not in allowed_traits:
-            errors.append(f"{label} mentions unknown trait id: {trait}")
+            problems.append(("trait_ids", f"{label} mentions unknown trait id: {trait}"))
     without_citations = _BRACKET_RE.sub(" ", _drop_person_quotes(text, person_text))
     for match in sorted({m.group(1).lower() for m in _JUDGMENT_RE.finditer(without_citations)}):
-        errors.append(f"{label} uses judgment language: {match!r}")
-    return errors, valid
-
-
-def _salvage(raw_text: Any) -> dict[str, str] | None:
-    """The last reply's two fields, when it at least parsed into both."""
-    if not isinstance(raw_text, str):
-        return None
-    try:
-        data = _strict_json_loads(raw_text)
-    except (ValueError, AdvisorOutputError):
-        # The shared reader raises the role's own error, which is not a
-        # ValueError; a reply that will not parse simply has nothing to salvage.
-        return None
-    if not isinstance(data, dict):
-        return None
-    pattern = data.get("pattern")
-    tension = data.get("tension")
-    if isinstance(pattern, str) and isinstance(tension, str):
-        if pattern.strip() and tension.strip():
-            return {"pattern": pattern.strip(), "tension": tension.strip()}
-    return None
+        problems.append(("judgment_words", f"{label} uses judgment language: {match!r}"))
+    return problems, valid
 
 
 # A reading hands the person their own words back when a sentence says nothing
@@ -721,7 +713,7 @@ def _names_element(reading: str, element: str, minimum: int = 2) -> bool:
     return len(wanted & _content_words(reading)) >= minimum
 
 
-def validate_advice(
+def check_advice(
     raw_text: str,
     *,
     options: Sequence[str],
@@ -732,7 +724,7 @@ def validate_advice(
     session_text: Sequence[str] = (),
     decision_texts: Sequence[str] = (),
     reading: ReadingInputs | None = None,
-) -> AdviceResponse:
+) -> tuple[AdviceResponse, list[str]]:
     """Check a model reply and return it as an ``AdviceResponse``.
 
     Deterministic and independent of the model. Raises ``AdvisorOutputError``
@@ -759,7 +751,7 @@ def validate_advice(
     canonical = {option.strip(): option for option in options}
     allowed_traits = frozenset(citable_trait_ids)
     allowed_ids = allowed_traits | frozenset(citable_decision_ids)
-    errors: list[str] = []
+    problems = RuleProblems()
 
     # A reading does not rank the options; the schema rejects a reply that does.
     ranked: list[Any] = []
@@ -767,19 +759,19 @@ def validate_advice(
     seen: set[str] = set()
     for name in names:
         if name in seen:
-            errors.append(f"option appears more than once: {name!r}")
+            problems.add("schema", f"option appears more than once: {name!r}")
         seen.add(name)
         if name not in canonical:
-            errors.append(f"option was not offered: {name!r}")
+            problems.add("schema", f"option was not offered: {name!r}")
     if ranked:
         for name in canonical:
             if name not in seen:
-                errors.append(f"option is missing from the ranking: {name!r}")
+                problems.add("schema", f"option is missing from the ranking: {name!r}")
         ranks = sorted(entry["rank"] for entry in ranked)
         if ranks != list(range(1, len(ranked) + 1)):
-            errors.append("ranks must be 1..n with no gaps or repeats")
+            problems.add("schema", "ranks must be 1..n with no gaps or repeats")
         elif len(ranked) != len(canonical):
-            errors.append(
+            problems.add("schema", 
                 f"the ranking has {len(ranked)} entries for {len(canonical)} options"
             )
 
@@ -788,6 +780,12 @@ def validate_advice(
     # can be recognised as theirs.
     person_text = " ".join([*(session_text or ()), *(person_words or ())]).lower()
     for label, text in (("pattern", data["pattern"]), ("tension", data["tension"])):
+        # The fixed uncertainty sentences are the product's own words: they say
+        # "ranking" and "profile" on purpose, so the register rules below are
+        # applied to the rest of the text.
+        checked = text
+        for sentence in (*required, SENTENCE_NO_DATA, SENTENCE_QUIZ_ONLY, SENTENCE_NO_SIMILAR):
+            checked = _strip_fixed_sentence(checked, sentence)
         found, _ = _text_errors(
             label,
             text,
@@ -795,32 +793,33 @@ def validate_advice(
             allowed_traits=allowed_traits,
             person_text=person_text,
         )
-        errors.extend(found)
-        if _THIRD_PERSON.search(text):
-            errors.append(
+        for rule, message in found:
+            problems.add(rule, message)
+        if _THIRD_PERSON.search(checked):
+            problems.add("third_person", 
                 f"{label} must speak to the person as 'you', not about 'the user'"
             )
-        if _NUMBERS.search(text) or _SCORE_WORDS.search(text):
-            errors.append(
+        if _NUMBERS.search(checked) or _SCORE_WORDS.search(checked):
+            problems.add("numbers", 
                 f"{label} must use plain words: no scores, numbers, percentages or trait ids"
             )
         limit = MAX_PATTERN_CHARS if label == "pattern" else MAX_TENSION_CHARS
         if len(text) > limit:
-            errors.append(f"{label} is too long: keep it under {limit} characters")
-        if _FORBIDDEN_WORDS.search(text):
-            errors.append(
+            problems.add("character_limit", f"{label} is too long: keep it under {limit} characters")
+        if _FORBIDDEN_WORDS.search(checked):
+            problems.add("internal_vocabulary", 
                 f"{label} must not talk about a profile, a trait, a score or data"
             )
         paragraphs = [part for part in re.split(r"\n\s*\n", text) if part.strip()]
         expected = 2 if label == "pattern" else 1
         if len(paragraphs) != expected:
-            errors.append(
+            problems.add("paragraph_count", 
                 f"{label} must be exactly {expected} paragraph(s), found {len(paragraphs)}"
             )
         for sentence in re.split(r"(?<=[.!?])\s+", text):
             words = len(sentence.split())
             if words > MAX_SENTENCE_WORDS:
-                errors.append(
+                problems.add("sentence_length", 
                     f"{label} has a {words}-word sentence; keep every sentence to "
                     f"{MAX_SENTENCE_WORDS} words or fewer"
                 )
@@ -832,7 +831,7 @@ def validate_advice(
     verbatim = [q for q in quotes if trimmed[q] and trimmed[q].lower() in person_text]
     for quoted in quotes:
         if quoted and trimmed[quoted].lower() not in person_text:
-            errors.append(
+            problems.add("invented_quote", 
                 "the reading quotes words the person never wrote: "
                 f"{quoted[:60]!r}"
             )
@@ -842,7 +841,7 @@ def validate_advice(
         if any(trimmed[q].lower() in (turn or "").lower() for turn in person_words)
     ]
     if len(their_quotes) > 1:
-        errors.append(
+        problems.add("one_quote", 
             "the reading quotes the person's own answers more than once; one "
             "quote is evidence, more is restatement"
         )
@@ -858,7 +857,7 @@ def validate_advice(
         if _restates(sentence, person_sequence)
     ]
     if restating:
-        errors.append(
+        problems.add("restatement", 
             "the reading hands the person their own words back, sentence by "
             f"sentence: {restating[0][:70]!r} says only what they already said"
         )
@@ -875,7 +874,7 @@ def validate_advice(
         for sentence in re.split(r"(?<=[.!?])\s+", whole)
     )
     if not adds_something:
-        errors.append(
+        problems.add("adds_something_new", 
             "every sentence of the reading is built out of words the person "
             "already used; at least one sentence must carry something new"
         )
@@ -889,13 +888,14 @@ def validate_advice(
             fresh = True
             break
     if not fresh:
-        errors.append(
+        problems.add("adds_something_new", 
             "every sentence of the reading repeats what the person already "
             "said; at least one sentence must say something they did not"
         )
 
-    # 5a. every sentence about the person rests on a computed part or a quote
-    if reading is not None:
+    # 5a. every sentence about the person rests on a computed part or a quote.
+    # Soft, and only when there is a computed part to rest on (Stage 2 item 4).
+    if reading is not None and reading.parts():
         part_words = [
             {word for word in re.findall(r"[a-z']+", text.lower())
              if len(word) >= 3 and word not in _FILLER_WORDS}
@@ -918,7 +918,7 @@ def validate_advice(
                 continue
             if any(len(words & part) >= 2 for part in part_words):
                 continue
-            errors.append(
+            problems.add("supported_by_parts", 
                 "this sentence says something about the person that no computed "
                 f"part or quote supports: {sentence.strip()[:70]!r}"
             )
@@ -938,7 +938,7 @@ def validate_advice(
             continue
         words = _content_words(sentence)
         if not any(len(words & known_words) >= 2 for known_words in known):
-            errors.append(
+            problems.add("past_decision_claim", 
                 "the reading refers to a past decision that was not sent: "
                 f"{sentence.strip()[:70]!r}"
             )
@@ -950,7 +950,7 @@ def validate_advice(
         whole = f"{data['pattern']}\n{data['tension']}"
         if not any(_names_element(whole, element) for _, element in elements):
             kinds = ", ".join(sorted({kind for kind, _ in elements}))
-            errors.append(
+            problems.add("names_open_condition", 
                 "the reading never names what the person left open "
                 f"({kinds}); name the unresolved condition or the option they "
                 "raised and then dropped"
@@ -965,7 +965,7 @@ def validate_advice(
             if not _SATISFY_RE.search(sentence):
                 continue
             if _names_element(sentence, reading.raised_option, minimum=2):
-                errors.append(
+                problems.add("satisfy_wording", 
                     "the reading says the raised option satisfies the condition; "
                     "it makes the condition unnecessary, so say what it removes: "
                     f"{sentence.strip()[:70]!r}"
@@ -975,7 +975,7 @@ def validate_advice(
     # 6b. the option the person raised as a way out has to be named
     if reading is not None and reading.raised_option:
         if not _names_element(whole, reading.raised_option, minimum=2):
-            errors.append(
+            problems.add("raised_option", 
                 "the reading never names the option the person raised as a way "
                 f"out ({reading.raised_option!r}); say what choosing it would "
                 "settle"
@@ -989,21 +989,22 @@ def validate_advice(
             allowed_ids=allowed_ids,
             allowed_traits=allowed_traits,
         )
-        errors.extend(found)
+        for rule, message in found:
+            problems.add(rule, message)
         if need_citation and valid == 0 and not found:
-            errors.append(f"{label} cites no evidence")
+            problems.add("invented_citation", f"{label} cites no evidence")
 
     pattern_normalized = _normalize(data["pattern"])
     for sentence in required:
         if _normalize(sentence) not in pattern_normalized:
-            errors.append(f"pattern must contain this sentence exactly: {sentence}")
+            problems.add("required_sentence", f"pattern must contain this sentence exactly: {sentence}")
 
     if not citable_decision_ids:
         remainder = data["pattern"]
         # The fixed uncertainty sentences talk about the absence of history on
         # purpose; they are not a claim that past decisions exist.
         for sentence in (*required, SENTENCE_NO_DATA, SENTENCE_QUIZ_ONLY, SENTENCE_NO_SIMILAR):
-            remainder = re.sub(re.escape(sentence), " ", remainder, flags=re.IGNORECASE)
+            remainder = _strip_fixed_sentence(remainder, sentence)
         texts = {
             "pattern": remainder,
             "tension": data["tension"],
@@ -1014,15 +1015,20 @@ def validate_advice(
         }
         for label, text in texts.items():
             if any(regex.search(_BRACKET_RE.sub(" ", text)) for regex in _HISTORY_CLAIM_RES):
-                errors.append(
+                problems.add("past_decision_claim", 
                     f"{label} refers to past decisions but none were found for this user"
                 )
 
-    if errors:
-        raise AdvisorOutputError("semantic_violation", errors)
+    if problems.hard:
+        raise AdvisorOutputError(
+            "semantic_violation",
+            problems.all,
+            hard_errors=problems.hard,
+            soft_errors=problems.soft,
+        )
 
     by_name = {entry["option"].strip(): entry for entry in ranked}
-    return AdviceResponse(
+    response = AdviceResponse(
         pattern=data["pattern"].strip(),
         tension=data["tension"].strip(),
         options=list(options),
@@ -1035,6 +1041,41 @@ def validate_advice(
             for name in sorted(by_name, key=lambda item: by_name[item]["rank"])
         ],
     )
+    # Only Soft problems are left: the reading is shown and the style problems
+    # are logged by the caller.
+    return response, problems.soft
+
+
+def validate_advice(
+    raw_text: str,
+    *,
+    options: Sequence[str],
+    citable_trait_ids: Sequence[str],
+    citable_decision_ids: Sequence[str],
+    required: Sequence[str] = (),
+    person_words: Sequence[str] = (),
+    session_text: Sequence[str] = (),
+    decision_texts: Sequence[str] = (),
+    reading: ReadingInputs | None = None,
+) -> AdviceResponse:
+    """Check a reply and return it, raising when any Hard rule fails.
+
+    A reply with only Soft problems is returned: those are style, and the
+    caller logs them. ``check_advice`` is the same check with the Soft problems
+    returned as well.
+    """
+    response, _soft = check_advice(
+        raw_text=raw_text,
+        options=options,
+        citable_trait_ids=citable_trait_ids,
+        citable_decision_ids=citable_decision_ids,
+        required=required,
+        person_words=person_words,
+        session_text=session_text,
+        decision_texts=decision_texts,
+        reading=reading,
+    )
+    return response
 
 
 # ---------------------------------------------------------------- the role
@@ -1060,13 +1101,19 @@ logger = logging.getLogger(__name__)
 
 
 def _retry_message(error: AdvisorOutputError) -> str:
-    problems = "\n".join(f"- {line}" for line in error.errors)
-    return (
-        "Your previous reply was rejected for these reasons:\n"
-        f"{problems}\n"
+    """What the model is told after a rejected attempt: both tiers, labelled."""
+    lines = ["Your previous reply was rejected for these reasons:"]
+    if error.hard_errors:
+        lines.append("Must be fixed (a reading that breaks these is never shown):")
+        lines.extend(f"- {problem}" for problem in error.hard_errors)
+    if error.soft_errors:
+        lines.append("Should be fixed (style; a reading that breaks these is still shown):")
+        lines.extend(f"- {problem}" for problem in error.soft_errors)
+    lines.append(
         "Return the corrected JSON object only, following every rule in the "
         "instructions, with no text outside the JSON."
     )
+    return "\n".join(lines)
 
 
 def advise(
@@ -1123,22 +1170,15 @@ def advise(
     citable = payload["citable_ids"]
 
     last_error: AdvisorOutputError | None = None
-    # A stubborn reply still gets used: a reading that misses the register is
-    # better than a session with no reading at all.
-    best: dict[str, str] | None = None
-    best_problems: int | None = None
     for attempt in range(1, max_attempts + 1):
         try:
             reply = client.complete(messages, temperature=0.0)
         except Exception as error:  # the client's failure is reported, not hidden
-            if best is not None:
-                # A usable earlier attempt is better than no reading at all.
-                break
             raise AdvisorOutputError(
                 "api_error", [f"{type(error).__name__}: {error}"], attempt
             ) from error
         try:
-            return validate_advice(
+            response, soft = check_advice(
                 reply,
                 options=clean_options,
                 citable_trait_ids=citable["traits"],
@@ -1149,6 +1189,16 @@ def advise(
                 decision_texts=[item.text for item in similar],
                 reading=reading,
             )
+            if soft:
+                # Style only: the reading is shown and the count is logged with
+                # the prompt version. The messages themselves quote the person's
+                # sentences, so they stay out of the log.
+                logger.warning(
+                    "Advisor returned a reading with %s soft problem(s) (prompt %s)",
+                    len(soft),
+                    ADVISOR_PROMPT_VERSION,
+                )
+            return response
         except AdvisorOutputError as error:
             # Say which rule rejected this attempt, so a session without a
             # reading can be traced to the check that kept refusing it.
@@ -1159,26 +1209,19 @@ def advise(
                 error.failure_type,
                 "; ".join(error.errors),
             )
-            last_error = AdvisorOutputError(error.failure_type, error.errors, attempt)
-            parsed = _salvage(reply)
-            if parsed is not None and (
-                best_problems is None or len(error.errors) < best_problems
-            ):
-                best = parsed
-                best_problems = len(error.errors)
+            last_error = AdvisorOutputError(
+                error.failure_type,
+                error.errors,
+                attempt,
+                hard_errors=error.hard_errors,
+                soft_errors=error.soft_errors,
+            )
             messages = [
                 *messages,
                 {"role": "assistant", "content": reply if isinstance(reply, str) else ""},
                 {"role": "user", "content": _retry_message(error)},
             ]
-    if best is not None:
-        logger.warning(
-            "Advisor showed an attempt that failed validation (%s problems); "
-            "the reply is used so the session still has a reading",
-            best_problems,
-        )
-        return AdviceResponse(
-            pattern=best["pattern"], tension=best["tension"], options=list(options)
-        )
+    # No attempt produced a reading that passes the Hard rules, and an
+    # unvalidated reply is never shown (Stage 2 item 2).
     assert last_error is not None
     raise last_error

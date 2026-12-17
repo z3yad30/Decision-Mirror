@@ -549,15 +549,26 @@ def test_the_no_similar_sentence_is_also_required_for_a_quiz_only_profile():
 
 
 # ================================================================ 11. quiz-only profile
+def clean_reply(**overrides) -> str:
+    """A reply in the current register: two paragraphs, no ranking, no citations."""
+    data = {
+        "pattern": (
+            "You described a workroom choice that keeps the monthly cost steady.\n\n"
+            "What is still open is how much commitment you are willing to carry."
+        ),
+        "tension": (
+            "The two paths pull in different directions, and the choice rests on "
+            "how long you want to stay."
+        ),
+    }
+    data.update(overrides)
+    return json.dumps(data)
+
+
 def _simple_reply(pattern: str) -> str:
-    return reply(
+    return clean_reply(
         pattern=pattern,
-        tension="The quiz estimate gives only a rough view of the horizon [T02].",
-        ranked_options=[
-            {"option": OPTIONS[1], "rank": 1, "justification": "Short commitment fits the early signal [T01]."},
-            {"option": OPTIONS[2], "rank": 2, "justification": "No commitment fits the early signal [T02]."},
-            {"option": OPTIONS[0], "rank": 3, "justification": "A fixed term has less support in the early signal [T02]."},
-        ],
+        tension="The quiz estimate gives only a rough view of the horizon.",
     )
 
 
@@ -656,7 +667,6 @@ def test_every_citation_in_a_returned_advice_was_sent(omar, omar_similar):
     assert cited and cited <= allowed
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts bracket citations in the reading")
 def test_an_invented_citation_never_reaches_the_caller(omar, omar_similar):
     data = json.loads(reply())
     data["pattern"] += " See [SYN_OMAR_77]."
@@ -692,15 +702,7 @@ def test_claims_about_past_decisions_are_rejected_when_none_were_found(omar, cla
 
 
 def test_the_required_sentence_itself_is_not_mistaken_for_a_claim(omar):
-    raw = reply(
-        pattern=f"{SENTENCE_NO_SIMILAR} Low risk tolerance [T01].",
-        tension="The context asks for a fixed term while the horizon is short [T02].",
-        ranked_options=[
-            {"option": OPTIONS[1], "rank": 1, "justification": "Fits [T01]."},
-            {"option": OPTIONS[2], "rank": 2, "justification": "Fits [T02]."},
-            {"option": OPTIONS[0], "rank": 3, "justification": "Fits [T02]."},
-        ],
-    )
+    raw = clean_reply(pattern=f"{SENTENCE_NO_SIMILAR} Low risk tolerance.")
     assert run([raw], omar, [])[0].pattern.startswith("No similar past decisions")
 
 
@@ -726,7 +728,6 @@ def test_an_invalid_reply_is_retried_once_with_the_reasons(omar, omar_similar):
     assert result.tension.startswith("Self-consistency")
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked reply schema")
 def test_two_invalid_replies_raise_and_nothing_is_returned(omar, omar_similar):
     data = json.loads(reply())
     data["ranked_options"].pop()
@@ -792,7 +793,7 @@ def test_empty_context_is_refused_before_calling_the_model(omar):
 
 
 def test_prompt_text_can_come_from_the_registry(omar, omar_similar):
-    _, client = run([reply()], omar, omar_similar, prompt="REGISTRY PROMPT")
+    _, client = run([clean_reply()], omar, omar_similar, prompt="REGISTRY PROMPT")
     assert client.calls[0]["messages"][0]["content"] == "REGISTRY PROMPT"
 
 
@@ -955,14 +956,7 @@ def test_an_unrelated_context_gives_c3_an_empty_list_and_the_advisor_handles_it(
             "SYN_OMAR", "zebra giraffe okapi", 3, store=store, embedder=FakeEmbedder(dim=4096)
         )
         assert similar == []
-        raw = reply(
-            pattern=f"{SENTENCE_NO_SIMILAR} Risk tolerance is low [T01].",
-            ranked_options=[
-                {"option": OPTIONS[1], "rank": 1, "justification": "Fits [T01]."},
-                {"option": OPTIONS[2], "rank": 2, "justification": "Fits [T02]."},
-                {"option": OPTIONS[0], "rank": 3, "justification": "Fits [T02]."},
-            ],
-        )
+        raw = clean_reply(pattern=f"{SENTENCE_NO_SIMILAR} Risk tolerance is low.")
         result, _ = run([raw], _evidence("SYN_OMAR"), similar)
         assert SENTENCE_NO_SIMILAR in result.pattern
     finally:
@@ -970,6 +964,6 @@ def test_an_unrelated_context_gives_c3_an_empty_list_and_the_advisor_handles_it(
 
 
 def test_the_advice_can_be_serialised_with_the_existing_response_schema(omar, omar_similar):
-    result, _ = run([reply()], omar, omar_similar)
+    result, _ = run([clean_reply()], omar, omar_similar)
     again = AdviceResponse.model_validate(result.model_dump())
     assert again == result

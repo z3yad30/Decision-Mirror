@@ -131,7 +131,13 @@ def runtime_from_env() -> Runtime:
     # D5: every model call is retried with backoff on a rate limit, a timeout
     # or a transient server error, and fails cleanly when the retries run out.
     policy = retry_policy_from_env()
-    base_chat_client = GroqChatClient()
+    # Every chat role answers in JSON (Elicitation, Advisor, Describer), so the
+    # client asks the provider for a JSON object on every call. Groq documents
+    # response_format={"type": "json_object"} for the OpenAI-compatible chat
+    # completions endpoint, and openai/gpt-oss-120b is served there; the
+    # tolerant reader in common/json_reply.py still guards the reply, so a
+    # provider that ignores or rejects the mode cannot break a role.
+    base_chat_client = GroqChatClient(response_format={"type": "json_object"})
     chat_client = RetryingChatClient(base_chat_client, policy=policy)
     return Runtime(
         extraction_client=RetryingExtractionClient(

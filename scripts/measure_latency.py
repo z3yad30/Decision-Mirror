@@ -106,22 +106,14 @@ _NO_EVIDENCE = f"{SENTENCE_NO_DATA} {SENTENCE_NO_SIMILAR}"
 _ADVICE_REPLY = json.dumps(
     {
         "pattern": (
-            f"{_NO_EVIDENCE} The context describes a person weighing ownership "
-            "against familiarity."
+            f"{_NO_EVIDENCE} You set out a choice between two ways to go, and "
+            "both of them cost you something you named.\n\n"
+            "What is still open is which cost you are willing to carry."
         ),
-        "tension": "The evidence does not pull in different directions.",
-        "ranked_options": [
-            {
-                "option": "Accept the offer",
-                "rank": 1,
-                "justification": "The context describes a smaller team with more ownership.",
-            },
-            {
-                "option": "Stay where I am",
-                "rank": 2,
-                "justification": "The context describes people the person already knows.",
-            },
-        ],
+        "tension": (
+            "The options pull in different directions, and the context you "
+            "described does not settle which one wins."
+        ),
     }
 )
 

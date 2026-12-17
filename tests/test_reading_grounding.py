@@ -14,6 +14,7 @@ import pytest
 
 from decision_mirror.advisory.advisor import (
     AdvisorOutputError,
+    check_advice,
     load_advisor_prompt,
     reading_inputs,
     validate_advice,
@@ -72,6 +73,22 @@ def check(raw: str, *, decisions=DECISIONS, reading=None):
     )
 
 
+def soft_problems(raw: str, *, decisions=DECISIONS, reading=None) -> list[str]:
+    """The style problems of a reply that is still shown (Stage 2: Soft rules)."""
+    _response, soft = check_advice(
+        raw,
+        options=OPTIONS,
+        citable_trait_ids=[],
+        citable_decision_ids=[],
+        required=[],
+        person_words=PERSON,
+        session_text=[CONTEXT, *OPTIONS],
+        decision_texts=list(decisions),
+        reading=reading,
+    )
+    return soft
+
+
 def test_the_tied_reading_passes():
     result = check(reply(TIED_PATTERN, TIED_TENSION), reading=session_reading())
     assert "without the team" in result.pattern
@@ -107,9 +124,8 @@ def test_two_quotes_are_rejected():
         "The team would hear it from her either way, and that is what you wait on.",
         TIED_TENSION,
     )
-    with pytest.raises(AdvisorOutputError) as error:
-        check(raw, reading=session_reading())
-    assert any("more than once" in item for item in error.value.errors)
+    problems = soft_problems(raw, reading=session_reading())
+    assert any("more than once" in item for item in problems)
 
 
 def test_a_sentence_that_only_repeats_the_person_is_rejected():
@@ -119,9 +135,8 @@ def test_a_sentence_that_only_repeats_the_person_is_rejected():
         "The team would hear it from her either way, and that is what you wait on.",
         TIED_TENSION,
     )
-    with pytest.raises(AdvisorOutputError) as error:
-        check(raw, reading=session_reading())
-    assert any("own words back" in item for item in error.value.errors)
+    problems = soft_problems(raw, reading=session_reading())
+    assert any("own words back" in item for item in problems)
 
 
 def test_a_sentence_that_adds_information_is_accepted_even_when_it_says_you_also():
@@ -143,9 +158,8 @@ def test_a_claim_about_the_person_must_rest_on_a_part_or_a_quote():
         "The team would hear it from her either way, and that is what you wait on.",
         TIED_TENSION,
     )
-    with pytest.raises(AdvisorOutputError) as error:
-        check(raw, reading=session_reading())
-    assert any("no computed part or quote supports" in item for item in error.value.errors)
+    problems = soft_problems(raw, reading=session_reading())
+    assert any("no computed part or quote supports" in item for item in problems)
 
 
 def test_the_reading_must_name_the_option_the_person_raised():
@@ -156,9 +170,8 @@ def test_the_reading_must_name_the_option_the_person_raised():
         "this.",
         "Whether the backing comes is what stays open.",
     )
-    with pytest.raises(AdvisorOutputError) as error:
-        check(raw, reading=session_reading())
-    assert any("raised as a way out" in item for item in error.value.errors)
+    problems = soft_problems(raw, reading=session_reading())
+    assert any("raised as a way out" in item for item in problems)
 
 
 def test_the_raised_option_removes_the_condition_instead_of_satisfying_it():
@@ -167,9 +180,8 @@ def test_the_raised_option_removes_the_condition_instead_of_satisfying_it():
         "Choosing the role without the team would satisfy that need.",
         TIED_TENSION,
     )
-    with pytest.raises(AdvisorOutputError) as error:
-        check(raw, reading=session_reading())
-    assert any("satisfies the condition" in item for item in error.value.errors)
+    problems = soft_problems(raw, reading=session_reading())
+    assert any("satisfies the condition" in item for item in problems)
 
 
 def test_a_past_decision_that_was_not_sent_is_rejected():
