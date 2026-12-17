@@ -284,6 +284,21 @@ def _seconds_until_utc_midnight(now: datetime | None = None) -> float:
     return max(1.0, (tomorrow - now).total_seconds())
 
 
+_JSON_MODE_MARKERS = ("response_format", "json_object", "json mode", "json mode is")
+
+
+def _rejects_json_mode(error: "ProviderError") -> bool:
+    """Whether this failure is the provider refusing JSON mode itself.
+
+    A provider that does not implement ``response_format`` answers 400, or says
+    so in the message. Either way the request is fine without the field, so the
+    call is worth making once more without it.
+    """
+    reason = (error.reason or "").lower()
+    mentioned = any(marker in reason for marker in _JSON_MODE_MARKERS)
+    return error.status == 400 or mentioned
+
+
 class Gateway:
     """One entry point for every model call, with failover and cooldown."""
 
@@ -424,9 +439,29 @@ class Gateway:
                     config, messages, temperature, max_tokens, json_mode, effort
                 )
             except ProviderError as error:
-                errors.append(error)
-                self._handle(error)
-                continue
+                if json_mode and _rejects_json_mode(error):
+                    # A provider that refuses JSON mode still answers in JSON
+                    # when asked in words, and the tolerant reader accepts a
+                    # fenced or wrapped object. One retry, same provider, no
+                    # response_format, one line in the log.
+                    logger.info(
+                        "model call role=%s provider=%s rejected response_format; "
+                        "retried once without it",
+                        role,
+                        config.name,
+                    )
+                    try:
+                        reply = self._call(
+                            config, messages, temperature, max_tokens, False, effort
+                        )
+                    except ProviderError as retry_error:
+                        errors.append(retry_error)
+                        self._handle(retry_error)
+                        continue
+                else:
+                    errors.append(error)
+                    self._handle(error)
+                    continue
             logger.info(
                 "model call role=%s provider=%s model=%s latency_ms=%s "
                 "usage=%s outcome=ok",

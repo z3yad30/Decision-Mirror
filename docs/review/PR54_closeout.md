@@ -202,3 +202,100 @@ justification that names a real strain, and `FIT_MARKERS`/`STRAIN_MARKERS` remai
 `src/decision_mirror/advisory/ranker.py`, but the validator check is not applied: 24 ranker
 fixtures use single-citation justifications, so turning the check on fails fixtures that
 predate the rule. Not changed in this stage.
+## Stage 6 — prompts pinned, JSON-mode fallback, error paths
+
+### Freezing the role prompts
+
+`scripts/freeze_role_prompts.py --check` reports all four roles at their current
+versions with the registry hash matching the file on disk:
+
+| role | version | status | hash |
+| --- | --- | --- | --- |
+| elicitation | v0.5 | draft | `b1a10529743191752f2078e16cea122ca99d8a4e82d1b39072cee296d9f1e9a7` |
+| advisor | v1.1 | draft | `c45fb590e7a03ca2f7d994e039d7c67c892c96bd38d34915dcae1ea75c856ab8` |
+| describer | v0.2 | draft | `63fa81693225f21e5edcacdee27dc6f2acd32ac2a3165893f42a682ec3107a26` |
+| ranker | v0.2 | draft | `5e80048509e09ae4a5e5f577af956d0b39b8f8de0194a34b1e7f56d507af0301` |
+
+Freezing them, however, is **not run**, and the script refuses each one for a reason
+that is part of its contract rather than a defect:
+
+| role | what `freeze_role_prompts.py --role <role> --version <version>` answered |
+| --- | --- |
+| elicitation v0.5 | 39 of 39 real samples were made from v0.1 (`863b0474…`), not from v0.5 |
+| advisor v1.1 | 40 of 40 real samples were made from v0.1 (`c8ac4b33…`), not from v1.1 |
+| describer v0.2 | 35 of 35 real samples were made from v0.1 (`59fbc215…`), not from v0.2 |
+| ranker v0.2 | no finished ranker sample came from a real run at all |
+
+The script only freezes a prompt on samples the real model wrote from that exact file, so
+pinning v0.5 / v1.1 / v0.2 needs a fresh real-model run and a finished human review of it.
+No real-model run was allowed in this plan, so the freeze is listed as not run. The
+registries, the hashes and the CHANGELOG lines are correct as they stand, and every
+version of every role registry is named in its CHANGELOG.
+
+### The registry cannot drift
+
+`tests/test_prompt_files_match_registries.py` (8 tests) checks **every** registered
+version of **every** role, not only the newest one the loader reads: each entry's SHA-256
+against the file on disk, each version named in the role's CHANGELOG, and a test that
+copies the real registries, edits one prompt file, and asserts the check fails and names
+that version. Editing a prompt without touching its registry entry is now a red suite.
+
+### JSON-mode fallback
+
+A provider that refuses `response_format` no longer fails the call. `Gateway.chat` retries
+once on the same provider without the field when the provider answers 400 or says
+something about `response_format` / JSON mode, logs one line, and hands the reply to the
+same tolerant reader the roles already use. Six tests in `tests/test_json_mode_fallback.py`
+cover the retry, the single log line, the message-based rejection at another status, a
+failure that is not about JSON mode (it fails over instead of retrying), a non-JSON-mode
+request, and the retry being tried only once before the call fails cleanly.
+
+### Error paths
+
+Nine failure modes, each injected through the role clients: timeout, 429, 5xx, both
+providers failing, daily quota on both, empty reply, reply cut by `max_tokens`, malformed
+JSON, and valid JSON that breaks a hard rule. `tests/test_error_paths.py` runs all nine
+against every endpoint that can reach a model (81 tests, all passing).
+
+| endpoint | result for all nine modes | what is left behind |
+| --- | --- | --- |
+| `POST /sessions/{id}/opening` | 503, "The assistant could not open the conversation; retry", `Retry-After: 5` | no turn stored |
+| `POST /sessions/{id}/messages` | 503, "The assistant is unavailable; retry", `Retry-After: 5` | no half turn: the person's message is not stored either |
+| `POST /sessions/{id}/advice` (reading) | 503, "The advisor is unavailable; retry", `Retry-After: 5` | session stays pending, no reading row |
+| `POST /sessions/{id}/advice` (ranking) | 200 with `ranking_status: "failed"` and no `ranked_options`; the reading is still returned | the reading is kept |
+| `POST /sessions/{id}/approve` | 503, "The assistant could not prepare the decision; retry", `Retry-After: 5` | session stays pending, no observation written, history unchanged |
+| `POST /sessions/{id}/approve` (retry) | the same request fails the same way, then succeeds unchanged once the model is back | nothing saved twice |
+| `GET /profile` | 200, the honest fallback line instead of a description | the trait scores are unaffected |
+| `GET /profile/history` | 200, no model involved | nothing |
+| every endpoint above | never 500, never a traceback, never the model's own text in the response | checked per mode |
+
+What the nine modes do differ in is the log: the gateway classifies each one (a 429 with
+a reset time, a 5xx cooldown, a network failure), and the 503 log line carries the cause
+chain. The response never does.
+
+No gap needed fixing at the endpoint level: the roles were already wrapped so that any
+failure becomes `RoleUnavailableError` and a 503, and the ranking step already degrades
+rather than failing the reading. The one gap this stage did find and fix is the JSON-mode
+rejection above, which used to fail the call outright.
+
+### Frontend error messages
+
+`frontend/src/api/client.ts` gained `errorMessage(status, error, fallback)`: the API's own
+sentence when it sent a usable one, otherwise a plain sentence per status (400, 401, 404,
+409, 422, 429, 503), otherwise the page's fallback. It replaces the bare-detail path on
+every screen that posts to the API: the conversation (opening, message, reading, approve,
+reject), sign-up, and the quiz. `Not found` and `This feature is not available on this
+server` are treated as saying nothing to a person, so those get the status sentence
+instead. Type-check and build pass.
+
+### Human rating sheets
+
+`docs/review/stage6_rating/` holds `template.csv` with the five columns
+(option-coverage, one-question, builds-on-answer, contains a connection the person did not
+state, justification names a real strain) and a README that says what each one means. The
+sheet is empty: no live session was run, so there was nothing to rate.
+
+### Not run in Stage 6
+
+- freezing the four role prompts on a real-model review (needs a real-model run; see above)
+- the human rating sheets themselves (no live session to rate)

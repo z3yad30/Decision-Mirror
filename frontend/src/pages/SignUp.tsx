@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, errorDetail } from "../api/client";
+import { api, errorMessage as apiErrorMessage } from "../api/client";
 import { markAccountCreated } from "../lib/journey";
 import { PrivacyNotice } from "../components/PrivacyNotice";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -29,7 +29,7 @@ export function SignUp() {
     setLoading(true);
 
     try {
-      const { data, error } = await api.POST("/auth/register", {
+      const { data, error, response } = await api.POST("/auth/register", {
         body: {
           email,
           password,
@@ -39,7 +39,11 @@ export function SignUp() {
 
       if (error || !data) {
         setErrorMessage(
-          errorDetail(error, "Registration failed. Please try again."),
+          apiErrorMessage(
+            response.status,
+            error,
+            "Registration failed. Please try again.",
+          ),
         );
         return;
       }

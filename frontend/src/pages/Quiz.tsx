@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, errorDetail } from "../api/client";
+import { api, errorMessage as apiErrorMessage } from "../api/client";
 import {
   clearQuizIndex,
   markQuizComplete,
@@ -246,7 +246,8 @@ export function Quiz() {
 
       if (error || !data) {
         throw new Error(
-          errorDetail(
+          apiErrorMessage(
+            response.status,
             error,
             "We couldn't submit your reflection. Please try again.",
           ),

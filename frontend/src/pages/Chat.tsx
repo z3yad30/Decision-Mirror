@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, errorDetail } from "../api/client";
+import { api, errorMessage } from "../api/client";
 import AdviceCard from "../components/AdviceCard";
 import { Send, Sparkles, ArrowLeft, MessageCircle } from "lucide-react";
 
@@ -93,14 +93,15 @@ export function Chat() {
     setOpeningChat(true);
 
     try {
-      const { data, error: apiError } = await api.POST(
+      const { data, error: apiError, response } = await api.POST(
         "/sessions/{session_id}/opening",
         { params: { path: { session_id: sessionId } } },
       );
 
       if (apiError || !data) {
         setError(
-          errorDetail(
+          errorMessage(
+            response.status,
             apiError,
             "The assistant could not open this conversation. Is the API running?",
           ),
@@ -215,7 +216,7 @@ export function Chat() {
       setMessages((previousMessages) => [...previousMessages, pendingMessage]);
       setInput("");
 
-      const { data, error } = await api.POST(
+      const { data, error, response } = await api.POST(
         "/sessions/{session_id}/messages",
         {
           params: {
@@ -228,7 +229,13 @@ export function Chat() {
       );
 
       if (error) {
-        throw new Error("Unable to send your message. Please try again.");
+        throw new Error(
+          errorMessage(
+            response.status,
+            error,
+            "Your message did not go through. Please try again.",
+          ),
+        );
       }
 
       if (!data) {
@@ -273,7 +280,7 @@ export function Chat() {
       setLoadingAdvice(true);
       setError("");
 
-      const { data, error } = await api.POST(
+      const { data, error, response } = await api.POST(
         "/sessions/{session_id}/advice",
         {
           params: {
@@ -283,7 +290,13 @@ export function Chat() {
       );
 
       if (error) {
-        throw new Error("Unable to generate advice.");
+        throw new Error(
+          errorMessage(
+            response.status,
+            error,
+            "The reading could not be written. Nothing was saved; try again.",
+          ),
+        );
       }
 
       if (!data) {
@@ -333,7 +346,7 @@ export function Chat() {
       setError("");
       setDecisionMessage("");
 
-      const { data, error } = await api.POST(
+      const { data, error, response } = await api.POST(
         "/sessions/{session_id}/approve",
         {
           params: {
@@ -346,7 +359,13 @@ export function Chat() {
       );
 
       if (error || !data) {
-        throw new Error("Unable to approve this decision.");
+        throw new Error(
+          errorMessage(
+            response.status,
+            error,
+            "This decision could not be approved. Nothing was saved; try again.",
+          ),
+        );
       }
 
       setSession((previous) =>
@@ -395,7 +414,7 @@ export function Chat() {
       setError("");
       setDecisionMessage("");
 
-      const { data, error } = await api.POST(
+      const { data, error, response } = await api.POST(
         "/sessions/{session_id}/reject",
         {
           params: {
@@ -406,7 +425,13 @@ export function Chat() {
       );
 
       if (error || !data) {
-        throw new Error("Unable to reject this decision.");
+        throw new Error(
+          errorMessage(
+            response.status,
+            error,
+            "This decision could not be rejected. Nothing was saved; try again.",
+          ),
+        );
       }
 
       setSession((previous) =>
