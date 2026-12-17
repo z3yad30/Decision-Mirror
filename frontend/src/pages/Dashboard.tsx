@@ -220,7 +220,11 @@ export function Dashboard() {
                       : (() => {
                           const count = decisionsByTrait[trait.trait_id] ?? 0;
 
-                          if (count === 0) return "reflection only";
+                          // What this measures is decision evidence with a
+                          // quote behind it, not "no decisions at all": a
+                          // decision can exist and score this trait with no
+                          // quote, and then the count is still zero.
+                          if (count === 0) return "no decision evidence yet";
                           return `${count} ${count === 1 ? "decision" : "decisions"}`;
                         })()}
                   </span>
@@ -409,8 +413,8 @@ export function Dashboard() {
 
             {sessions.length === 0 ? (
               <p className="text-sm text-[var(--dm-ink-2)]">
-                No decisions yet. The profile is built from the reflection until
-                the first one is approved.
+                No decision evidence yet. The profile is built from the
+                reflection until the first decision is approved and analysed.
               </p>
             ) : (
               <ul className="space-y-2">
