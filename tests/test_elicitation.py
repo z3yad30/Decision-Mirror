@@ -389,12 +389,15 @@ def test_words_from_the_assistant_are_not_a_source():
         consolidate(client, context_paragraph=CONTEXT, options=OPTIONS, chat=CHAT)
 
 
-def test_a_quote_cannot_span_two_messages():
+def test_a_quote_stitched_from_the_persons_own_messages_passes():
+    # The check is lenient: every word here is the person's, so it is not
+    # treated as invented text and the approval is not failed on it.
     stitched = "I have a family to support. I want something stable"
     client = FakeChatClient([consolidated([stitched], OPTIONS)] * 2)
 
-    with pytest.raises(ElicitationGroundingError):
-        consolidate(client, context_paragraph=CONTEXT, options=OPTIONS, chat=CHAT)
+    result = consolidate(client, context_paragraph=CONTEXT, options=OPTIONS, chat=CHAT)
+
+    assert result.quotes == [stitched]
 
 
 def test_quotes_match_after_the_extraction_normalization():

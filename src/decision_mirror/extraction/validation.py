@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,20 @@ _QUOTE_TRANSLATION = str.maketrans(
         "\u201a": "'",
         "\u201b": "'",
         "\u0060": "'",
+        # Every dash a keyboard, a word processor or a web form can produce is
+        # the same dash for a comparison: a person who writes "long\u2011term"
+        # with a non-breaking hyphen has still written "long-term".
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2015": "-",
+        "\u2212": "-",
+        "\u2043": "-",
+        "\ufe58": "-",
+        "\ufe63": "-",
+        "\uff0d": "-",
     }
 )
 
@@ -105,7 +120,17 @@ def _was_recoverable(raw_text: str) -> bool:
 
 
 def _normalize_quote(text: str) -> str:
-    return _WHITESPACE.sub(" ", text.translate(_QUOTE_TRANSLATION)).strip()
+    """The form two texts are compared in: one shape of dash, quote and space.
+
+    The comparison has to be the same on both sides, and it has to survive what
+    a person types and what a model retypes: a non-breaking hyphen, a curly
+    quote, a full-width character, a line break. NFKC folds the compatibility
+    forms first, then the translation gives every dash and quote one shape, then
+    the whitespace is collapsed. Nothing that is stored changes: only the key
+    two texts are compared in.
+    """
+    folded = unicodedata.normalize("NFKC", text)
+    return _WHITESPACE.sub(" ", folded.translate(_QUOTE_TRANSLATION)).strip()
 
 
 def _format_schema_error(error: Any) -> str:
