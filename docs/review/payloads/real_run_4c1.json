@@ -1,0 +1,216 @@
+{
+  "note": "One real-model run of the reconstructed 4C.1 session through the app's advice path (services.get_advice -> ChatAdvisor -> ChatRanker), before and after the 4C.1 fixes. Model: openai/gpt-oss-120b. The session file is a paraphrase of the person's report, not their verbatim text.",
+  "session_file": "evaluation/roles/sessions/real_session_4c1.json",
+  "before": {
+    "commit": "4bd110f",
+    "advisor_prompt": "v1.0",
+    "repo": "/tmp/dm-before",
+    "session_file": "/tmp/dm-before/evaluation/roles/sessions/real_session_4c1.json",
+    "reading": {
+      "pattern": "You see the large company as a higher salary and a respected name. You describe the startup as the work you actually want to do. You feel the two‑week start date creates pressure. You would rather try three months before committing, but the large company cannot wait. Because you have only shared the large company and startup offers, the picture is still early.\n\nYour family depends on the income you bring home. You wonder if a paid trial could cover what you send home. You have not yet asked the startup whether the trial could be paid. You consider asking for a three‑month trial to meet that condition.",
+      "tension": "What stays open is whether the startup will agree to a three‑month trial that meets your family’s need."
+    },
+    "ranking": [
+      {
+        "option": "Ask the startup for a three-month trial",
+        "rank": 1,
+        "justification": "You say you would rather try three months before deciding and need the trial to pay enough for family support, matching your expressed preference [E8][E11]."
+      },
+      {
+        "option": "Startup",
+        "rank": 2,
+        "justification": "You note the startup does the work you actually want to do, aligning with your interest in that role [E4]."
+      },
+      {
+        "option": "Large company",
+        "rank": 3,
+        "justification": "You mention the large company pays more and offers a good name, but the two‑week start deadline conflicts with your need for time [E3][E5][E7]."
+      }
+    ],
+    "ranking_status": "ranked",
+    "history_level": null,
+    "basis": [
+      {
+        "id": "E1",
+        "label": "Something you wrote in this conversation",
+        "text": "I am finishing my degree and I am choosing between a large company, a startup, and asking the startup for a three-month trial before deciding.",
+        "cited": false
+      },
+      {
+        "id": "E2",
+        "label": "Something you wrote in this conversation",
+        "text": "I have an offer from a large company and one from a startup.",
+        "cited": false
+      },
+      {
+        "id": "E3",
+        "label": "Something you wrote in this conversation",
+        "text": "The large company pays more and it is a good name to have.",
+        "cited": true
+      },
+      {
+        "id": "E4",
+        "label": "Something you wrote in this conversation",
+        "text": "The startup is the work I actually want to do.",
+        "cited": true
+      },
+      {
+        "id": "E5",
+        "label": "Something you wrote in this conversation",
+        "text": "The large company starts in two weeks.",
+        "cited": true
+      },
+      {
+        "id": "E6",
+        "label": "Something you wrote in this conversation",
+        "text": "The startup said I could ask for a trial instead of deciding now.",
+        "cited": false
+      },
+      {
+        "id": "E7",
+        "label": "Something you wrote in this conversation",
+        "text": "The two weeks is the problem.",
+        "cited": true
+      },
+      {
+        "id": "E8",
+        "label": "Something you wrote in this conversation",
+        "text": "I would rather try three months and then decide, but the large company will not wait.",
+        "cited": true
+      },
+      {
+        "id": "E9",
+        "label": "Something you wrote in this conversation",
+        "text": "My family depends on the salary.",
+        "cited": false
+      },
+      {
+        "id": "E10",
+        "label": "Something you wrote in this conversation",
+        "text": "I am the one who is expected to start earning.",
+        "cited": false
+      },
+      {
+        "id": "E11",
+        "label": "Something you wrote in this conversation",
+        "text": "If the trial paid enough to cover what I send home, it would settle it.",
+        "cited": true
+      },
+      {
+        "id": "E12",
+        "label": "Something you wrote in this conversation",
+        "text": "I have not asked them about that.",
+        "cited": false
+      }
+    ]
+  },
+  "after": {
+    "commit": "a4dfa48",
+    "advisor_prompt": "v1.1",
+    "repo": "/tmp/dm",
+    "session_file": "/tmp/dm/evaluation/roles/sessions/real_session_4c1.json",
+    "reading": {
+      "pattern": "You feel the two‑week start date presses hard against the need to provide for your family. The large company’s higher pay and reputation promise security, while the startup’s work matches what you truly want. You see a three‑month trial as a way to test the startup while still earning enough.\n\nWhat holds you back is not knowing whether the startup would agree to a paid trial. If the trial covered what you send home, the salary pressure would ease, making the decision clearer. You have not yet raised the question, leaving the possibility open.",
+      "tension": "The tension sits between the urgent start that brings income and the desire to choose work you love. Both outcomes depend on whether a paid trial can meet family needs without losing the two‑week window."
+    },
+    "ranking": [
+      {
+        "option": "Ask the startup for a three-month trial",
+        "rank": 1,
+        "justification": "You say you would rather try three months before deciding, and the startup offered that possibility [E8][E6]."
+      },
+      {
+        "option": "Startup",
+        "rank": 2,
+        "justification": "You note the startup does the work you actually want to do, matching your interest [E4]."
+      },
+      {
+        "option": "Large company",
+        "rank": 3,
+        "justification": "You mention the large company pays more and supports your family, but it starts in two weeks and cannot wait [E3][E5][E9]."
+      }
+    ],
+    "ranking_status": "ranked",
+    "history_level": "no_data",
+    "basis": [
+      {
+        "id": "E1",
+        "label": "Something you wrote in this conversation",
+        "text": "I am finishing my degree and I am choosing between a large company, a startup, and asking the startup for a three-month trial before deciding.",
+        "cited": false
+      },
+      {
+        "id": "E2",
+        "label": "Something you wrote in this conversation",
+        "text": "I have an offer from a large company and one from a startup.",
+        "cited": false
+      },
+      {
+        "id": "E3",
+        "label": "Something you wrote in this conversation",
+        "text": "The large company pays more and it is a good name to have.",
+        "cited": true
+      },
+      {
+        "id": "E4",
+        "label": "Something you wrote in this conversation",
+        "text": "The startup is the work I actually want to do.",
+        "cited": true
+      },
+      {
+        "id": "E5",
+        "label": "Something you wrote in this conversation",
+        "text": "The large company starts in two weeks.",
+        "cited": true
+      },
+      {
+        "id": "E6",
+        "label": "Something you wrote in this conversation",
+        "text": "The startup said I could ask for a trial instead of deciding now.",
+        "cited": true
+      },
+      {
+        "id": "E7",
+        "label": "Something you wrote in this conversation",
+        "text": "The two weeks is the problem.",
+        "cited": false
+      },
+      {
+        "id": "E8",
+        "label": "Something you wrote in this conversation",
+        "text": "I would rather try three months and then decide, but the large company will not wait.",
+        "cited": true
+      },
+      {
+        "id": "E9",
+        "label": "Something you wrote in this conversation",
+        "text": "My family depends on the salary.",
+        "cited": true
+      },
+      {
+        "id": "E10",
+        "label": "Something you wrote in this conversation",
+        "text": "I am the one who is expected to start earning.",
+        "cited": false
+      },
+      {
+        "id": "E11",
+        "label": "Something you wrote in this conversation",
+        "text": "If the trial paid enough to cover what I send home, it would settle it.",
+        "cited": false
+      },
+      {
+        "id": "E12",
+        "label": "Something you wrote in this conversation",
+        "text": "I have not asked them about that.",
+        "cited": false
+      },
+      {
+        "id": "E13",
+        "label": "Something you wrote in this conversation",
+        "text": "Whether asking for the trial is even something they would say yes to.",
+        "cited": false
+      }
+    ]
+  }
+}

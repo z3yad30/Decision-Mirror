@@ -25,3 +25,10 @@ id (`TD1`..), so no trait id appears anywhere in the payload.
   `stability` is empty (the T06 tier is still hidden). A quote may also be one
   of the `similar_decisions`: the repetition is accepted, so a tendency keeps
   the person's words behind it even when the same sentence is retrieved again.
+
+- `real_run_4c1.json` - one real-model run of the reconstructed 4C.1 session
+  (`evaluation/roles/sessions/real_session_4c1.json`) through
+  `services.get_advice`, before the 4C.1 fixes (4bd110f, advisor prompt v1.0)
+  and after (a4dfa48, prompt v1.1). Both readings, both rankings, the basis and
+  the history level are kept side by side. The session is a paraphrase of a real
+  session the person reported, not their verbatim text.
