@@ -177,7 +177,11 @@ def test_the_running_app_sends_this_users_own_quotes_and_no_other_users_text(app
         for item in payload["tendencies"]
         for quote in item.get("supporting_quotes") or []
     ]
-    assert DECISION_TEXT in quotes
+    decisions = [item["text"] for item in payload["similar_decisions"]]
+    # the person's own sentence reaches the model once, as a quote or as a
+    # similar decision, never twice and never as another user's words
+    assert DECISION_TEXT in quotes or DECISION_TEXT in decisions
+    assert not (DECISION_TEXT in quotes and DECISION_TEXT in decisions)
 
 
 def test_no_trait_id_reaches_the_model(app_client):
@@ -244,3 +248,87 @@ def test_an_established_history_does_not_need_it():
         PLAIN_READING, options=["a", "b"], payload=_payload("established")
     )
     assert not any("early or thin" in item for item in soft)
+
+
+# ---------------------------------------------------------------- the hedge's subject
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "You leave early for work every day.",
+        "There are few options in front of you.",
+        "I have little time to decide.",
+        "You rarely look back at what you chose.",
+    ],
+)
+def test_a_hedge_about_something_else_does_not_satisfy_the_rule(sentence):
+    reading = json.dumps(
+        {
+            "pattern": f"{sentence}\n\nWhat is still open is how much commitment you carry.",
+            "tension": "The two paths pull in different directions.",
+        }
+    )
+    _response, soft = check_advice(
+        reading, options=["a", "b"], payload=_payload("few_decisions")
+    )
+    assert any("early or thin" in item for item in soft)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The evidence is still early here.",
+        "What is known about how you decide is thin.",
+        "Not much is known about how you decide yet.",
+        "The evidence we have is limited.",
+    ],
+)
+def test_a_hedge_about_the_evidence_does_satisfy_the_rule(sentence):
+    reading = json.dumps(
+        {
+            "pattern": f"{sentence}\n\nWhat is still open is how much commitment you carry.",
+            "tension": "The two paths pull in different directions.",
+        }
+    )
+    _response, soft = check_advice(
+        reading, options=["a", "b"], payload=_payload("few_decisions")
+    )
+    assert not any("early or thin" in item for item in soft)
+
+
+def test_a_similar_decision_is_not_sent_again_as_a_supporting_quote():
+    from decision_mirror.advisory.advisor import build_payload
+    from decision_mirror.advisory.advisor import reading_inputs
+    from decision_mirror.advisory.advisor import assess_history
+    from decision_mirror.retrieval.retrieval import RelevantDecision
+
+    sentence = "I kept the monthly cost steady last time."
+    observations = [
+        _observation("T01", 0.2, 0.8, [sentence]),
+        _observation("T02", 0.3, 0.8, ["I planned two years ahead"]),
+    ]
+    profile = compute_profile(observations, SETTINGS)
+    similar = [
+        RelevantDecision(
+            decision_id="dec-1",
+            date=__import__("datetime").datetime(2025, 9, 11, tzinfo=__import__("datetime").timezone.utc),
+            text=sentence,
+            traits=(),
+            similarity=0.8,
+        )
+    ]
+    payload = build_payload(
+        context="I need a place to work.",
+        options=["a", "b"],
+        profile=profile,
+        t06={},
+        similar=similar,
+        history=assess_history(profile, SETTINGS),
+        chat=[],
+        reading=reading_inputs(context="I need a place to work.", options=["a", "b"], person_words=[]),
+        observations=observations,
+    )
+    quotes = [
+        quote for item in payload["tendencies"] for quote in item["supporting_quotes"]
+    ]
+    assert sentence not in quotes
+    assert payload["similar_decisions"][0]["text"] == sentence

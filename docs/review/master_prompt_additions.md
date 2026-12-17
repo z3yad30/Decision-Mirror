@@ -36,3 +36,11 @@ Live JSON-mode verification moved to Stage 6, because it needs the key.
 * If the provider does not support it, `response_format` is removed from the
   clients and the reason is documented.
 * Until then the closeout keeps "JSON mode: not verified live" as an open item.
+
+## Stage 6: open item from 4A.1
+
+**Supporting quotes may not actually support their trait.** In the synthetic
+example, TD3's quotes come from decisions that were scored on T03, but nothing
+checks that the sentence really speaks to the area it is attached to. Do not
+change the extraction prompt for this. Measure it in Stage 6 by human rating on
+real extractions, and keep the item open in the closeout until then.

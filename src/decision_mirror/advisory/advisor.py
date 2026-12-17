@@ -38,7 +38,7 @@ from decision_mirror.app.schemas import AdviceResponse, RankedOption
 from decision_mirror.common.config import Settings
 from decision_mirror.common.config import settings as default_settings
 from decision_mirror.advisory.constants import ADVICE_OPENING
-from decision_mirror.advisory.tendencies import build_tendencies
+from decision_mirror.advisory.tendencies import Tendency, build_tendencies
 from decision_mirror.common.json_reply import loads_object
 from decision_mirror.common.llm import ChatClient, Message
 from decision_mirror.common.models import TraitId
@@ -331,6 +331,26 @@ def build_payload(
     came from (Stage 4.1).
     """
     tendencies = build_tendencies(profile, observations)
+    # A sentence already sent as a similar decision is not a supporting quote:
+    # the model would read the same words twice under two different ids.
+    decision_texts = {
+        _normalize(item.text) for item in similar if getattr(item, "text", "")
+    }
+    if decision_texts:
+        tendencies = [
+            Tendency(
+                id=item.id,
+                trait_id=item.trait_id,
+                sentence=item.sentence,
+                evidence=item.evidence,
+                supporting_quotes=tuple(
+                    quote
+                    for quote in item.supporting_quotes
+                    if _normalize(quote) not in decision_texts
+                ),
+            )
+            for item in tendencies
+        ]
 
     # Stability is keyed by the tendency id, so one area has one name in the
     # payload and no trait id reaches the model (Stage 4A.1).
@@ -662,9 +682,19 @@ def _names_element(reading: str, element: str, minimum: int = 2) -> bool:
     return len(wanted & _content_words(reading)) >= minimum
 
 
+# The hedge has to be about what is known, not about anything else in the
+# sentence: "the evidence is still early" counts, "you leave early" does not.
+_THIN_NOUN = (
+    r"(?:evidence|history|picture|information|answers?|past decisions?|"
+    r"what (?:you|we) (?:have|know|told me)|what is known|how you decide)"
+)
+_THIN_HEDGE = (
+    r"(?:early|thin|little|limited|few|not much|just starting|still learning|"
+    r"small amount|not enough|only just)"
+)
 _THIN_EVIDENCE = re.compile(
-    r"\b(?:early|thin|little|limited|not much|few|just starting|still learning|"
-    r"small amount|not enough)\b",
+    rf"(?:{_THIN_NOUN}[^.?!]{{0,40}}?\b{_THIN_HEDGE}\b"
+    rf"|\b{_THIN_HEDGE}\b[^.?!]{{0,40}}?{_THIN_NOUN})",
     re.IGNORECASE,
 )
 _PAST_CLAIM = re.compile(
