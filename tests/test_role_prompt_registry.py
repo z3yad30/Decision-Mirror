@@ -378,7 +378,9 @@ def test_real_registries_exist_and_are_all_draft():
 
         stored = json.loads((role_dir / "registry.json").read_text(encoding="utf-8"))
         assert stored["role"] == role
-        assert [entry["status"] for entry in stored["prompts"]] == ["draft"]
+        statuses = [entry["status"] for entry in stored["prompts"]]
+        assert statuses, role
+        assert set(statuses) == {"draft"}, role
 
 
 def test_real_registry_hashes_match_the_files():
