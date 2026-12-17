@@ -103,6 +103,33 @@ class SQLiteStore(
                 "retry_flag INTEGER NOT NULL DEFAULT 0"
             )
 
+        # The ranking that belongs to one reading message (4B.1). A reading is
+        # kept even when the Ranker fails, with status 'failed' and an empty
+        # ranking, so the ranking can be asked for again without a new reading.
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS advice_rankings (
+                message_id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('ranked', 'failed')),
+                ranking_json TEXT NOT NULL,
+                prompt_version TEXT,
+                prompt_sha256 TEXT,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (message_id)
+                    REFERENCES chat_messages(message_id)
+                    ON DELETE CASCADE,
+                FOREIGN KEY (session_id)
+                    REFERENCES sessions(session_id)
+                    ON DELETE CASCADE,
+                FOREIGN KEY (user_id)
+                    REFERENCES users(user_id)
+                    ON DELETE CASCADE
+            )
+            """
+        )
+
         self._commit()
 
     @staticmethod
@@ -535,6 +562,11 @@ class SQLiteStore(
 
             self.connection.execute(
                 "DELETE FROM quiz_responses WHERE user_id = ?",
+                (user_id,),
+            )
+
+            self.connection.execute(
+                "DELETE FROM advice_rankings WHERE user_id = ?",
                 (user_id,),
             )
 
@@ -1133,6 +1165,73 @@ class SQLiteStore(
         )
 
         self._commit()
+
+    def save_advice_ranking(
+        self,
+        user_id: str,
+        session_id: str,
+        message_id: str,
+        status: str,
+        ranking_json: str,
+        prompt_version: str | None,
+        prompt_sha256: str | None,
+        updated_at: str,
+    ) -> None:
+        if status not in {"ranked", "failed"}:
+            raise ValueError(f"Invalid ranking status: {status}")
+
+        self.connection.execute(
+            """
+            INSERT INTO advice_rankings (
+                message_id,
+                user_id,
+                session_id,
+                status,
+                ranking_json,
+                prompt_version,
+                prompt_sha256,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(message_id) DO UPDATE SET
+                status = excluded.status,
+                ranking_json = excluded.ranking_json,
+                prompt_version = excluded.prompt_version,
+                prompt_sha256 = excluded.prompt_sha256,
+                updated_at = excluded.updated_at
+            """,
+            (
+                message_id,
+                user_id,
+                session_id,
+                status,
+                ranking_json,
+                prompt_version,
+                prompt_sha256,
+                self._iso_utc(updated_at),
+            ),
+        )
+
+        self._commit()
+
+    def get_advice_ranking(self, user_id: str, message_id: str) -> dict | None:
+        row = self.connection.execute(
+            """
+            SELECT
+                message_id,
+                session_id,
+                status,
+                ranking_json,
+                prompt_version,
+                prompt_sha256,
+                updated_at
+            FROM advice_rankings
+            WHERE user_id = ? AND message_id = ?
+            """,
+            (user_id, message_id),
+        ).fetchone()
+
+        return dict(row) if row is not None else None
 
     def append_message(
         self,

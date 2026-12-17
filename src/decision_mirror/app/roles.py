@@ -311,6 +311,9 @@ class ChatRanker:
         max_attempts: int | None = None,
     ) -> None:
         self._client = client
+        # Filled by rank() so the stored ranking records what produced it.
+        self.prompt_version: str | None = None
+        self.prompt_sha256: str | None = None
         self._extra: dict[str, Any] = {}
         if prompt is not None:
             self._extra["prompt"] = prompt
@@ -330,6 +333,8 @@ class ChatRanker:
             advice_payload=payload,
             **self._extra,
         )
+        self.prompt_version = ranking.prompt_version
+        self.prompt_sha256 = ranking.prompt_sha256
         return [dict(item) for item in ranking.ranked_options]
 
 

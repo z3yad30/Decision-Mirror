@@ -124,8 +124,11 @@ class AdviceResponse(BaseModel):
     tension: str
     options: list[str] = Field(min_length=1)
     # A reading describes the pattern and the tension; it does not have to
-    # rank the options. An empty list means "not ranked".
+    # rank the options. "ranked" means ranked_options covers every option;
+    # "failed" means the ranking could not be produced and may be retried
+    # without asking for another reading (4B.1).
     ranked_options: list[RankedOption] = Field(default_factory=list)
+    ranking_status: Literal["ranked", "failed"] = "failed"
     # What the ranking rests on: the person's own words that fed the profile.
     # Empty for a role that does not report its evidence.
     basis: list[AdviceBasis] = Field(default_factory=list)
@@ -135,7 +138,11 @@ class AdviceResponse(BaseModel):
         if len(set(self.options)) != len(self.options):
             raise ValueError("options must be unique")
         if not self.ranked_options:
+            if self.ranking_status == "ranked":
+                raise ValueError("a ranked reading needs a ranking")
             return self
+        if self.ranking_status != "ranked":
+            raise ValueError("ranked_options need ranking_status 'ranked'")
         ranked_names = [item.option for item in self.ranked_options]
         if len(ranked_names) != len(set(ranked_names)):
             raise ValueError("each option must appear exactly once")

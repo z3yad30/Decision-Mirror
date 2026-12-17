@@ -29,13 +29,18 @@
         "id": "TD1",
         "sentence": "leans toward avoiding risk",
         "evidence": "adequate",
-        "supporting_quotes": []
+        "supporting_quotes": [
+          "I took the smaller workshop room after comparing several lease terms, because the monthly cost stays manageable.",
+          "I replaced the aging screen with a refurbished unit after testing samples, since the saving covered the risk."
+        ]
       },
       {
         "id": "TD2",
         "sentence": "leans toward the long term",
         "evidence": "adequate",
-        "supporting_quotes": []
+        "supporting_quotes": [
+          "I went back to the course I had already started rather than beginning a new one."
+        ]
       },
       {
         "id": "TD3",

@@ -186,10 +186,11 @@ def test_the_running_app_sends_this_users_own_quotes_and_no_other_users_text(app
         for quote in item.get("supporting_quotes") or []
     ]
     decisions = [item["text"] for item in payload["similar_decisions"]]
-    # the person's own sentence reaches the model once, as a quote or as a
-    # similar decision, never twice and never as another user's words
+    # the person's own sentence reaches the model, and never as another user's
+    # words. It may appear both as a quote and as a similar decision: the
+    # repetition is accepted, dropping it would empty the tendency (4B.1).
     assert DECISION_TEXT in quotes or DECISION_TEXT in decisions
-    assert not (DECISION_TEXT in quotes and DECISION_TEXT in decisions)
+    assert all("owner@example.com" not in text for text in quotes + decisions)
 
 
 def test_no_trait_id_reaches_the_model(app_client):
@@ -303,7 +304,7 @@ def test_a_hedge_about_the_evidence_does_satisfy_the_rule(sentence):
     assert not any("early or thin" in item for item in soft)
 
 
-def test_a_similar_decision_is_not_sent_again_as_a_supporting_quote():
+def test_a_quote_that_repeats_a_similar_decision_is_kept():
     from decision_mirror.advisory.advisor import build_payload
     from decision_mirror.advisory.advisor import reading_inputs
     from decision_mirror.advisory.advisor import assess_history
@@ -338,5 +339,7 @@ def test_a_similar_decision_is_not_sent_again_as_a_supporting_quote():
     quotes = [
         quote for item in payload["tendencies"] for quote in item["supporting_quotes"]
     ]
-    assert sentence not in quotes
+    # The same sentence may stand behind a tendency and be one of the similar
+    # decisions. Dropping it would empty the tendency (4B.1).
+    assert sentence in quotes
     assert payload["similar_decisions"][0]["text"] == sentence

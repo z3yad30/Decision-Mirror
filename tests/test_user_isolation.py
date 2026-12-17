@@ -237,6 +237,37 @@ def test_every_repository_interface_method_is_exercised(isolated_store):
 
     exercised.add(("ChatMessageRepository", "list_chat_messages"))
 
+    store.save_advice_ranking(
+        "U001",
+        "SA",
+        "MA",
+        "ranked",
+        '[{"option": "a", "rank": 1, "justification": "Fits [E1]."}]',
+        "v0.1",
+        "a" * 64,
+        "2026-11-20T10:07:00Z",
+    )
+    store.save_advice_ranking(
+        "U002",
+        "SB",
+        "MB",
+        "failed",
+        "[]",
+        None,
+        None,
+        "2026-11-20T10:07:00Z",
+    )
+
+    exercised.add(("ChatMessageRepository", "save_advice_ranking"))
+
+    assert store.get_advice_ranking("U001", "MA")["status"] == "ranked"
+    assert store.get_advice_ranking("U002", "MB")["status"] == "failed"
+    # One user's ranking is never visible to another.
+    assert store.get_advice_ranking("U001", "MB") is None
+    assert store.get_advice_ranking("U002", "MA") is None
+
+    exercised.add(("ChatMessageRepository", "get_advice_ranking"))
+
     # QuizResponseRepository & ObservationRepository
     store.save_quiz_response("U001", "QA", "Q1", "A")
     store.save_quiz_response("U002", "QB", "Q1", "B")

@@ -22,6 +22,6 @@ id (`TD1`..), so no trait id appears anywhere in the payload.
   path (`services.get_advice` -> `ChatRanker` -> `advisory.ranker.rank`), with a
   capturing fake model client: the exact input object, the model reply, and the
   `ranked_options` the API returned. `history.level` is `few_decisions`, so
-  `stability` is empty (the T06 tier is still hidden) and the tendencies carry
-  no supporting quote, because every quote it could show is already one of the
-  three `similar_decisions` and is not repeated.
+  `stability` is empty (the T06 tier is still hidden). A quote may also be one
+  of the `similar_decisions`: the repetition is accepted, so a tendency keeps
+  the person's words behind it even when the same sentence is retrieved again.

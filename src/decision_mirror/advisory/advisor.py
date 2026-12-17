@@ -331,26 +331,10 @@ def build_payload(
     came from (Stage 4.1).
     """
     tendencies = build_tendencies(profile, observations)
-    # A sentence already sent as a similar decision is not a supporting quote:
-    # the model would read the same words twice under two different ids.
-    decision_texts = {
-        _normalize(item.text) for item in similar if getattr(item, "text", "")
-    }
-    if decision_texts:
-        tendencies = [
-            Tendency(
-                id=item.id,
-                trait_id=item.trait_id,
-                sentence=item.sentence,
-                evidence=item.evidence,
-                supporting_quotes=tuple(
-                    quote
-                    for quote in item.supporting_quotes
-                    if _normalize(quote) not in decision_texts
-                ),
-            )
-            for item in tendencies
-        ]
+    # A decision may appear twice: once as a similar decision, and again as the
+    # quote behind a tendency. The repetition is accepted (4B.1): the quote is
+    # the person's own words for that area, and dropping it leaves the tendency
+    # with nothing behind it.
 
     # Stability is keyed by the tendency id, so one area has one name in the
     # payload and no trait id reaches the model (Stage 4A.1).

@@ -60,6 +60,15 @@
             "title": "Ranked Options",
             "type": "array"
           },
+          "ranking_status": {
+            "default": "failed",
+            "enum": [
+              "ranked",
+              "failed"
+            ],
+            "title": "Ranking Status",
+            "type": "string"
+          },
           "tension": {
             "title": "Tension",
             "type": "string"

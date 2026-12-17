@@ -22,17 +22,39 @@ RANKER_PROMPT_VERSION = "v0.1"
 MAX_SENTENCE_WORDS = 30
 MAX_JUSTIFICATION_SENTENCES = 2
 
-JUDGMENT_WORDS = (
-    "good", "bad", "better", "worse", "best", "worst", "right", "wrong", "smart",
-    "foolish", "stupid", "irrational", "rational", "reckless", "careless", "weak",
-    "poor", "flawed", "obvious",
+# Judgment and advice are matched as constructions, not as single common words
+# (4B.1). "Better able to leave early" describes something; "the better fit"
+# grades it. "The wish to choose month by month" is a noun phrase; "Pick this
+# one" is an order. A construction that comes word for word from an offered
+# option or from the evidence the sentence cites is the person's own
+# vocabulary, and it is allowed.
+ADVICE_CONSTRUCTIONS = (
+    r"\byou (?:should|must|ought to|need to|have to)\b",
+    r"\byou(?:'d| would) (?:be )?(?:wise|better off|advised|foolish|wrong|right)\b",
+    r"\byou(?:'ll| will) (?:want|need) to\b",
+    r"\b(?:i|we) (?:would )?(?:recommend|suggest|advise)\b",
+    r"\brecommend(?:ed|ing)?\b",
+    r"\bbest (?:choice|option|pick|answer|call)\b",
+    r"\bgo with\b",
+    r"\bmake sure\b",
+    # An order starts a sentence and is followed by its object: "Pick this
+    # one". "Take-home pay" is not an order.
+    r"(?:^|[.!?;:]\s*)(?:pick|choose|take|grab|go for|avoid|stick with)\s",
 )
-ADVICE_PHRASES = (
-    "you should", "you must", "you need to", "best choice", "recommend",
-    "i recommend", "choose", "go with", "ought to", "make sure",
+JUDGMENT_CONSTRUCTIONS = (
+    r"\b(?:is|are|was|were|seems|looks) (?:a |the )?(?:mistake|error|bad idea|good idea)\b",
+    r"\b(?:is|are|was|were) (?:foolish|stupid|irrational|reckless|careless|unwise|naive|shortsighted)\b",
+    r"\b(?:others|the rest|the other (?:one|option))\s+(?:are|is)\s+(?:a |the )?"
+    r"(?:mistake|wrong|worse|better|foolish|poor|weak)\b",
+    r"\b(?:a |the )?(?:bad|poor|weak|flawed|obvious) (?:choice|option|idea|pick|decision|move)\b",
+    r"\b(?:better|worse|best|worst) (?:choice|option|pick|decision|answer|fit)\b",
+    r"\bwould be (?:a )?(?:mistake|error|foolish|unwise|smart|wise|reckless)\b",
+    r"\b(?:is|was) the (?:right|wrong|smart|wise|foolish|obvious) (?:thing|move|call|choice)\b",
+    r"\b(?:good|bad) (?:decision|call|move)\b",
 )
-_JUDGMENT = re.compile(r"\b(" + "|".join(JUDGMENT_WORDS) + r")\b", re.IGNORECASE)
-_ADVICE = re.compile(r"\b(" + "|".join(ADVICE_PHRASES) + r")\b", re.IGNORECASE)
+_ADVICE = tuple(re.compile(item, re.IGNORECASE) for item in ADVICE_CONSTRUCTIONS)
+_JUDGMENT = tuple(re.compile(item, re.IGNORECASE) for item in JUDGMENT_CONSTRUCTIONS)
+_SPACE = re.compile(r"\s+")
 _CITATION = re.compile(r"\[([A-Z]{1,2}\d{1,2})\]")
 _DIGIT = re.compile(r"\d")
 _TRAIT_ID = re.compile(r"\bT0[1-6]\b", re.IGNORECASE)
@@ -85,6 +107,42 @@ def _error(messages: list[str]) -> RankerOutputError:
     return RankerOutputError(messages)
 
 
+def _squash(text: str) -> str:
+    return _SPACE.sub(" ", text).strip().casefold()
+
+
+def _wording_sources(
+    payload: Mapping[str, Any], citations: Sequence[str], options: Mapping[str, str]
+) -> list[str]:
+    """The words this sentence is allowed to reuse: options and cited evidence."""
+    sources = list(options)
+    by_id = {
+        str(item.get("id")): str(item.get("text") or item.get("sentence") or "")
+        for item in (
+            list(payload.get("tendencies") or ())
+            + list(payload.get("similar_decisions") or ())
+            + list(payload.get("session_evidence") or ())
+        )
+    }
+    sources.extend(by_id[citation] for citation in citations if citation in by_id)
+    return [_squash(source) for source in sources if source]
+
+
+def _first_hit(
+    patterns: Sequence[re.Pattern[str]], text: str, sources: Sequence[str]
+) -> str | None:
+    """The first construction that is not the person's own wording."""
+    for pattern in patterns:
+        match = pattern.search(text)
+        if match is None:
+            continue
+        phrase = _squash(match.group(0).lstrip(".!?;: "))
+        if any(phrase and phrase in source for source in sources):
+            continue
+        return phrase
+    return None
+
+
 def validate_ranking(
     raw_text: str, *, options: Sequence[str], payload: Mapping[str, Any]
 ) -> tuple[dict[str, Any], ...]:
@@ -135,15 +193,17 @@ def validate_ranking(
             problems.append(
                 f"{label} must rank on the session's own sentences only when there is no history"
             )
-        if _JUDGMENT.search(justification):
-            word = _JUDGMENT.search(justification).group(1).lower()
-            problems.append(f"{label} uses judgment language: {word!r}")
-        if _ADVICE.search(justification):
-            phrase = _ADVICE.search(justification).group(1).lower()
-            problems.append(f"{label} gives advice: {phrase!r}")
         # Citations carry digits in their ids ([TD1], [D2]); only the prose
-        # around them is checked, so a legal citation is not read as a number.
+        # around them is checked, so a legal citation is not read as a number
+        # and an id inside a citation is not read as a judgment source.
         prose = _CITATION.sub(" ", justification)
+        sources = _wording_sources(payload, citations, canonical)
+        phrase = _first_hit(_JUDGMENT, prose, sources)
+        if phrase is not None:
+            problems.append(f"{label} uses judgment language: {phrase!r}")
+        phrase = _first_hit(_ADVICE, prose, sources)
+        if phrase is not None:
+            problems.append(f"{label} gives advice: {phrase!r}")
         if _DIGIT.search(prose) or _TRAIT_ID.search(prose):
             problems.append(f"{label} must not use numbers or trait ids")
         sentences = [

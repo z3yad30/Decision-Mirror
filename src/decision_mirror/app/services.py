@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -691,8 +692,10 @@ def _advice_payload_for(
     )
 
 
-def _advise(user_id: str, session: DecisionRecord) -> AdviceResponse:
-    """Ask the advisor for one reading of this session."""
+def _advise(
+    user_id: str, session: DecisionRecord
+) -> tuple[AdviceResponse, str | None, str | None]:
+    """Ask the advisor for one reading of this session, and rank the options."""
     if not session.options:
         raise ValueError("The session has no options to advise on")
     store = _service_store()
@@ -708,21 +711,55 @@ def _advise(user_id: str, session: DecisionRecord) -> AdviceResponse:
         }
         relevant = [item for item in found if item.decision_id in owned]
         advice = _advisor.advise(session, profile, relevant)
-        # The Ranker works from the same evidence the reading was built from,
-        # so the two cannot disagree about what was sent (Stage 4.3).
-        payload = _advice_payload_for(session, profile, relevant, store)
-        ranking = _ranker.rank(session, list(session.options or []), payload)
-        ranked = [RankedOption(**item) for item in ranking]
-        return advice.model_copy(
-            update={
-                "ranked_options": ranked,
-                "basis": _advice_basis(user_id),
-            }
-        )
     except RoleUnavailableError:
         raise
     except Exception as error:
         raise RoleUnavailableError("The advisor is unavailable; retry") from error
+    # The Ranker works from the same evidence the reading was built from, so
+    # the two cannot disagree about what was sent (Stage 4.3). Its failure does
+    # not lose the reading: the reading is kept with an empty ranking and an
+    # explicit status, and the ranking is retried on a later request (4B.1).
+    payload = _advice_payload_for(session, profile, relevant, store)
+    ranked, status, version, sha256 = _rank(session, payload)
+    return (
+        advice.model_copy(
+            update={
+                "ranked_options": ranked,
+                "ranking_status": status,
+                "basis": _advice_basis(user_id),
+            }
+        ),
+        version,
+        sha256,
+    )
+
+
+def _rank(
+    session: DecisionRecord, payload: dict
+) -> tuple[list[RankedOption], str, str | None, str | None]:
+    """Rank the options, or report that the ranking is not available yet.
+
+    Returns the ranking, its status, and the prompt version and hash the
+    ranking was made with (both None when no ranking was produced).
+    """
+    try:
+        ranking = _ranker.rank(session, list(session.options or []), payload)
+        ranked = [RankedOption(**item) for item in ranking]
+    except Exception as error:  # a bad reply, a timeout, a missing key
+        logger.warning(
+            "The ranking for session %s could not be produced: %s",
+            session.session_id,
+            error,
+        )
+        return [], "failed", None, None
+    if not ranked:
+        return [], "failed", None, None
+    return (
+        ranked,
+        "ranked",
+        getattr(_ranker, "prompt_version", None),
+        getattr(_ranker, "prompt_sha256", None),
+    )
 
 
 def _advice_text(advice: AdviceResponse) -> str:
@@ -732,7 +769,7 @@ def _advice_text(advice: AdviceResponse) -> str:
 
 def _store_assistant_message(
     user_id: str, session_id: str, text: str
-) -> ChatMessage:
+) -> tuple[ChatMessage, str]:
     store = _service_store()
     history = store.list_chat_messages(user_id, session_id)
     at = _clock().replace(microsecond=0)
@@ -742,21 +779,22 @@ def _store_assistant_message(
             datetime.fromisoformat(history[-1]["created_at"].replace("Z", "+00:00")),
         )
     sequence = len(history)
+    message_id = f"msg-{sequence:06d}-{uuid4().hex[:12]}"
     store.append_chat_message(
         user_id,
         session_id,
-        f"msg-{sequence:06d}-{uuid4().hex[:12]}",
+        message_id,
         "system",
         text,
         at.isoformat(),
     )
-    return ChatMessage(role="system", text=text, created_at=at)
+    return ChatMessage(role="system", text=text, created_at=at), message_id
 
 
 def _stored_reading(
     user_id: str, session: DecisionRecord, history: list[dict]
-) -> AdviceResponse | None:
-    """The reading already in the conversation, if the last message is one.
+) -> tuple[AdviceResponse, str] | None:
+    """The reading already in the conversation, and the message holding it.
 
     A second request for the same turn (a double click, a retried POST, two
     views asking at once) must not add a second reading or a different one.
@@ -767,13 +805,24 @@ def _stored_reading(
     if last["role"] != "system" or not last["text"].startswith(ADVICE_OPENING):
         return None
     body = last["text"][len(ADVICE_OPENING):].strip()
-    pattern, _, tension = body.partition("\n\n")
-    return AdviceResponse(
-        pattern=pattern.strip(),
-        tension=tension.strip(),
-        options=list(session.options or []),
-        ranked_options=[],
-        basis=_advice_basis(user_id),
+    # The tension is the last paragraph; the pattern itself holds two of them.
+    pattern, _, tension = body.rpartition("\n\n")
+    stored = _service_store().get_advice_ranking(user_id, last["message_id"])
+    ranked: list[RankedOption] = []
+    status = "failed"
+    if stored is not None:
+        status = stored["status"]
+        ranked = [RankedOption(**item) for item in json.loads(stored["ranking_json"])]
+    return (
+        AdviceResponse(
+            pattern=pattern.strip(),
+            tension=tension.strip(),
+            options=list(session.options or []),
+            ranked_options=ranked,
+            ranking_status=status,
+            basis=_advice_basis(user_id),
+        ),
+        last["message_id"],
     )
 
 
@@ -781,16 +830,70 @@ def get_advice(user_id: str, session_id: str) -> AdviceResponse:
     """Give the session one reading and put it in the conversation.
 
     One reading per turn: while the last message is still that reading, the
-    stored one is returned instead of asking the model for another.
+    stored one is returned instead of asking the model for another. When that
+    reading has no ranking, only the ranking is asked for again (4B.1).
     """
     session = _find_session(user_id, session_id)
     history = _service_store().list_chat_messages(user_id, session_id)
     existing = _stored_reading(user_id, session, history)
     if existing is not None:
-        return existing
-    advice = _advise(user_id, session)
-    _store_assistant_message(user_id, session_id, _advice_text(advice))
+        advice, message_id = existing
+        if advice.ranking_status == "ranked":
+            return advice
+        return _rank_stored_reading(user_id, session, advice, message_id)
+    advice, version, sha256 = _advise(user_id, session)
+    _message, message_id = _store_assistant_message(
+        user_id, session_id, _advice_text(advice)
+    )
+    _store_ranking(user_id, session_id, message_id, advice, version, sha256)
     return advice
+
+
+def _store_ranking(
+    user_id: str,
+    session_id: str,
+    message_id: str,
+    advice: AdviceResponse,
+    prompt_version: str | None = None,
+    prompt_sha256: str | None = None,
+) -> None:
+    """Keep the ranking with the reading it belongs to."""
+    _service_store().save_advice_ranking(
+        user_id,
+        session_id,
+        message_id,
+        advice.ranking_status,
+        json.dumps([item.model_dump() for item in advice.ranked_options]),
+        prompt_version,
+        prompt_sha256,
+        _clock().isoformat(),
+    )
+
+
+def _rank_stored_reading(
+    user_id: str,
+    session: DecisionRecord,
+    advice: AdviceResponse,
+    message_id: str,
+) -> AdviceResponse:
+    """Ask the Ranker again for a reading that is already in the conversation."""
+    store = _service_store()
+    profile = _compute_profile(store.list_user_observations(user_id), _settings)
+    finder = _find_relevant or _default_find_relevant
+    found = finder(user_id, session.context_paragraph or "", _RELEVANT_DECISIONS)
+    owned = {
+        item.decision_id
+        for item in store.list_sessions(user_id)
+        if item.status == SessionStatus.APPROVED
+    }
+    relevant = [item for item in found if item.decision_id in owned]
+    payload = _advice_payload_for(session, profile, relevant, store)
+    ranked, status, version, sha256 = _rank(session, payload)
+    updated = advice.model_copy(
+        update={"ranked_options": ranked, "ranking_status": status}
+    )
+    _store_ranking(user_id, session.session_id, message_id, updated, version, sha256)
+    return updated
 
 
 def approve(

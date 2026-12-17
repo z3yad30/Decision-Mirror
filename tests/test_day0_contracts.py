@@ -101,6 +101,7 @@ def test_advice_response_ranks_every_option_once():
         "pattern": "Growth is important.",
         "tension": "Time is limited.",
         "options": ["Accept", "Decline"],
+        "ranking_status": "ranked",
         "ranked_options": [
             {"option": "Accept", "rank": 1, "justification": "Supports growth."},
             {"option": "Decline", "rank": 2, "justification": "Preserves time."},

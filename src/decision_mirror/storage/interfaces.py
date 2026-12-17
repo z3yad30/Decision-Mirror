@@ -88,6 +88,26 @@ class ChatMessageRepository(ABC):
     def list_chat_messages(self, user_id: str, session_id: str) -> list[dict]:
         pass
 
+    @abstractmethod
+    def save_advice_ranking(
+        self,
+        user_id: str,
+        session_id: str,
+        message_id: str,
+        status: str,
+        ranking_json: str,
+        prompt_version: str | None,
+        prompt_sha256: str | None,
+        updated_at: str,
+    ) -> None:
+        """Keep the ranking that belongs to one reading message."""
+        pass
+
+    @abstractmethod
+    def get_advice_ranking(self, user_id: str, message_id: str) -> dict | None:
+        """The ranking stored for a reading message, if there is one."""
+        pass
+
 
 class ObservationRepository(ABC):
     @abstractmethod

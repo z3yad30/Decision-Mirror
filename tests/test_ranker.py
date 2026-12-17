@@ -425,13 +425,139 @@ def test_the_endpoint_returns_the_ranking_after_the_reading(client):
     assert cited and cited == set(resolved)
 
 
-def test_an_unusable_ranking_is_a_503_and_nothing_is_stored(client):
-    api.set_runtime(_runtime([ADVICE, "not json", "still not json"]))
+def test_a_failing_ranker_keeps_the_reading_and_says_the_ranking_failed(client):
+    chat = FakeChatClient([ADVICE, "not json", "still not json"])
+    api.set_runtime(_runtime(chat))
     headers, session_id = _signed_in_session(client)
 
     response = client.post(f"/sessions/{session_id}/advice", headers=headers)
 
-    assert response.status_code == 503
-    assert "Retry-After" in response.headers
+    assert response.status_code == 200, response.text
+    body = response.json()
+    # The reading is kept and returned; only the ranking is missing.
+    assert body["pattern"].strip() and body["tension"].strip()
+    assert body["ranked_options"] == []
+    assert body["ranking_status"] == "failed"
     detail = client.get(f"/sessions/{session_id}", headers=headers).json()
-    assert detail["saved_chat"] == []
+    assert [message["role"] for message in detail["saved_chat"]] == ["system"]
+
+
+def test_the_ranking_is_retried_without_asking_for_a_second_reading(client):
+    from tests.ranker_support import ranking_reply
+
+    chat = FakeChatClient([ADVICE, "not json", "still not json", ranking_reply])
+    api.set_runtime(_runtime(chat))
+    headers, session_id = _signed_in_session(client)
+    first = client.post(f"/sessions/{session_id}/advice", headers=headers).json()
+    assert first["ranking_status"] == "failed"
+
+    second = client.post(f"/sessions/{session_id}/advice", headers=headers)
+
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["ranking_status"] == "ranked"
+    assert [item["option"] for item in body["ranked_options"]] == OPTIONS
+    # The reading is the same one, and no second reading was written.
+    assert body["pattern"] == first["pattern"] and body["tension"] == first["tension"]
+    detail = client.get(f"/sessions/{session_id}", headers=headers).json()
+    assert [message["role"] for message in detail["saved_chat"]] == ["system"]
+    # The retry asked the Ranker only: its payload carries no conversation.
+    assert "chat" not in json.loads(chat.calls[-1]["messages"][1]["content"])
+
+
+def test_a_failed_retry_leaves_the_reading_unranked_and_stored_once(client):
+    chat = FakeChatClient([ADVICE, "not json", "still not json", "still not json"])
+    api.set_runtime(_runtime(chat))
+    headers, session_id = _signed_in_session(client)
+    client.post(f"/sessions/{session_id}/advice", headers=headers)
+
+    second = client.post(f"/sessions/{session_id}/advice", headers=headers)
+
+    assert second.status_code == 200, second.text
+    assert second.json()["ranking_status"] == "failed"
+    assert second.json()["ranked_options"] == []
+    detail = client.get(f"/sessions/{session_id}", headers=headers).json()
+    assert len(detail["saved_chat"]) == 1
+
+
+# ------------------------------------------------- wording: constructions
+def _problems(justification: str, *, option: str = "Bank job", evidence: str = "") -> list[str]:
+    """What the validator says about one justification in a two-option reply."""
+    thin = payload(
+        session_evidence=[{"id": "E1", "text": evidence or "The bank pays well."}]
+    )
+    thin["tendencies"][0]["sentence"] = evidence or "You keep the monthly cost steady."
+    raw = reply(
+        entry(option, 1, justification),
+        entry("Startup job", 2, "This strains against the same worry [TD1]."),
+    )
+    try:
+        validate_ranking(raw, options=[option, "Startup job"], payload=thin)
+    except RankerOutputError as error:
+        return list(error.errors)
+    return []
+
+
+ACCEPTED = [
+    # The six the checks used to get wrong, in the direction of wrongly
+    # rejecting: the person's own vocabulary and plain descriptions.
+    "You need a place right now, and this one is ready [E1].",
+    "The wish to choose month by month fits what you said [E1].",
+    "This leaves you better able to leave early [E1].",
+    "Take-home pay matters here, and this keeps it steady [TD1].",
+    # Ordinary descriptions of fit and strain.
+    "It keeps the monthly cost steady, as you described [TD1].",
+    "This fits the pattern of finishing what you started [D1].",
+    "Choosing this one keeps the commitment where it is [E1].",
+    "This strains against the worry about a long contract [E1].",
+    "It matches the decision to keep the room small [D1].",
+    "You said the family likes it, and this keeps that [E1].",
+    "This asks less of your savings each month [TD1].",
+    "The option you described leaves the year open [E1].",
+]
+
+REJECTED = [
+    # The six the checks used to get wrong, in the direction of wrongly
+    # accepting: an order, advice, and a grade.
+    ("Pick this one, the cost stays steady [E1].", "gives advice"),
+    ("You would be wise to take this one [E1].", "gives advice"),
+    ("The others are a mistake against this evidence [E1].", "judgment language"),
+    # The constructions the document names.
+    ("You should take this one for the cost [TD1].", "gives advice"),
+    ("You must keep the commitment short here [TD1].", "gives advice"),
+    ("You need to keep the commitment short [TD1].", "gives advice"),
+    ("I recommend this one for the cost [TD1].", "gives advice"),
+    ("This is the best choice for the month [TD1].", "gives advice"),
+    ("Go with this one to keep the cost steady [TD1].", "gives advice"),
+    ("Choose the bank job and keep the cost steady [TD1].", "gives advice"),
+    ("Make sure the cost stays steady here [TD1].", "gives advice"),
+    ("This is the better fit for what you said [TD1].", "judgment language"),
+    ("This is a poor option for the cost you named [TD1].", "judgment language"),
+    ("This is a mistake given the cost you named [TD1].", "judgment language"),
+    ("This was the right thing to do with the money [TD1].", "judgment language"),
+]
+
+
+@pytest.mark.parametrize("justification", ACCEPTED)
+def test_plain_description_and_the_persons_own_words_are_accepted(justification):
+    assert _problems(justification) == []
+
+
+@pytest.mark.parametrize(("justification", "expected"), REJECTED)
+def test_an_order_advice_or_a_grade_is_refused(justification, expected):
+    problems = _problems(justification)
+    assert any(expected in problem for problem in problems), problems
+
+
+def test_words_taken_from_the_option_text_are_not_advice():
+    """An option can be phrased as an order; quoting it is not giving one."""
+    option = "You should take this one and keep the cost steady"
+    assert _problems(f"This repeats the option you wrote: {option} [TD1].", option=option) == []
+
+
+def test_words_taken_from_the_cited_evidence_are_not_judgment():
+    evidence = "I am better able to leave early if the contract is short."
+    assert _problems(
+        "This keeps the contract short, which is how you are better able to leave early [E1].",
+        evidence=evidence,
+    ) == []
