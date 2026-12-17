@@ -94,3 +94,40 @@ def test_each_role_registry_lists_its_own_files_only(role):
     for entry in _entries(role, PROMPTS):
         assert (PROMPTS / role / entry["file"]).is_file(), f"{role}/{entry['file']}"
         assert "/" not in entry["file"] or entry["file"].startswith("legacy/"), entry["file"]
+
+
+def test_no_role_prompt_has_a_carriage_return():
+    # A Windows checkout with autocrlf on would rewrite these files and break
+    # every recorded hash. .gitattributes pins the role folders to LF; this test
+    # catches the case where a file arrived with CR bytes anyway, so the drift
+    # test above can never fail for a reason nobody can see.
+    offenders: list[str] = []
+    for role in ROLES:
+        for entry in _entries(role, PROMPTS):
+            path = PROMPTS / role / entry["file"]
+            if not path.is_file():
+                continue
+            if b"\r" in path.read_bytes():
+                offenders.append(f"{role}/{entry['file']}")
+    assert not offenders, "these role prompts have CR bytes: " + ", ".join(offenders)
+
+
+def test_every_role_prompt_is_pinned_to_lf_in_gitattributes():
+    import subprocess
+
+    attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+    for role in ROLES:
+        assert f"prompts/{role}/** text eol=lf" in attributes, role
+    # The whole folder, so a version added later cannot be missed.
+    for role in ROLES:
+        listed = subprocess.run(
+            ["git", "ls-files", "--eol", f"prompts/{role}"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        ).stdout.splitlines()
+        for line in listed:
+            if not line.strip():
+                continue
+            assert "attr/text eol=lf" in line, line
+            assert "w/crlf" not in line, line
