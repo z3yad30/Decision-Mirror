@@ -159,3 +159,24 @@ def test_the_retry_feedback_names_both_tiers():
     assert "Must be fixed" in retry
     assert "Should be fixed" in retry or "soft" in retry.lower()
     assert result.pattern.startswith("You described")
+
+
+def test_a_session_with_no_conditional_sentence_is_not_refused_for_it():
+    """Review section 7, probe 1: rule 5a is Soft and only applies when parts exist."""
+    from decision_mirror.advisory.advisor import check_advice, reading_inputs
+
+    context = "I have two job offers and both start in March."
+    options = ["Take the first offer", "Take the second offer"]
+    reading = reading_inputs(context=context, options=options, person_words=())
+    assert reading.parts() == ()
+    response, soft = check_advice(
+        CLEAN,
+        options=options,
+        citable_trait_ids=[],
+        citable_decision_ids=[],
+        person_words=(),
+        session_text=[context, *options],
+        reading=reading,
+    )
+    assert response.pattern.startswith("You described")
+    assert not any("no computed part" in item for item in soft)
