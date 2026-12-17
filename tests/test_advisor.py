@@ -196,6 +196,19 @@ def validate(raw: str, *, traits=("T01", "T02", "T03", "T04", "T05", "T06"),
     )
 
 
+def reading(**overrides) -> str:
+    """A valid reading for OPTIONS: two short paragraphs, no ranking."""
+    data = {
+        "pattern": (
+            "The choice sets the monthly cost against how long you stay.\n\n"
+            "The two paths pull in different directions."
+        ),
+        "tension": "Which cost matters more is what the decision rests on.",
+    }
+    data.update(overrides)
+    return json.dumps(data)
+
+
 def run(client_replies, evidence, similar, *, options=OPTIONS, **kwargs):
     profile, t06 = evidence
     client = FakeChatClient(client_replies)
@@ -217,197 +230,62 @@ def reasons(excinfo) -> str:
 
 
 # ================================================================ 1. valid response
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
-def test_valid_response_is_returned_as_the_existing_advice_schema(omar, omar_similar):
-    result, client = run([reply()], omar, omar_similar)
+def test_a_reading_comes_back_as_the_advice_schema(omar, omar_similar):
+    """Stage 4: the advisor writes the reading; the Ranker ranks (4B.1)."""
+    result, client = run([reading()], omar, omar_similar)
     assert isinstance(result, AdviceResponse)
     assert result.options == OPTIONS
-    assert [item.rank for item in result.ranked_options] == [1, 2, 3]
-    assert result.ranked_options[0].option == OPTIONS[1]
-    assert "[T01]" in result.pattern
+    assert result.pattern.strip() and result.tension.strip()
+    # A reading carries no ranking of its own, and says so.
+    assert result.ranked_options == []
+    assert result.ranking_status == "failed"
     assert client.call_count == 1
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
 def test_role_sends_the_prompt_and_only_the_evidence(omar, omar_similar):
-    _, client = run([reply()], omar, omar_similar)
+    """Stage 4.1: the payload is the whitelisted evidence and nothing else."""
+    _, client = run([reading()], omar, omar_similar)
     system, user = client.calls[0]["messages"]
     assert system["role"] == "system" and system["content"] == load_advisor_prompt()[0]
     payload = json.loads(user["content"])
+    assert set(payload) == {
+        "context",
+        "options",
+        "chat",
+        "history",
+        "tendencies",
+        "stability",
+        "similar_decisions",
+        "session_evidence",
+        "candidate_condition",
+        "candidate_raised_option",
+    }
     assert payload["options"] == OPTIONS
     assert payload["context"] == CONTEXT
-    assert payload["citable_ids"]["decisions"] == ["SYN_OMAR_08", "SYN_OMAR_01"]
-    assert payload["citable_ids"]["traits"] == ["T01", "T02", "T03", "T04", "T05", "T06"]
     assert client.calls[0]["temperature"] == 0.0
     assert "user_id" not in user["content"] and "SYN_OMAR\"" not in user["content"]
 
 
 # ================================================================ 2. every option exactly once
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts a ranked option list with per-option justifications")
-def test_every_option_appears_exactly_once_in_the_result(omar, omar_similar):
-    result, _ = run([reply()], omar, omar_similar)
-    names = [item.option for item in result.ranked_options]
-    assert sorted(names) == sorted(OPTIONS)
-    assert len(names) == len(set(names))
-
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts a ranked option list with per-option justifications")
-def test_result_is_ordered_by_rank_even_if_the_reply_is_not(omar, omar_similar):
-    data = json.loads(reply())
-    data["ranked_options"].reverse()
-    result, _ = run([json.dumps(data)], omar, omar_similar)
-    assert [item.rank for item in result.ranked_options] == [1, 2, 3]
 
 
 # ================================================================ 3. skipped option
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts that a skipped option is reported inside a ranking")
-def test_rule_skipped_option_is_rejected():
-    data = json.loads(reply())
-    data["ranked_options"].pop()
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert error.value.failure_type == "semantic_violation"
-    assert "missing from the ranking" in reasons(error)
-    assert OPTIONS[0] in reasons(error)
-
 
 # ================================================================ 4. duplicated option
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts that a duplicated option is reported inside a ranking")
-def test_rule_duplicated_option_is_rejected():
-    data = json.loads(reply())
-    data["ranked_options"][2]["option"] = OPTIONS[1]
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert "appears more than once" in reasons(error)
 
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts a ranked option list with per-option justifications")
-def test_an_option_that_was_not_offered_is_rejected():
-    data = json.loads(reply())
-    data["ranked_options"][2]["option"] = "Move abroad"
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert "was not offered" in reasons(error)
-
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts a ranked option list with per-option justifications")
-@pytest.mark.parametrize("ranks", [[1, 2, 2], [1, 2, 4], [0, 1, 2], [2, 3, 4]])
-def test_ranks_must_run_from_one_without_gaps_or_repeats(ranks):
-    data = json.loads(reply())
-    for entry, rank in zip(data["ranked_options"], ranks):
-        entry["rank"] = rank
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert "ranks must be 1..n" in reasons(error)
 
 
 # ================================================================ 5. unknown trait citation
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
-def test_rule_trait_that_was_not_sent_is_rejected_in_brackets():
-    data = json.loads(reply())
-    data["ranked_options"][0]["justification"] = "Fits the profile [T07]."
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert "unknown evidence: [T07]" in reasons(error)
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts that a trait without a score cannot be cited in the reading")
-def test_a_trait_without_a_score_cannot_be_cited():
-    profile, t06 = _evidence("SYN_OMAR", decisions=None)
-    payload = build_payload(
-        context=CONTEXT, options=OPTIONS, profile=profile, t06=t06,
-        similar=[], history=assess_history(profile, SETTINGS),
-    )
-    assert "T03" in payload["citable_ids"]["traits"]  # Omar has a T03 score
-    # A quiz-only user with a missing trait: the trait is sent as not citable.
-    quiz_profile, quiz_t06 = _evidence("SYN_QUIZ_ONLY")
-    cut = {k: v for k, v in quiz_profile.items() if k != TraitId.T03}
-    payload = build_payload(
-        context=CONTEXT, options=OPTIONS, profile=cut, t06=quiz_t06,
-        similar=[], history=assess_history(cut, SETTINGS),
-    )
-    assert "T03" not in payload["citable_ids"]["traits"]
-    assert payload["profile"]["T03"]["score"] is None
-    data = json.loads(reply())
-    data["ranked_options"][0]["justification"] = "Fits the profile [T03]."
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data), traits=payload["citable_ids"]["traits"])
-    assert "unknown evidence: [T03]" in reasons(error)
-
-
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
-def test_a_bare_trait_id_that_was_not_sent_is_rejected():
-    data = json.loads(reply())
-    data["pattern"] = "Omar's T09 tendency is high [T01]."
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert "unknown trait id: T09" in reasons(error)
 
 
 # ================================================================ 6. unknown decision citation
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
-def test_rule_decision_that_was_not_returned_is_rejected():
-    data = json.loads(reply())
-    data["ranked_options"][1]["justification"] = "Matches what happened in [SYN_OMAR_99]."
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert "unknown evidence: [SYN_OMAR_99]" in reasons(error)
 
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
-def test_text_in_brackets_that_is_not_evidence_is_rejected():
-    data = json.loads(reply())
-    data["tension"] = "Costs are fixed [see notes] while the horizon is short [T02]."
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert "unknown evidence" in reasons(error)
-
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts bracket citations in the reading")
-def test_a_justification_without_any_citation_is_rejected():
-    data = json.loads(reply())
-    data["ranked_options"][0]["justification"] = "It fits the stated tendencies."
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert "cites no evidence" in reasons(error)
 
 
 # ================================================================ 7. judgment language
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: fixture is the one-paragraph, citation-bearing reply the redesign replaces")
-@pytest.mark.parametrize("word", ["good", "bad", "irrational", "inconsistent"])
-@pytest.mark.parametrize("place", ["pattern", "tension", "justification"])
-def test_rule_judgment_language_is_rejected(word, place):
-    data = json.loads(reply())
-    sentence = f"This is a {word} choice [T01]."
-    if place == "justification":
-        data["ranked_options"][0]["justification"] = sentence
-    else:
-        data[place] = sentence
-    with pytest.raises(AdvisorOutputError) as error:
-        validate(json.dumps(data))
-    assert error.value.failure_type == "semantic_violation"
-    assert f"judgment language: {word!r}" in reasons(error)
 
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: fixture is the one-paragraph, citation-bearing reply the redesign replaces")
-def test_judgment_words_are_matched_in_any_case_but_not_inside_other_words():
-    data = json.loads(reply())
-    data["tension"] = "The plan is BAD for the horizon [T02]."
-    with pytest.raises(AdvisorOutputError):
-        validate(json.dumps(data))
-    data["tension"] = "The goodwill clause and a badge fee [T02] are neutral facts, and consistency [T06] is stable."
-    assert validate(json.dumps(data)).tension.startswith("The goodwill")
-
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts bracket citations in the reading")
-def test_a_citation_id_that_contains_a_judgment_word_is_not_flagged():
-    raw = reply()
-    result = validate(raw, decisions=("SYN_OMAR_08", "SYN_OMAR_01"))
-    assert result
-    data = json.loads(raw)
-    data["ranked_options"][0]["justification"] = "Echoes [good-1] closely."
-    assert validate(json.dumps(data), decisions=("SYN_OMAR_08", "SYN_OMAR_01", "good-1"))
 
 
 # ================================================================ 8. malformed JSON
@@ -438,20 +316,7 @@ def test_json_that_is_not_an_object_is_rejected(raw):
 
 
 # ================================================================ 9. missing fields and structure
-@pytest.mark.parametrize(
-    "field",
-    [
-        "pattern",
-        "tension",
-        pytest.param(
-            "ranked_options",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="P0-4 replaced in Stage 4: asserts the ranked reply schema",
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("field", ["pattern", "tension"])
 def test_rule_missing_required_field_is_rejected(field):
     data = json.loads(reply())
     del data[field]
@@ -501,20 +366,6 @@ def test_unexpected_fields_and_wrong_types_are_rejected():
 # ================================================================ 10. empty retrieval
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts that an empty retrieval still ranks every option")
-def test_empty_retrieval_without_the_sentence_is_rejected(omar):
-    raw = reply(
-        pattern="The profile points to short commitments [T01].",
-        ranked_options=[
-            {"option": OPTIONS[1], "rank": 1, "justification": "Fits [T01]."},
-            {"option": OPTIONS[2], "rank": 2, "justification": "Fits [T02]."},
-            {"option": OPTIONS[0], "rank": 3, "justification": "Fits [T02]."},
-        ],
-    )
-    with pytest.raises(AdvisorOutputError) as error:
-        run([raw], omar, [], max_attempts=1)
-    assert "pattern must contain this sentence exactly" in reasons(error)
-
 
 
 
@@ -563,21 +414,6 @@ def test_the_limit_is_the_project_t06_minimum_not_a_new_number():
 
 
 # ================================================================ 13. no invented citations
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts bracket citations in the reading")
-def test_every_citation_in_a_returned_advice_was_sent(omar, omar_similar):
-    result, client = run([reply()], omar, omar_similar)
-    payload = json.loads(client.calls[0]["messages"][1]["content"])
-    allowed = set(payload["citable_ids"]["traits"]) | set(payload["citable_ids"]["decisions"])
-    texts = [result.pattern, result.tension, *(i.justification for i in result.ranked_options)]
-    cited = {
-        token.strip()
-        for text in texts
-        for chunk in advisor._BRACKET_RE.findall(text)
-        for token in advisor._TOKEN_SPLIT_RE.split(chunk)
-        if token.strip()
-    }
-    assert cited and cited <= allowed
-
 
 def test_an_invented_citation_never_reaches_the_caller(omar, omar_similar):
     data = json.loads(reply())
@@ -590,27 +426,8 @@ def test_an_invented_citation_never_reaches_the_caller(omar, omar_similar):
 
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
-def test_a_decision_that_c3_did_not_return_cannot_be_used_as_an_example(omar, omar_similar):
-    data = json.loads(reply())
-    data["ranked_options"][2]["justification"] = "Unlike [SYN_OMAR_06] this commits for a year."
-    with pytest.raises(AdvisorOutputError) as error:
-        run([json.dumps(data)], omar, omar_similar, max_attempts=1)
-    assert "unknown evidence: [SYN_OMAR_06]" in reasons(error)
-
 
 # ================================================================ failure handling
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
-def test_an_invalid_reply_is_retried_once_with_the_reasons(omar, omar_similar):
-    bad = json.loads(reply())
-    bad["tension"] = "A bad plan [T02]."
-    result, client = run([json.dumps(bad), reply()], omar, omar_similar)
-    assert client.call_count == 2
-    retry = client.calls[1]["messages"]
-    assert [m["role"] for m in retry] == ["system", "user", "assistant", "user"]
-    assert "judgment language: 'bad'" in retry[-1]["content"]
-    assert result.tension.startswith("Self-consistency")
-
 
 def test_two_invalid_replies_raise_and_nothing_is_returned(omar, omar_similar):
     data = json.loads(reply())
@@ -747,66 +564,6 @@ def test_advise_takes_no_store_and_runs_no_sql():
 
     assert not {"store", "embedder", "connection"} & set(inspect.signature(advise).parameters)
 
-
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: fixture asserts the ranked reply the reading no longer returns")
-def test_running_the_advisor_changes_nothing_in_storage_and_runs_no_sql():
-    store = SQLiteStore(":memory:")
-    try:
-        user = _user("SYN_OMAR")
-        store.create_user("SYN_OMAR", "2026-12-04T00:00:00Z")
-        for decision in user["decisions"]:
-            store.create_session(
-                user_id="SYN_OMAR",
-                decision_id=decision["id"],
-                session_id=f"session-{decision['id']}",
-                decision_text=decision["description"],
-                decision_date=decision["date"],
-                approval_date=decision["date"],
-                status="approved",
-                advisor_top_choice=None,
-                retry_flag=False,
-                synthetic=True,
-            )
-        embedder = FakeEmbedder(dim=4096)  # large, so word-hash collisions stay rare
-        # C3 is used exactly as it is: keyword store and embedder, default threshold.
-        similar = find_relevant(
-            "SYN_OMAR",
-            "I shared a workroom to keep the recurring monthly cost manageable.",
-            3,
-            store=store,
-            embedder=embedder,
-        )
-        assert similar and similar[0].decision_id == "SYN_OMAR_08"
-        assert similar[0].similarity == pytest.approx(1.0)
-
-        def snapshot():
-            return (
-                store.list_sessions("SYN_OMAR"),
-                store.get_embeddings("SYN_OMAR", embedder.model_version),
-                store.list_user_observations("SYN_OMAR"),
-                store.list_quiz_responses("SYN_OMAR"),
-                store.list_chat_messages("SYN_OMAR", "session-SYN_OMAR_08"),
-            )
-
-        before = snapshot()
-        statements: list[str] = []
-        store.connection.set_trace_callback(statements.append)
-        omar = _evidence("SYN_OMAR")
-        raw = reply(
-            pattern="One similar decision chose a shared room for monthly cost [SYN_OMAR_08] and risk tolerance is low [T01].",
-            ranked_options=[
-                {"option": OPTIONS[1], "rank": 1, "justification": "Month to month fits [SYN_OMAR_08]."},
-                {"option": OPTIONS[2], "rank": 2, "justification": "No commitment fits [T01]."},
-                {"option": OPTIONS[0], "rank": 3, "justification": "A fixed term fits less [T02]."},
-            ],
-        )
-        result, _ = run([raw], omar, similar)
-        store.connection.set_trace_callback(None)
-        assert statements == []
-        assert snapshot() == before
-        assert result.ranked_options[0].rank == 1
-    finally:
-        store.close()
 
 
 def test_an_unrelated_context_gives_c3_an_empty_list_and_the_advisor_handles_it():
