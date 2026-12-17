@@ -122,3 +122,48 @@ def test_the_summary_matches_compute_profile_for_the_same_observations():
     profile = compute_profile(observations(), SETTINGS)
     assert summary["T01"]["status"] == profile["T01"].status
     assert summary["T01"]["n_decision"] == profile["T01"].n_decision
+
+
+def test_a_transcript_shows_the_coverage_steering_the_questions():
+    """Stage 3 'done when': a fake-client transcript where the summary steers."""
+    from decision_mirror.common.models import Source as _Source
+
+    rows = [
+        TraitObservation(
+            trait_id="T01",
+            score=0.2,
+            confidence=0.8,
+            evidence=["Synthetic"],
+            context_notes="Synthetic observation.",
+            source=_Source.DECISION,
+        )
+    ]
+    first = json.dumps({"action": "ask", "question": "What would the money change for you?"})
+    second = json.dumps({"action": "ask", "question": "How do you weigh the time it takes?"})
+    client = FakeChatClient([first, second])
+    role = ChatElicitation(client, Store(rows), Finder([]), settings=SETTINGS)
+
+    record = session()
+    chat: list[dict] = []
+    turn = role.next_turn(record, chat)
+    assert turn.text == "What would the money change for you?"
+    chat.extend(
+        [
+            {"role": "system", "text": turn.text},
+            {"role": "user", "text": "It would make the month tighter."},
+        ]
+    )
+    turn = role.next_turn(record, chat)
+    assert turn.text == "How do you weigh the time it takes?"
+
+    first_payload = json.loads(client.calls[0]["messages"][1]["content"])
+    second_payload = json.loads(client.calls[1]["messages"][1]["content"])
+    # the areas with no evidence are marked thin, and the one with evidence is not
+    statuses = {area["status"] for area in first_payload["profile_summary"].values()}
+    assert "sufficient" in statuses  # the area the evidence covers
+    assert "insufficient" in statuses  # the areas it does not
+    # the second turn carries the answer the person just gave
+    assert any(
+        message.get("text") == "It would make the month tighter."
+        for message in second_payload["chat"]
+    )
