@@ -26,6 +26,7 @@ from typing import Any, Literal, TypedDict
 
 from decision_mirror.advisory.prompt_registry import LoadedPrompt, load_prompt
 from decision_mirror.common.json_reply import loads_object
+from decision_mirror.advisory.constants import ADVICE_OPENING
 from decision_mirror.common.llm import ChatClient, Message
 
 # Same normalization the extraction grounding check uses (whitespace, curly
@@ -287,6 +288,25 @@ def _call_with_retries(
 # --- next_turn -------------------------------------------------------------------
 
 
+def questions_in_round(chat: Sequence[Any]) -> int:
+    """How many questions the assistant has asked since the last reading.
+
+    A round starts after the reading: the reading and a closing line are not
+    questions, so they do not spend the budget.
+    """
+    asked = 0
+    for turn in chat:
+        if _turn_role(turn) == "user":
+            continue
+        text = _turn_text(turn).strip()
+        if text.startswith(ADVICE_OPENING):
+            asked = 0
+            continue
+        if text.endswith("?"):
+            asked += 1
+    return asked
+
+
 def next_turn(
     client: ChatClient,
     *,
@@ -309,7 +329,7 @@ def next_turn(
     """
     prompt = prompt or load_prompt("elicitation")
     has_user_message = bool(_user_texts(chat))
-    asked = sum(1 for turn in chat if _turn_role(turn) != "user")
+    asked = questions_in_round(chat)
     wrap_up = has_user_message and asked >= max_questions
 
     def validate(raw: str) -> NextTurn:

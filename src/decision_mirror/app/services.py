@@ -8,7 +8,7 @@ from typing import Any, Callable, Protocol
 from uuid import uuid4
 
 from decision_mirror.advisory import describer as describer_role
-from decision_mirror.advisory.elicitation import MAX_QUESTIONS
+from decision_mirror.advisory.constants import ADVICE_OPENING
 from decision_mirror.common.language import require_english
 from decision_mirror.common.config import Settings
 from decision_mirror.common.models import (
@@ -69,7 +69,6 @@ from decision_mirror.sessions.state import apply_event, is_reminder_due
 
 # The reading opens the way the use case does. Everything after that opening is
 # the person's own material, so no sentence of the reading is boilerplate.
-ADVICE_OPENING = "Here's what I'm noticing:"
 
 
 class _ProfileStore(Protocol):
@@ -556,13 +555,8 @@ def send_message(
     history.append(
         {"role": "user", "text": text, "created_at": user_at.isoformat()}
     )
-    # Each reading starts a new round of questions, so the conversation can go
-    # on after the advice instead of stopping at the first budget.
-    readings = sum(
-        1 for message in history if message["text"].startswith(ADVICE_OPENING)
-    )
-    if readings and hasattr(_elicitation, "max_questions"):
-        _elicitation.max_questions = MAX_QUESTIONS * (readings + 1)
+    # Each reading starts a new round of questions. The role derives the budget
+    # from the chat itself (Stage 3, item 3), so nothing is set here.
 
     try:
         turn = _elicitation.next_turn(session, history)

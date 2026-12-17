@@ -128,8 +128,9 @@ class ChatElicitation:
             self._extra["retries"] = retries
         if prompt is not None:
             self._extra["prompt"] = prompt
-        # Raised after a reading so the conversation can carry on with new
-        # questions instead of stopping at the first budget.
+        # An explicit budget for tests or a deliberate shorter conversation.
+        # Left as None, the role derives it from the chat: a round of questions
+        # starts after the last reading (Stage 3, item 3).
         self.max_questions: int | None = None
 
     def next_turn(
