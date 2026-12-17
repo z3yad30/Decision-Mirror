@@ -39,7 +39,6 @@ from decision_mirror.app.schemas import (
     HistoryEntry,
     HistoryPeriod,
     HistoryResponse,
-    LoginRequest,
     OpenSessionRequest,
     ProfileEvidence,
     ProfileEvidenceSource,

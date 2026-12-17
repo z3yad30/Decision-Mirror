@@ -360,3 +360,80 @@ sheet is empty: no live session was run, so there was nothing to rate.
   approved once and adds one decision to the history
 
 Full offline suite after Stage 7: 1382 passed, 0 failed, 0 xfailed, 0 skipped.
+## Stage 8 — line endings, the History screen, and every finding accounted for
+
+### Line endings
+
+`.gitattributes` now pins whole role folders (`prompts/elicitation/**`,
+`prompts/advisor/**`, `prompts/ranker/**`, `prompts/describer/**`) to LF instead of naming single
+files, and `prompts/extraction/extraction_v2.1.md` is checked out with CRLF, which is the form its
+registry hash `7c66c1eb…` was taken from. That hash was never stale: the file in the working tree
+was LF, so the hash of those bytes differed. Re-checking the file out with the attribute in place
+gives the registry hash exactly, with the file and the hash untouched. Two tests hold it: every
+registered role prompt is hashed from its bytes and must have no CR byte, and every role folder
+must carry the LF attribute and show `attr/text eol=lf` in `git ls-files --eol`.
+
+### The History screen
+
+The reading is drawn from the stored reading (`readings[]`): what I noticed, the tension, and the
+options it weighed with the chosen one marked. Citation ids render as small chips instead of raw
+`[E4]` text, the Decision block no longer repeats the context before approval, and the chosen
+option's place is named only when `chosen_rank` is not null.
+
+### Every finding in docs/review/PR54_LLM_review.md
+
+| finding | outcome |
+| --- | --- |
+| P0-1 Advisor rejects almost every session (rule 5a without parts) | fixed, `ad33890` (rule 5a applies only when parts exist) and `01db515` (words instead of numbers) |
+| P0-2 a rejected reading was still shown | fixed, `e73b92f` (Hard/Soft tiers, no reading when a Hard rule fails) and `5a620db` (a person's own quoted words are not judged) |
+| P0-3 the profile is not used by the Advisor | fixed, `01db515` and `0fb3d5a` (plain-language tendencies, quotes, similar decisions) |
+| P0-4 ranking removed while requirements assume it | fixed, `2bffa4e` (Ranker role restored as a separate call), `1d086a5`, `eed9ee2` |
+| P0-5 approval hides a failed extraction | fixed, `b4dcd9d` (approval reports `extraction_ok`/`needs_retry`; the screen says so and offers a retry) |
+| P1-1 assistant turns sent as `system` | fixed, `b4dcd9d` |
+| P1-2 computed parts presented as facts | fixed, `ad33890` (parts only when the regexes find them) and `01db515` (evidence is the person's sentences) |
+| P1-3 the stored reading was split wrongly | fixed, `1d086a5` (readings stored and returned as structure) |
+| P1-4 `advice.basis` did not describe what was used | fixed, `eed9ee2` and `fe6866f` (basis is what was sent, labelled by origin) |
+| P1-5 elicitation never receives profile or similar decisions | fixed, `ffd0520` |
+| P1-6 elicitation validator rejects normal open questions | fixed, `c6fe292` |
+| P1-7 global lock around every request | fixed, `06475ef` (per-request ServiceContext, lock removed) |
+| P1-8 language: English-only never stated | fixed, `105be6b` (a session or message that is not English is refused) and `2b973db` (Arabizi too) |
+| P1-9 Advisor JSON strictness / no JSON mode | fixed, `637bb92` (one tolerant reader) and `381bb10` (JSON mode with a one-retry fallback) |
+| P2 session text star-unpacked into characters | fixed, `b4dcd9d` |
+| P2 question budget counted readings | fixed, `0cd91ca` |
+| P2 consolidation drops the options | fixed, `cba4303` |
+| P2 no prompt version/hash/model stored for the chat roles | fixed, `b4dcd9d` and later stages (every stored message and reading carries them) |
+| P2 the chosen option was never recorded | fixed, `57aeb27` |
+| P2 retrieval used only the first context paragraph | fixed, `ffd0520` |
+| P2 Describer writes one paragraph, FR-21 asks per trait | not fixed: FR-21 left as written; the paragraph is what the screen shows |
+| P2 prompt churn without evaluation | not run: it needs the human review and the real-model run, both cancelled with the quota |
+| 4-1 the reading appears twice, split differently | fixed, `1d086a5`, `48d9745` (the screen draws the stored reading, not a re-split of the text) |
+| 4-2 AdviceCard mislabels its basis; stub badge regexed from text | fixed, `eed9ee2`, `48d9745` |
+| 4-3 errors ignore the server's detail | fixed, `381bb10` (`errorMessage` per status) |
+| 4-4 approve banner unconditional, no retry control | fixed, `b4dcd9d`, `57aeb27` |
+| 4-5 Get Advice enabled before any answer | fixed, `a4dfa48` |
+| 4-6 approve/reject only appears once a reading exists | fixed, `57aeb27` (the approve card carries the choice and the decision is available with or without a ranking) |
+| 4-7 the old AdviceCard stays after a reply | fixed, `a4dfa48` |
+| 4-8 copy contradicts the product | fixed, `57aeb27` (the "choose the option that feels right" line is gone) |
+| D1 ranking | decided by the user: restore it. Done in `2bffa4e` |
+| D2 how the Advisor may speak about the profile | decided: plain-language tendencies and quotes, no numbers or trait names. Done in `01db515` |
+| D3 chosen option | decided: record it. Done in `57aeb27` |
+
+Nothing in the review is missing from this table.
+
+### Read-through for bugs (no model run)
+
+Searched the tree for `TODO`, `FIXME`, `XXX`, a bare `except:`, `except Exception: pass`, unused
+imports, f-string SQL, and any place that logs or returns a key, a token or raw model text.
+
+- No `TODO`, `FIXME` or `XXX` in `src/`, `tests/` or `scripts/`.
+- No bare `except:` anywhere. Every `except Exception` either re-raises as a typed error or is
+  commented with why the page still has to answer (`_backfill_profile_description`, the profile
+  description path, and the role wrappers in `services.py`).
+- No f-string SQL: `tests/test_sql_construction_static.py` enforces it, and the one f-string this
+  work introduced (the Stage 5 migration) was rewritten as literal statements.
+- No key, token or raw model text in a response or a log line: `check_secrets.py` passes, the 503
+  path logs a cause chain of exception types, and the error-path tests assert the model's own text
+  never appears in a response body.
+- Unused imports: six were found and removed (`RankedOption` in `advisor.py` and `roles.py`,
+  `Tendency` in `advisor.py`, `LoginRequest` in `services.py`, `field` in `gateway.py`, `Callable` in
+  `llm.py`). The re-exports in `sessions/__init__.py` are deliberate and stay.

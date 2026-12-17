@@ -27,6 +27,43 @@ neither is configured the assistant answers with an honest "unavailable"
 message. **Your text may be sent to either provider**; the Privacy Notice in
 the app says so, and so does `.env.example`. Do not commit `.env`.
 
+### Provider settings
+
+| variable | what it does |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id, needed for Workers AI |
+| `CLOUDFLARE_API_TOKEN` | token with the Workers AI permission |
+| `CLOUDFLARE_MODEL` | Workers AI model id (default `@cf/openai/gpt-oss-120b`) |
+| `GROQ_API_KEY` | Groq key, the fallback provider |
+| `GROQ_MODEL` | Groq model id (default `openai/gpt-oss-120b`) |
+| `LLM_PROVIDER_ORDER` | the order providers are tried in (default `cloudflare,groq`) |
+| `LLM_PROVIDER_ORDER_<ROLE>` | the order for one role: `EXTRACTION`, `ELICITATION`, `ADVISOR`, `RANKER`, `DESCRIBER` |
+| `LLM_REASONING_EFFORT_<ROLE>` | `low`, `medium` or `high` for one role, when the provider takes it |
+
+`LLM_PROVIDER_ORDER_<ROLE>` wins over `LLM_PROVIDER_ORDER`, which wins over the
+built-in order (extraction tries Groq first; every chat role tries Cloudflare
+first). Set them in the shell on Windows:
+
+```bat
+set LLM_PROVIDER_ORDER=groq,cloudflare
+set LLM_PROVIDER_ORDER_ADVISOR=groq
+set LLM_REASONING_EFFORT_RANKER=high
+```
+
+In PowerShell: `$env:LLM_PROVIDER_ORDER="groq,cloudflare"`. On macOS or Linux:
+`export LLM_PROVIDER_ORDER=groq,cloudflare`.
+
+### When both providers are out of quota
+
+The Cloudflare Workers AI free tier gives **10,000 Neurons per day**, and Groq's
+free tier has its own daily limit. When both are out, the app does not pretend
+to work: the endpoint answers **503** with a plain sentence ("The assistant is
+unavailable; retry"), a `Retry-After: 5` header, and nothing saved. The reading
+step degrades instead of failing: if the ranking cannot be written, the reading
+is still returned with `ranking_status: "failed"`. Quota is not retried
+immediately: the provider rests until the reset time it reports, or until the
+next UTC midnight when it reports none.
+
 The app keeps its SQLite database in `data/database/decision_mirror.sqlite3`.
 The folder is created on first use and `data/database/.gitignore` keeps the
 database files out of git, so a local database never shows up as an untracked

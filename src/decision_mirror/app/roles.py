@@ -27,7 +27,7 @@ from decision_mirror.advisory import advisor as advisor_role
 from decision_mirror.advisory import describer as describer_role
 from decision_mirror.advisory import ranker as ranker_role
 from decision_mirror.advisory import elicitation as chat_elicitation
-from decision_mirror.app.schemas import AdviceResponse, RankedOption
+from decision_mirror.app.schemas import AdviceResponse
 from decision_mirror.common.config import Settings
 from decision_mirror.common.llm import ChatClient
 from decision_mirror.profiling.aggregation import compute_profile

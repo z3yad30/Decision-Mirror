@@ -35,11 +35,11 @@ from typing import Any
 
 from decision_mirror.advisory.labels import label_hits
 from decision_mirror.advisory.prompt_registry import load_prompt
-from decision_mirror.app.schemas import AdviceResponse, RankedOption
+from decision_mirror.app.schemas import AdviceResponse
 from decision_mirror.common.config import Settings
 from decision_mirror.common.config import settings as default_settings
 from decision_mirror.advisory.constants import ADVICE_OPENING
-from decision_mirror.advisory.tendencies import Tendency, build_tendencies
+from decision_mirror.advisory.tendencies import build_tendencies
 from decision_mirror.common.json_reply import loads_object
 from decision_mirror.common.llm import ChatClient, Message
 from decision_mirror.common.models import TraitId
