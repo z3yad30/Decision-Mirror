@@ -1,6 +1,39 @@
 # Decision Mirror
 
-Decision Mirror is a research project for turning decision narratives and onboarding responses into structured, evidence-supported decision traits.
+Decision Mirror is a research project that turns a person's own account of a decision into a
+structured, evidence-supported profile of how they decide, and then reads one decision back to
+them in their own terms: what it noticed, the tension it sees, and how the options they listed
+compare. It never makes the decision for them.
+
+A person signs up, answers a short reflection, and opens a decision: a context paragraph and the
+options they are weighing. The assistant asks questions one at a time, writes a reading when it
+has enough, ranks the options against the evidence it was given, and the person approves or
+rejects. Approval runs the extraction that feeds the profile; the dashboard and the history screen
+show the traits, the evidence behind them, and the decisions that produced them.
+
+Everything the model writes is checked before it reaches the screen: quotes must be the person's
+own words, scores must carry evidence, and a reading that breaks a hard rule is never shown.
+
+## Architecture in a few lines
+
+- **One API** (`src/decision_mirror/app/`) — FastAPI, one router file, a service layer, and
+  Pydantic schemas. Each request gets its own SQLite connection and its own `ServiceContext`
+  (`app/context.py`), so two requests work at the same time.
+- **One gateway for every model call** (`common/gateway.py`) — Cloudflare Workers AI first, Groq
+  as the fallback, a per-role provider order, cooldowns on quota, and a one-retry fallback when a
+  provider refuses JSON mode.
+- **Four roles, four prompts** (`advisory/`) — Elicitation asks, the Advisor writes the reading,
+  the Ranker ranks the options, the Describer writes the profile paragraph. Prompts are versioned
+  files with a registry and a recorded SHA-256.
+- **Extraction** (`extraction/`, `sessions/approval.py`) — approval runs the extraction prompt,
+  validates it, drops any quote that is not verbatim, and stores one observation per trait.
+- **The profile** (`profiling/`) — trait scores from weighted observations, T06 self-consistency,
+  and a written paragraph stored at approval.
+- **The frontend** (`frontend/`) — React and Vite, one screen per step of the journey, with
+  `openapi-typescript` types generated from the API's own schema.
+
+The full walkthrough, with a diagram and the file for each flow, is section 18 of
+[docs/PROJECT_GUIDE.md](./docs/PROJECT_GUIDE.md#18-the-running-application-architecture-and-flows).
 
 ## Setup
 
@@ -26,6 +59,57 @@ A provider whose keys are empty is skipped with one warning at startup; if
 neither is configured the assistant answers with an honest "unavailable"
 message. **Your text may be sent to either provider**; the Privacy Notice in
 the app says so, and so does `.env.example`. Do not commit `.env`.
+
+## Run it from scratch on Windows
+
+Everything below is Windows `cmd` from the repository root. Python 3.10 or newer and Node 18 or
+newer are assumed to be installed.
+
+```bat
+git clone https://github.com/z3yad30/Decision-Mirror.git
+cd Decision-Mirror
+python -m venv .venv
+.venv\Scripts\activate.bat
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip install -e .
+if not exist .env copy .env.example .env
+```
+
+Open `.env` and fill at least one provider (see the table below). Then start the API:
+
+```bat
+.venv\Scripts\activate.bat
+python -m uvicorn decision_mirror.app.api:app --port 8000
+```
+
+There is **no separate migrate step**. The SQLite store creates the schema on first open and
+applies its own migrations to an existing database (`src/decision_mirror/storage/sqlite_store.py`,
+`_create_schema` and `_migrate_schema`). The database lives in
+`data/database/decision_mirror.sqlite3`; set `DM_DATABASE_PATH` to put it elsewhere. Deleting that
+file gives a clean slate.
+
+Then the frontend, in a second window:
+
+```bat
+cd frontend
+npm install
+npm run generate:api
+npm run dev
+```
+
+Open http://localhost:5173. The frontend talks to the API at `http://127.0.0.1:8000` unless
+`VITE_API_BASE_URL` says otherwise; there is no mock fallback, so if the API is down the app says
+so instead of inventing data. `set VITE_USE_MOCK=true` before `npm run dev` runs the screens on
+made-up data, and the app says that too.
+
+Check it is alive:
+
+```bat
+curl http://127.0.0.1:8000/quiz
+```
+
+An unauthenticated `401` is a healthy answer: it means the API is up.
 
 ### Provider settings
 

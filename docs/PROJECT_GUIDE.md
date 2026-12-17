@@ -19,6 +19,7 @@
 15. [Open items and limitations](#15-open-items-and-limitations)
 16. [Task 5 — Profile engine](#16-task-5--profile-engine)
 17. [Day 0 — Application contracts](#17-day-0--application-contracts)
+18. [The running application: architecture and flows](#18-the-running-application-architecture-and-flows)
 
 ## 1. What this repository is
 
@@ -1011,3 +1012,231 @@ pytest -q
 
 The planned model-client retry/backoff module name is
 `src/decision_mirror/common/llm_retry.py`; it is not implemented yet.
+
+## 18. The running application: architecture and flows
+
+This section is about the application itself: how a request moves through the code, what each flow
+does, and which file does it. Every name below is a real file in this repository.
+
+### 18.1 The picture
+
+```mermaid
+flowchart TB
+  subgraph Browser["Browser - frontend/ (React + Vite)"]
+    Intro[Intro] --> SignUp[SignUp] --> Quiz[Quiz] --> NewSession[NewSession]
+    NewSession --> Chat["Chat: questions, reading, approve"]
+    Chat --> Dashboard["Dashboard: profile, traits, evidence"]
+    Chat --> History["History: sessions, readings, choices"]
+  end
+
+  subgraph API["API - src/decision_mirror/app"]
+    Router["api.py: routes and error mapping"]
+    Deps["deps.py: bearer token"]
+    Ctx["context.py: ServiceContext per request"]
+    Svc["services.py: the flows"]
+    Roles["roles.py: ChatElicitation, ChatAdvisor, ChatRanker, ChatDescriber"]
+  end
+
+  subgraph Core["Core - src/decision_mirror"]
+    Elicit["advisory/elicitation.py"]
+    Advice["advisory/advisor.py"]
+    Rank["advisory/ranker.py"]
+    Desc["advisory/describer.py"]
+    Pipe["sessions/approval.py: ApprovalPipeline"]
+    Extract["extraction/: prompt, validation, verbatim"]
+    Prof["profiling/: aggregation, T06, description"]
+  end
+
+  subgraph Infra["Shared"]
+    GW["common/gateway.py: providers, failover, cooldown"]
+    JSON["common/json_reply.py: one tolerant reader"]
+    Store["storage/sqlite_store.py: SQLite, one connection per request"]
+    Embed["retrieval/embedder.py: one model per process"]
+  end
+
+  Browser -- "HTTPS + bearer token" --> Router
+  Router --> Deps --> Ctx --> Svc
+  Svc --> Roles
+  Roles --> Elicit
+  Roles --> Advice
+  Roles --> Rank
+  Roles --> Desc
+  Roles --> GW
+  Roles --> JSON
+  Svc --> Pipe
+  Pipe --> Extract
+  Extract --> Store
+  Svc --> Prof
+  Prof --> Store
+  Svc --> Embed
+  Pipe --> Embed
+  Store --> DB[("SQLite: data/database/decision_mirror.sqlite3")]
+```
+
+### 18.2 The request path
+
+1. `src/decision_mirror/app/api.py` — one FastAPI app. Each route is a thin function: it takes the
+   user id from `app/deps.py` (`get_current_user`, a bearer token checked against the
+   `auth_sessions` table) and hands the call to `app/services.py` through `_call_service`.
+2. `app/api.py`, middleware `_request_scope` — opens a fresh `SQLiteStore` for the request
+   (`app/auth.py`, `open_store`), makes it the request's `ServiceContext` (`app/context.py`), and
+   closes it when the response is done. Two requests in flight therefore share nothing.
+3. `app/services.py` — the flows. It reads its collaborators through the context accessors
+   (`_pipeline()`, `_elicitation_role()`, `_advisor_role()`, `_ranker_role()`, `_describer_role()`,
+   `_finder()`, `_now()`, `_current_settings()`, `_configured_store()`), which fall back to the
+   process defaults outside a request, so scripts and tests work unchanged.
+4. `app/runtime.py` — `Runtime.service_context(store)` builds one request's collaborators;
+   `runtime_from_env()` builds the process runtime from environment variables.
+5. `app/api.py`, `_run_service` — maps the service layer's typed errors onto HTTP: `NotFoundError`
+   404, `ConflictError` and `InvalidTransition` 409, `ChoiceNotAllowedError` 422, other `ValueError`
+   400, `RoleUnavailableError` 503 with `Retry-After`, `NotConfiguredError` 503.
+
+### 18.3 Opening a session
+
+- Screen: `frontend/src/pages/NewSession.tsx` posts the context paragraph and the options.
+- `POST /sessions` → `services.open_session` — validates the context and the options (non-empty,
+  unique) and stores a `pending` session (`storage/sqlite_store.py`, `create_session`).
+- `POST /sessions/{id}/opening` → `services.open_conversation` — if the chat is empty, asks the
+  Elicitation role for the first question and stores it as a `system` message. A reload or a retry
+  returns the stored turn instead of asking again.
+
+### 18.4 The questions
+
+- Screen: `frontend/src/pages/Chat.tsx` posts each answer.
+- `POST /sessions/{id}/messages` → `services.send_message` — refuses a blank or non-English message
+  (`common/language.py`), appends the person's message, then calls `ChatElicitation.next_turn`
+  (`app/roles.py`).
+- `advisory/elicitation.py` builds the prompt from `prompts/elicitation/v0.5.md` and validates the
+  reply: one question mark, no yes/no question, no leading phrasing, every listed option asked
+  about before the closing line. A reply that breaks a rule is retried once and then refused; the
+  endpoint answers 503 and stores nothing.
+- The assistant turn is stored with the prompt version, hash and provider that produced it
+  (`chat_messages`).
+
+### 18.5 The reading
+
+- Screen: the chat screen, `POST /sessions/{id}/advice`.
+- `services.get_advice` — one reading per turn: if the last message is already a reading, the stored
+  one is returned; if that reading has no ranking, only the ranking is asked for again.
+- `_advise` gathers the session, the profile (`profiling/aggregation.py`), the similar past
+  decisions (`RetrievalFinder` in `app/roles.py`, embeddings from `retrieval/embedder.py`) and the
+  computed reading inputs, then calls `ChatAdvisor` → `advisory/advisor.py`.
+- `advisory/advisor.py` — two attempts, each validated in two tiers. **Hard** (judgment words,
+  invented quotes, numbers, trait ids, third person, extra keys) means the reading is never shown;
+  **Soft** (sentence length, restatement, paragraph shape) may degrade. A reading that fails a Hard
+  rule after both attempts raises, and the endpoint answers 503 with nothing stored.
+- The reading and its payload are stored together in one transaction (`advice_readings` and
+  `chat_messages`) by `services._save_reading`.
+
+### 18.6 The ranking
+
+- Same endpoint. `advisory/ranker.py` ranks every option once, each justification citing ids it was
+  sent, with one fit and one strain, from `prompts/ranker/v0.2.md`.
+- Validation: every option once, ranks `1..n`, only ids that were sent, no trait labels, no numbers.
+- A ranking that fails is not fatal: the reading comes back with `ranking_status: "failed"` and no
+  ranked options (`services._rank_for`), and the screen shows the reading without a ranking.
+
+### 18.7 Approval and extraction
+
+- Screen: `frontend/src/pages/Chat.tsx`, the approve card, with the option the person picked or
+  "I have not decided yet".
+- `POST /sessions/{id}/approve` → `services.approve`:
+  1. validate the chosen option against the session's stored options (`_validated_choice`);
+  2. take the per-session approval claim, so a second approval of the same decision waits instead of
+     extracting twice;
+  3. consolidate the decision text from the person's own words (Elicitation), when there is a chat;
+  4. run `sessions/approval.py`, `ApprovalPipeline.approve` — sets the status to `approved`, saves
+     the embedding, and runs the extraction (`_extract`).
+- `extraction/pipeline.py`, `run_item` calls the model through `GatewayExtractionClient`
+  (`extraction/llm_client.py`); `extraction/validation.py`, `classify_response` validates the reply;
+  `extraction/verbatim.py`, `enforce_verbatim` drops any quote the decision text does not contain;
+  the result is stored with one observation per trait (`storage/sqlite_store.py`,
+  `save_extraction_result`).
+- If the extraction fails, the pipeline sets `retry_flag`, stores nothing, and `approve` returns
+  `extraction_ok: false` with `needs_retry: true`. The screen says the decision is saved and the
+  profile has not changed yet, and offers **Try again**, which calls the same endpoint; with no
+  stored result the pipeline runs the extraction again.
+- The ranking agreement is stored with the choice: `chosen_rank` and `chosen_is_top`, both null when
+  the reading was not ranked.
+
+### 18.8 The profile
+
+- Screen: `frontend/src/pages/Dashboard.tsx`, `GET /profile`.
+- `services.get_profile` — computes each trait from the stored observations
+  (`profiling/aggregation.py`, weighted by source and confidence), computes T06
+  (`profiling/self_consistency.py`), and returns the stored paragraph. The paragraph is written at
+  approval and stored; an account that has none gets one written once on its first load, and a
+  failure is remembered for 30 seconds so a page load cannot turn into a model call every time.
+- Evidence sources are built in the same function: one per approved decision that has an observation
+  with a quote, plus one for the reflection. The screen labels them "From the reflection" and
+  "Decision · <name>".
+- The per-trait line counts approved decisions that carry a quote for that trait, which is why it
+  says "no decision evidence yet" rather than "no decisions".
+
+### 18.9 The history
+
+- Screen: `frontend/src/pages/History.tsx`, `GET /sessions` and `GET /sessions/{id}`.
+- The list is `services.list_sessions`; the detail is `services.get_session`, which returns the
+  session, its chat and its stored readings (`readings[]`: pattern, tension, ranked options, ranking
+  status, basis, history level).
+- `GET /profile/history` → `services.get_history` returns one entry per observation of every
+  approved session in the period; the timeline chart (`frontend/src/components/TraitTimeline.tsx`)
+  draws those points and lists the decisions behind them.
+
+### 18.10 The model gateway and failover
+
+- `common/gateway.py` — one `Gateway` for every model call. `provider_configs()` builds the
+  providers from the environment (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `GROQ_API_KEY`,
+  the model ids), `provider_order(role)` decides the order (`LLM_PROVIDER_ORDER`, then
+  `LLM_PROVIDER_ORDER_<ROLE>`), and `Gateway.chat` tries them in turn.
+- Failover: a timeout, a network error, a 429 or a 5xx moves on to the next provider and puts the
+  failed one on cooldown (`_handle`), using the reset time the provider states, the `Retry-After`
+  header, or the next UTC midnight for a daily quota.
+- JSON mode: every chat call asks for a JSON object; a provider that refuses `response_format` (a
+  400, or a message about it) is retried once without it, and the reply goes through
+  `common/json_reply.py`, `loads_object`, which accepts a fenced or wrapped object and refuses a
+  duplicate key.
+- When every provider fails, `AllProvidersFailed` carries each provider's error; the service layer
+  turns it into a typed 503 with `Retry-After`, and the response never contains the model's text.
+
+### 18.11 Data and storage
+
+- `storage/sqlite_store.py` — one connection per request, WAL and a five-second busy timeout for
+  file databases, `check_same_thread=False` because the request owns its connection. Tables:
+  `users`, `auth_sessions`, `quiz_responses`, `sessions`, `chat_messages`, `advice_readings`,
+  `extraction_results`, `observations`, `embeddings`.
+- Schema creation and every migration run on open (`_create_schema`, `_migrate_schema`), so an
+  existing database upgrades in place and there is no separate migrate command.
+
+### 18.12 Prompts and their hashes
+
+- `prompts/<role>/vX.Y.md` with `registry.json` (version, file, SHA-256, status, parent, summary) and
+  `CHANGELOG.md`. `advisory/prompt_registry.py` loads a prompt and checks its hash.
+- `scripts/freeze_role_prompts.py` freezes a version after a human review, recording the hash and
+  adding the CHANGELOG line; `tests/test_prompt_files_match_registries.py` fails when a prompt file
+  changes without its registry entry.
+- `.gitattributes` pins the role folders to LF and the extraction prompts to CRLF, the form their
+  recorded hashes were taken from.
+
+### 18.13 Frontend
+
+- `frontend/src/App.tsx` — routes and the journey guard; `frontend/src/lib/journey.ts` remembers the
+  step the person reached.
+- `frontend/src/api/client.ts` — the generated client, the bearer token, `errorMessage` (a plain
+  sentence per status) and the API probe.
+- Screens: `Intro`, `SignUp`, `Login`, `Quiz`, `NewSession`, `Chat`, `History`, `Dashboard`.
+  Components: `AdviceCard`, `TraitCard`, `TraitTimeline`, `DecisionScenes`, `ReminderCard`.
+- `frontend/src/mocks/handlers.ts` — MSW handlers for `VITE_USE_MOCK=true`, kept in step with the
+  real API's shapes.
+- Types come from the API: `python scripts/export_openapi.py`, then `npm run generate:api`.
+
+### 18.14 Tests
+
+- `python -m pytest -q` runs the offline suite: every model is a fake and nothing reaches a network.
+  Current state: 1384 passed, 0 failed, 0 xfailed, 0 skipped.
+- The suites worth knowing: `tests/test_api_endpoints.py` (every endpoint),
+  `tests/test_error_paths.py` (nine failure modes per endpoint), `tests/test_concurrency.py` (two
+  requests at once), `tests/test_stage5_choice.py` (the chosen option),
+  `tests/test_prompt_files_match_registries.py` (prompt hashes),
+  `tests/test_json_mode_fallback.py` (a provider without JSON mode).
+- Frontend: `npx tsc --noEmit` and `npm run build`. There is no frontend test runner.
