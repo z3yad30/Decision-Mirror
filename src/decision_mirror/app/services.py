@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from decision_mirror.advisory import describer as describer_role
 from decision_mirror.advisory.elicitation import MAX_QUESTIONS
+from decision_mirror.common.language import require_english
 from decision_mirror.common.config import Settings
 from decision_mirror.common.models import (
     DecisionRecord,
@@ -466,6 +467,10 @@ def open_session(
         raise ValueError("options must be a non-empty list of non-blank text")
     if len(set(options)) != len(options):
         raise ValueError("options must be unique")
+    # English only for now (review D4): the person is told plainly, not handed a
+    # reading built on text the roles cannot follow.
+    for value in (request.name or "", context, *options):
+        require_english(value)
 
     now = _clock()
     session_id = f"ses-{uuid4().hex}"
@@ -536,6 +541,7 @@ def send_message(
     text = request.message.strip()
     if not text:
         raise ValueError("message must not be blank")
+    require_english(text)
 
     store = _service_store()
     history = store.list_chat_messages(user_id, session_id)
