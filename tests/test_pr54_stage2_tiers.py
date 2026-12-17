@@ -168,12 +168,17 @@ def test_a_session_with_no_conditional_sentence_is_not_refused_for_it():
     context = "I have two job offers and both start in March."
     options = ["Take the first offer", "Take the second offer"]
     reading = reading_inputs(context=context, options=options, person_words=())
-    assert reading.parts() == ()
+    # the session sentence is evidence, and no condition was found to hint at
+    assert reading.open_condition is None and reading.raised_option is None
     response, soft = check_advice(
         CLEAN,
         options=options,
-        citable_trait_ids=[],
-        citable_decision_ids=[],
+        payload={
+            "tendencies": [],
+            "stability": {},
+            "similar_decisions": [],
+            "session_evidence": [],
+        },
         person_words=(),
         session_text=[context, *options],
         reading=reading,

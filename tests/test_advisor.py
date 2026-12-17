@@ -20,14 +20,11 @@ import pytest
 
 from decision_mirror.advisory import advisor
 from decision_mirror.advisory.advisor import (
-    SENTENCE_NO_SIMILAR,
-    SENTENCE_QUIZ_ONLY,
     AdvisorOutputError,
     advise,
     assess_history,
     build_payload,
     load_advisor_prompt,
-    required_sentences,
     validate_advice,
 )
 from decision_mirror.app.schemas import AdviceResponse
@@ -173,13 +170,29 @@ def reply(**overrides) -> str:
 
 
 def validate(raw: str, *, traits=("T01", "T02", "T03", "T04", "T05", "T06"),
-             decisions=("SYN_OMAR_08", "SYN_OMAR_01"), required=(), options=OPTIONS):
+             decisions=("SYN_OMAR_08", "SYN_OMAR_01"), required=(), options=OPTIONS,
+             person_words=(), session_text=(), reading=None):
+    """Check a reply against a payload holding the evidence those ids name."""
+    payload = {
+        "tendencies": [
+            {"id": "TD1", "sentence": "leans toward avoiding risk",
+             "evidence": "adequate", "supporting_quotes": []}
+        ],
+        "stability": {"T02": "stable"},
+        "similar_decisions": [
+            {"id": f"D{index}", "date": "2025-09-11",
+             "text": "I shared a workroom to keep the recurring monthly cost manageable."}
+            for index, _ in enumerate(decisions, start=1)
+        ],
+        "session_evidence": [{"id": "E1", "text": CONTEXT}],
+    }
     return validate_advice(
         raw,
         options=options,
-        citable_trait_ids=list(traits),
-        citable_decision_ids=list(decisions),
-        required=list(required),
+        payload=payload,
+        person_words=person_words,
+        session_text=session_text or [CONTEXT, *options],
+        reading=reading,
     )
 
 
@@ -321,15 +334,6 @@ def test_a_trait_without_a_score_cannot_be_cited():
         validate(json.dumps(data), traits=payload["citable_ids"]["traits"])
     assert "unknown evidence: [T03]" in reasons(error)
 
-
-def test_t06_cannot_be_cited_when_it_is_hidden():
-    profile, t06 = _evidence("SYN_OMAR", decisions=3)  # fewer than 4 usable decisions
-    payload = build_payload(
-        context=CONTEXT, options=OPTIONS, profile=profile, t06=t06,
-        similar=[], history=assess_history(profile, SETTINGS),
-    )
-    assert "T06" not in payload["citable_ids"]["traits"]
-    assert payload["t06"]["citable_as"] is None
 
 
 @pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
@@ -495,27 +499,6 @@ def test_unexpected_fields_and_wrong_types_are_rejected():
 
 
 # ================================================================ 10. empty retrieval
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts a ranked option list with per-option justifications")
-def test_empty_retrieval_says_so_and_still_ranks_the_options(omar):
-    pattern = (
-        f"{SENTENCE_NO_SIMILAR} Omar's low risk tolerance [T01] and shorter time "
-        "horizon [T02] are the only signals available."
-    )
-    raw = reply(
-        pattern=pattern,
-        ranked_options=[
-            {"option": OPTIONS[1], "rank": 1, "justification": "Month to month fits [T01]."},
-            {"option": OPTIONS[2], "rank": 2, "justification": "No commitment at all [T02]."},
-            {"option": OPTIONS[0], "rank": 3, "justification": "A fixed term works against [T02]."},
-        ],
-    )
-    result, client = run([raw], omar, [])
-    payload = json.loads(client.calls[0]["messages"][1]["content"])
-    assert payload["similar_decisions"] == []
-    assert payload["citable_ids"]["decisions"] == []
-    assert SENTENCE_NO_SIMILAR in payload["required_sentences"]
-    assert SENTENCE_NO_SIMILAR in result.pattern
-    assert len(result.ranked_options) == 3
 
 
 @pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts that an empty retrieval still ranks every option")
@@ -533,19 +516,8 @@ def test_empty_retrieval_without_the_sentence_is_rejected(omar):
     assert "pattern must contain this sentence exactly" in reasons(error)
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts bracket citations in the reading")
-def test_empty_retrieval_rejects_any_decision_citation(omar):
-    raw = reply(pattern=f"{SENTENCE_NO_SIMILAR} It resembles [SYN_OMAR_08] [T01].")
-    with pytest.raises(AdvisorOutputError) as error:
-        run([raw], omar, [], max_attempts=1)
-    assert "unknown evidence: [SYN_OMAR_08]" in reasons(error)
 
 
-def test_the_no_similar_sentence_is_also_required_for_a_quiz_only_profile():
-    evidence = _evidence("SYN_QUIZ_ONLY")
-    history = assess_history(evidence[0], SETTINGS)
-    assert required_sentences(history, 0) == (SENTENCE_QUIZ_ONLY, SENTENCE_NO_SIMILAR)
-    assert required_sentences(history, 2) == (SENTENCE_QUIZ_ONLY,)
 
 
 # ================================================================ 11. quiz-only profile
@@ -572,55 +544,9 @@ def _simple_reply(pattern: str) -> str:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the quiz-only sentence of the ranked reply")
-def test_quiz_only_profile_must_say_so():
-    evidence = _evidence("SYN_QUIZ_ONLY")
-    assert assess_history(evidence[0], SETTINGS).level == "quiz_only"
-    ok = _simple_reply(f"{SENTENCE_QUIZ_ONLY} {SENTENCE_NO_SIMILAR} Scores are early signals [T01].")
-    result, client = run([ok], evidence, [])
-    payload = json.loads(client.calls[0]["messages"][1]["content"])
-    assert payload["history"]["level"] == "quiz_only"
-    assert payload["required_sentences"][0] == SENTENCE_QUIZ_ONLY
-    assert SENTENCE_QUIZ_ONLY in result.pattern
-    assert "not an established pattern" in result.pattern
-
-    silent = _simple_reply(f"{SENTENCE_NO_SIMILAR} Scores point to short commitments [T01].")
-    with pytest.raises(AdvisorOutputError) as error:
-        run([silent], evidence, [], max_attempts=1)
-    assert SENTENCE_QUIZ_ONLY in reasons(error)
 
 
-def test_the_sentence_is_matched_regardless_of_spacing_and_case():
-    spaced = SENTENCE_QUIZ_ONLY.replace(" ", "  ").upper()
-    evidence = _evidence("SYN_QUIZ_ONLY")
-    raw = _simple_reply(f"{spaced} {SENTENCE_NO_SIMILAR}")
-    assert run([raw], evidence, [])[0]
 
-
-# ================================================================ 12. very few decisions
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
-def test_few_decisions_profile_states_the_number_of_decisions():
-    evidence = _evidence("SYN_BELOW_MIN")  # three approved decisions, below t06_min_usable
-    history = assess_history(evidence[0], SETTINGS)
-    assert (history.level, history.decision_count) == ("few_decisions", 3)
-    sentence = required_sentences(history, 2)[0]
-    assert "only 3 past decisions" in sentence and "not yet an established pattern" in sentence
-
-    ok = _simple_reply(f"{sentence} Scores are early signals [T01].")
-    # similar decisions are returned here, so the no-similar sentence is not needed
-    result, _ = run([ok.replace("[T01]", "[T01, SYN_OMAR_08]")], evidence, _similar("SYN_OMAR_08"))
-    assert sentence in result.pattern
-
-    silent = _simple_reply("Scores point to short commitments [T01].")
-    with pytest.raises(AdvisorOutputError) as error:
-        run([silent], evidence, _similar("SYN_OMAR_08"), max_attempts=1)
-    assert "only 3 past decisions" in reasons(error)
-
-
-def test_a_single_decision_is_worded_in_the_singular():
-    evidence = _evidence("SYN_OMAR", decisions=1)
-    sentence = required_sentences(assess_history(evidence[0], SETTINGS), 1)[0]
-    assert "only 1 past decision," in sentence
 
 
 def test_the_limit_is_the_project_t06_minimum_not_a_new_number():
@@ -633,21 +559,7 @@ def test_the_limit_is_the_project_t06_minimum_not_a_new_number():
     assert assess_history(profile, strict).level == "few_decisions"
 
 
-def test_established_profile_does_not_get_a_limited_evidence_sentence(omar, omar_similar):
-    history = assess_history(omar[0], SETTINGS)
-    assert history.level == "established"
-    assert required_sentences(history, 2) == ()
-    payload = build_payload(
-        context=CONTEXT, options=OPTIONS, profile=omar[0], t06=omar[1],
-        similar=omar_similar, history=history,
-    )
-    assert payload["required_sentences"] == []
 
-
-def test_empty_profile_is_reported_as_no_data():
-    history = assess_history({}, SETTINGS)
-    assert history.level == "no_data"
-    assert "no trait scores are available" in required_sentences(history, 0)[0]
 
 
 # ================================================================ 13. no invented citations
@@ -675,35 +587,7 @@ def test_an_invented_citation_never_reaches_the_caller(omar, omar_similar):
 
 
 # ================================================================ 14. no unsupported claims about the past
-@pytest.mark.parametrize(
-    "claim",
-    [
-        "In similar past decisions the user chose cheaper rooms.",
-        "Previously the user preferred short leases.",
-        "Your past decisions show a preference for flexibility.",
-        "History shows a steady preference for low commitments.",
-        "The user has always avoided fixed terms.",
-    ],
-)
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: fixture carries the ranking and citations the reading drops")
-def test_claims_about_past_decisions_are_rejected_when_none_were_found(omar, claim):
-    raw = reply(
-        pattern=f"{SENTENCE_NO_SIMILAR} Low risk tolerance [T01].",
-        tension=f"{claim} The context points the other way [T02].",
-        ranked_options=[
-            {"option": OPTIONS[1], "rank": 1, "justification": "Fits [T01]."},
-            {"option": OPTIONS[2], "rank": 2, "justification": "Fits [T02]."},
-            {"option": OPTIONS[0], "rank": 3, "justification": "Fits [T02]."},
-        ],
-    )
-    with pytest.raises(AdvisorOutputError) as error:
-        run([raw], omar, [], max_attempts=1)
-    assert "refers to past decisions but none were found" in reasons(error)
 
-
-def test_the_required_sentence_itself_is_not_mistaken_for_a_claim(omar):
-    raw = clean_reply(pattern=f"{SENTENCE_NO_SIMILAR} Low risk tolerance.")
-    assert run([raw], omar, [])[0].pattern.startswith("No similar past decisions")
 
 
 @pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the ranked, citation-bearing reading the redesign replaces")
@@ -798,20 +682,6 @@ def test_prompt_text_can_come_from_the_registry(omar, omar_similar):
 
 
 # ================================================================ prompt file
-@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts the v0.1 ranking prompt and its named rules")
-def test_prompt_exists_is_draft_and_names_every_rule():
-    text, digest = load_advisor_prompt()
-    assert len(digest) == 64
-    assert advisor.ADVISOR_PROMPT_VERSION == "v0.1"
-    assert "Status: draft" in text and "Not frozen" in text
-    for must_have in (
-        "T06", "citable_ids", "required_sentences", "exactly once", "JSON",
-        "judgment", "Never invent a citation", "Never skip an option",
-    ):
-        assert must_have in text, must_have
-    assert not (ROOT / "prompts" / "advisor" / "registry.json").exists() or (
-        '"frozen"' not in (ROOT / "prompts" / "advisor" / "registry.json").read_text(encoding="utf-8")
-    )
 
 
 def test_the_prompt_is_read_through_the_prompt_registry(monkeypatch):
@@ -956,9 +826,10 @@ def test_an_unrelated_context_gives_c3_an_empty_list_and_the_advisor_handles_it(
             "SYN_OMAR", "zebra giraffe okapi", 3, store=store, embedder=FakeEmbedder(dim=4096)
         )
         assert similar == []
-        raw = clean_reply(pattern=f"{SENTENCE_NO_SIMILAR} Risk tolerance is low.")
+        raw = clean_reply()
         result, _ = run([raw], _evidence("SYN_OMAR"), similar)
-        assert SENTENCE_NO_SIMILAR in result.pattern
+        # No similar decision was found, and the reading says nothing about one.
+        assert "past decision" not in result.pattern.lower()
     finally:
         store.close()
 

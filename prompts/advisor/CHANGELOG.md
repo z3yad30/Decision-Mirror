@@ -55,3 +55,12 @@
   P3 what P2 makes unnecessary, P4 the open question) and connects them, and every
   sentence about the person must rest on a part or a quote. The worked example is
   rewritten to obey this.
+- **v1.0 — draft:** The reading only. Shorter than v0.9, and it states the rules
+  the validator enforces and nothing else: two paragraphs of noticing and one of
+  tension, second person, no judgment, no numbers, no trait ids or names, no
+  profile vocabulary, one verbatim quote at most, and every sentence about how
+  the person decides resting on a tendency, a supporting quote, a similar
+  decision or a session sentence. Generalisations without support are refused.
+  The fixed uncertainty sentences and the P1-P4 parts are gone; the two hints
+  and the thin-evidence sentence take their place, and the ranking moves to the
+  Ranker in 4.3.

@@ -63,8 +63,12 @@ def test_each_role_raises_its_own_error():
         validate_advice(
             "no braces here",
             options=["a", "b"],
-            citable_trait_ids=(),
-            citable_decision_ids=(),
+        payload={
+            "tendencies": [],
+            "stability": {},
+            "similar_decisions": [],
+            "session_evidence": [],
+        },
         )
 
 
@@ -82,8 +86,12 @@ def test_the_advisor_accepts_a_fenced_reply():
     result = validate_advice(
         fenced,
         options=["a", "b", "c"],
-        citable_trait_ids=(),
-        citable_decision_ids=(),
+        payload={
+            "tendencies": [],
+            "stability": {},
+            "similar_decisions": [],
+            "session_evidence": [],
+        },
     )
     assert result.pattern == pattern
 

@@ -37,7 +37,7 @@ ANSWERS = [
 def _advisor_reply(messages):
     payload = json.loads(messages[-1]["content"])
     return json.dumps({
-        "pattern": " ".join(payload["required_sentences"]),
+        "pattern": "The context describes a trade-off.\n\nWhich side matters more is still open.",
         "tension": "A private workshop offers space, while sharing keeps costs down.",
         "ranked_options": [
             {

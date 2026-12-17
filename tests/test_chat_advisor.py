@@ -16,8 +16,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from decision_mirror.advisory.advisor import (
-    SENTENCE_NO_DATA,
-    SENTENCE_NO_SIMILAR,
     AdvisorOutputError,
 )
 from decision_mirror.app import api, auth, services
@@ -45,7 +43,10 @@ def advice_reply(pattern: str, tension: str = "The evidence does not pull in dif
     return json.dumps({"pattern": pattern, "tension": tension})
 
 
-NO_EVIDENCE_PATTERN = f"{SENTENCE_NO_DATA} {SENTENCE_NO_SIMILAR}"
+NO_EVIDENCE_PATTERN = (
+    "You described a workroom choice that keeps the monthly cost steady.\n\n"
+    "What is still open is how much commitment you are willing to carry."
+)
 
 
 class FakeSessionStore:
@@ -99,13 +100,13 @@ def test_adapter_computes_t06_from_the_owners_sessions_and_returns_the_ranking()
     assert 1 <= client.call_count <= 2
     sent = json.loads(client.calls[0]["messages"][1]["content"])
     assert sent["context"] == CONTEXT and sent["options"] == OPTIONS
-    assert sent["t06"]["citable_as"] == "T06"
-    assert sent["citable_ids"] == {"traits": [], "decisions": []}
+    assert sent["stability"]["T02"] in {"stable", "varied"}
+    assert sent["tendencies"] == [] and sent["similar_decisions"] == []
     assert (
-        sent["t06"]["per_trait"]["T01"]["usable_decisions"]
-        == expected[TraitId.T01].usable_count
+        sent["stability"].get("T01") in {None, "stable", "varied"}
     )
-    assert sent["t06"]["per_trait"]["T01"]["tier"] == expected[TraitId.T01].tier
+    # the stability of T01 is a word now, not a tier or a number
+    assert sent["stability"].get("T01") in {None, "stable", "varied"}
     # The model never sees the user's id.
     assert all("SYN_OMAR" not in message["content"] for message in client.calls[0]["messages"])
 

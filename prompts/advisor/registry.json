@@ -90,6 +90,16 @@
       "created": "2026-12-17",
       "placeholder": false,
       "summary": "Restatement becomes an information test instead of a phrase list, the model is given the four computed parts P1 to P4 and connects them, every sentence about the person must rest on a part or a quote, and the worked example is one that obeys all of it."
+    },
+    {
+      "version": "v1.0",
+      "file": "v1.0.md",
+      "sha256": "7698301615eb97c0f312d08339f21974d137b457f86cfabac9408c20e755832a",
+      "status": "draft",
+      "parent": "v0.9",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "The reading only: two paragraphs of noticing and one of tension, written in words the person used. Every sentence about how they decide rests on a tendency, a supporting quote, a similar decision or a session sentence. No numbers, no trait names, no profile vocabulary, no ranking. The hints and the thin-evidence sentence replace the fixed uncertainty sentences."
     }
   ]
 }

@@ -37,6 +37,8 @@ from decision_mirror.advisory.prompt_registry import load_prompt
 from decision_mirror.app.schemas import AdviceResponse, RankedOption
 from decision_mirror.common.config import Settings
 from decision_mirror.common.config import settings as default_settings
+from decision_mirror.advisory.constants import ADVICE_OPENING
+from decision_mirror.advisory.tendencies import build_tendencies
 from decision_mirror.common.json_reply import loads_object
 from decision_mirror.common.llm import ChatClient, Message
 from decision_mirror.common.models import TraitId
@@ -44,7 +46,7 @@ from decision_mirror.profiling.aggregation import TraitState
 from decision_mirror.profiling.self_consistency import T06State
 from decision_mirror.retrieval.retrieval import RelevantDecision
 
-ADVISOR_PROMPT_VERSION = "v0.9"
+ADVISOR_PROMPT_VERSION = "v1.0"
 
 _PROFILE_TRAITS: tuple[TraitId, ...] = (
     TraitId.T01,
@@ -57,19 +59,6 @@ _PROFILE_TRAITS: tuple[TraitId, ...] = (
 # Fixed sentences. They are built here, sent to the model, and required back
 # word for word in the pattern, so the wording of the uncertainty never depends
 # on the model.
-SENTENCE_NO_DATA = (
-    "Limited historical evidence: no trait scores are available yet, so this "
-    "ranking relies on the current context only."
-)
-SENTENCE_QUIZ_ONLY = (
-    "Limited historical evidence: this profile comes from the onboarding quiz "
-    "only, so it is an initial estimate and not an established pattern from "
-    "past decisions."
-)
-SENTENCE_NO_SIMILAR = (
-    "No similar past decisions were found, so this ranking relies on the "
-    "profile and the current context only."
-)
 
 
 def _sentence_few_decisions(count: int) -> str:
@@ -142,6 +131,7 @@ RULES: dict[str, str] = {
     "raised_option": SOFT,
     "satisfy_wording": SOFT,
     "supported_by_parts": SOFT,
+    "repeated_sentence": SOFT,
 }
 
 
@@ -219,20 +209,6 @@ def assess_history(
     return HistoryAssessment(level, decision_count, quiz_count)
 
 
-def required_sentences(
-    history: HistoryAssessment, similar_count: int
-) -> tuple[str, ...]:
-    """The sentences the pattern must contain, in order."""
-    sentences: list[str] = []
-    if history.level == "no_data":
-        sentences.append(SENTENCE_NO_DATA)
-    elif history.level == "quiz_only":
-        sentences.append(SENTENCE_QUIZ_ONLY)
-    elif history.level == "few_decisions":
-        sentences.append(_sentence_few_decisions(history.decision_count))
-    if similar_count == 0:
-        sentences.append(SENTENCE_NO_SIMILAR)
-    return tuple(sentences)
 
 
 # ---------------------------------------------------------------- evidence
@@ -267,31 +243,11 @@ class ReadingInputs:
     raised_option: str | None
     evidence: tuple[str, ...]
 
-    def parts(self) -> tuple[tuple[str, str], ...]:
-        """The four parts of the reading, worked out here, not by the model."""
-        items: list[tuple[str, str]] = []
-        if self.open_condition:
-            items.append(("P1", self.open_condition))
-        if self.raised_option:
-            items.append(("P2", self.raised_option))
-        if self.raised_option and self.open_condition:
-            items.append(
-                (
-                    "P3",
-                    f"{self.raised_option} makes this unnecessary: "
-                    f"{self.open_condition}",
-                )
-            )
-        if self.open_condition:
-            items.append(("P4", f"the question still open: {self.open_condition}"))
-        return tuple(items)
-
     def as_payload(self) -> dict[str, Any]:
         return {
             "open_condition": self.open_condition,
             "raised_option_sentence": self.raised_option_sentence,
             "raised_option": self.raised_option,
-            "parts": [{"id": pid, "text": text} for pid, text in self.parts()],
             "evidence": [
                 {"id": f"E{index}", "text": text}
                 for index, text in enumerate(self.evidence, start=1)
@@ -343,6 +299,17 @@ def reading_inputs(
     return ReadingInputs(condition, raised, raised_option, tuple(evidence[:12]))
 
 
+def _chat_role(turn: Any) -> str:
+    """The role the model sees: anyone who is not the person is the assistant."""
+    role = turn.get("role") if isinstance(turn, Mapping) else getattr(turn, "role", "user")
+    return "user" if str(role) == "user" else "assistant"
+
+
+def _chat_text(turn: Any) -> str:
+    text = turn.get("text") if isinstance(turn, Mapping) else getattr(turn, "text", "")
+    return str(text or "")
+
+
 def build_payload(
     *,
     context: str,
@@ -353,100 +320,93 @@ def build_payload(
     history: HistoryAssessment,
     chat: Sequence[Any] = (),
     reading: ReadingInputs | None = None,
+    observations: Sequence[Any] = (),
 ) -> dict[str, Any]:
-    """The only data the model sees. It holds no user id, name or contact."""
-    profile_view: dict[str, Any] = {}
-    for trait in _PROFILE_TRAITS:
-        state = profile.get(trait)
-        if state is None or state.score is None:
-            profile_view[trait.value] = {
-                "score": None,
-                "note": "not enough evidence yet, do not cite",
-            }
-        else:
-            profile_view[trait.value] = {
-                "score": _round(state.score),
-                "confidence": _round(state.confidence),
-                "decision_observations": state.n_decision,
-                "quiz_observations": state.n_quiz,
-            }
+    """The only data the model sees. It holds no user id, name or contact.
 
-    t06_view: dict[str, Any] = {}
+    Everything here is in words, not numbers: the reading may say "leans toward
+    the long term" and may not say a score, a confidence or a trait id. The ids
+    (`TD1`, `D1`, `E1`) exist so a later citation can be resolved to the thing it
+    came from (Stage 4.1).
+    """
+    tendencies = build_tendencies(profile, observations)
+
+    stability: dict[str, str] = {}
     for trait in _PROFILE_TRAITS:
         state6 = t06.get(trait)
-        if state6 is None:
+        if state6 is None or getattr(state6, "tier", "hidden") == "hidden":
             continue
-        t06_view[trait.value] = {
-            "value": _round(state6.value),
-            "tier": state6.tier,
-            "usable_decisions": state6.usable_count,
-            "shift_flag": state6.shift_flag,
-        }
-    t06_citable = TraitId.T06.value in _citable_traits(profile, t06)
+        value = getattr(state6, "value", None)
+        if value is None:
+            continue
+        stability[trait.value] = "stable" if float(value) >= 0.5 else "varied"
+
+    similar_view = [
+        {"id": f"D{index}", "date": item.date.date().isoformat(), "text": item.text}
+        for index, item in enumerate(list(similar)[:3], start=1)
+    ]
+
+    evidence_view: list[dict[str, str]] = []
+    if reading is not None:
+        evidence_view = [
+            {"id": f"E{index}", "text": text}
+            for index, text in enumerate(reading.evidence, start=1)
+        ]
+
+    conversation = [
+        {"role": _chat_role(turn), "text": _chat_text(turn)} for turn in chat
+    ]
 
     return {
         "context": context,
         "options": list(options),
-        "profile": profile_view,
-        "t06": {"citable_as": "T06" if t06_citable else None, "per_trait": t06_view},
-        "similar_decisions": [
-            {
-                "decision_id": item.decision_id,
-                "date": item.date.date().isoformat(),
-                "text": item.text,
-                "similarity": _round(item.similarity),
-                "traits": [
-                    {
-                        "trait_id": trait.trait_id,
-                        "score": _round(trait.score),
-                        "confidence": _round(trait.confidence),
-                    }
-                    for trait in item.traits
-                ],
-            }
-            for item in similar
-        ],
-        "reading_inputs": reading.as_payload() if reading is not None else None,
-        "history": {
-            "level": history.level,
-            "decision_count": history.decision_count,
-            "similar_decisions_found": len(similar),
-        },
-        "citable_ids": {"traits": [], "decisions": []},
-        # A reading carries no boilerplate sentences: the prompt asks for prose.
-        "required_sentences": [],
-        # The person's own answers in this session, oldest first. The reading
-        # quotes these, not a summary of them.
-        # The store keeps "user" and "system"; the prompt speaks of "assistant"
-        # turns and looks for an earlier reading in one of them, so anything that
-        # is not the person is mapped to assistant, as elicitation does.
-        "chat": [
-            {
-                "role": (
-                    "user"
-                    if (
-                        turn["role"] if isinstance(turn, Mapping) else getattr(turn, "role", "")
-                    )
-                    == "user"
-                    else "assistant"
-                ),
-                "text": turn["text"] if isinstance(turn, Mapping) else getattr(turn, "text", ""),
-            }
-            for turn in chat
-        ],
+        "chat": conversation,
+        "history": {"level": history.level},
+        "tendencies": [item.as_payload() for item in tendencies],
+        "stability": stability,
+        "similar_decisions": similar_view,
+        "session_evidence": evidence_view,
+        "candidate_condition": (
+            reading.open_condition if reading is not None else None
+        ),
+        "candidate_raised_option": (
+            reading.raised_option if reading is not None else None
+        ),
     }
 
 
-# ---------------------------------------------------------------- validator
-# A reading speaks in plain words: no scores, no percentages, no decimals.
+def _normalize(text: str) -> str:
+    return _WHITESPACE_RE.sub(" ", text).strip().casefold()
+
+
+def _advisor_error(messages: list[str]) -> AdvisorOutputError:
+    return AdvisorOutputError("not_json", messages)
+
+
+def _strict_json_loads(raw_text: str) -> Any:
+    """Read a reply through the shared tolerant reader (common/json_reply)."""
+    return loads_object(
+        raw_text, role="Advisor", error=_advisor_error, require_object=False
+    )
+
+
+_RESPONSE_KEYS = {"pattern", "tension"}
+_REQUIRED_RESPONSE_KEYS = {"pattern", "tension"}
+_RANK_KEYS = {"option", "rank", "justification"}
+
+
 _FORBIDDEN_WORDS = re.compile(
     r"\b(profile|trait|traits|score|scores|data)\b", re.IGNORECASE
 )
+
 MAX_SENTENCE_WORDS = 18
 
 _NUMBERS = re.compile(r"\d")
+
 _SCORE_WORDS = re.compile(r"\b(confidence|percentile)\b|\bT0[1-6]\b", re.IGNORECASE)
+
 MAX_PATTERN_CHARS = 900
+
 MAX_TENSION_CHARS = 500
 
 _THIRD_PERSON = re.compile(r"\bthe user\b|\buser's\b|\bthe person\b", re.IGNORECASE)
@@ -468,15 +428,19 @@ _JUDGMENT_WORDS = (
     "flawed",
     "wrong",
 )
+
 _JUDGMENT_RE = re.compile(
     r"\b(" + "|".join(_JUDGMENT_WORDS) + r")\b", re.IGNORECASE
 )
+
 _BRACKET_RE = re.compile(r"\[([^\[\]]*)\]")
+
 _BARE_TRAIT_RE = re.compile(r"\bT\d{2}\b", re.IGNORECASE)
+
 _TOKEN_SPLIT_RE = re.compile(r"[,;\s]+")
+
 _WHITESPACE_RE = re.compile(r"\s+")
 
-# Used only when C3 returned nothing: wording that claims past decisions exist.
 _HISTORY_CLAIM_RES = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
@@ -492,25 +456,6 @@ _HISTORY_CLAIM_RES = tuple(
         ),
     )
 )
-
-_RESPONSE_KEYS = {"pattern", "tension"}
-_REQUIRED_RESPONSE_KEYS = {"pattern", "tension"}
-_RANK_KEYS = {"option", "rank", "justification"}
-
-
-def _normalize(text: str) -> str:
-    return _WHITESPACE_RE.sub(" ", text).strip().casefold()
-
-
-def _advisor_error(messages: list[str]) -> AdvisorOutputError:
-    return AdvisorOutputError("not_json", messages)
-
-
-def _strict_json_loads(raw_text: str) -> Any:
-    """Read a reply through the shared tolerant reader (common/json_reply)."""
-    return loads_object(
-        raw_text, role="Advisor", error=_advisor_error, require_object=False
-    )
 
 
 def _schema_errors(data: Any) -> list[str]:
@@ -713,32 +658,57 @@ def _names_element(reading: str, element: str, minimum: int = 2) -> bool:
     return len(wanted & _content_words(reading)) >= minimum
 
 
+_PAST_CLAIM = re.compile(
+    r"\b(?:past decision|past choice|earlier decision|last time|that mirrors|"
+    r"a similar decision|when you chose|in a past|a decision you made|your past)\b",
+    re.IGNORECASE,
+)
+_GENERALISATION = re.compile(
+    r"\b(?:always|never|usually|tends? to|typically|pattern of)\b", re.IGNORECASE
+)
+
+
+def _evidence_word_sets(payload: Mapping[str, Any]) -> list[set[str]]:
+    """The content words of everything the reading is allowed to rest on."""
+    pieces: list[str] = []
+    for item in payload.get("tendencies") or ():
+        pieces.append(str(item.get("sentence") or ""))
+        pieces.extend(str(quote) for quote in item.get("supporting_quotes") or ())
+    for item in payload.get("similar_decisions") or ():
+        pieces.append(str(item.get("text") or ""))
+    for item in payload.get("session_evidence") or ():
+        pieces.append(str(item.get("text") or ""))
+    return [_content_words(piece) for piece in pieces if piece.strip()]
+
+
 def check_advice(
     raw_text: str,
     *,
     options: Sequence[str],
-    citable_trait_ids: Sequence[str],
-    citable_decision_ids: Sequence[str],
-    required: Sequence[str] = (),
+    payload: Mapping[str, Any] | None = None,
     person_words: Sequence[str] = (),
     session_text: Sequence[str] = (),
-    decision_texts: Sequence[str] = (),
     reading: ReadingInputs | None = None,
+    previous_readings: Sequence[str] = (),
 ) -> tuple[AdviceResponse, list[str]]:
     """Check a model reply and return it as an ``AdviceResponse``.
 
-    Deterministic and independent of the model. Raises ``AdvisorOutputError``
-    listing every problem found at the first failing stage. Rules:
+    Deterministic and independent of the model. Hard problems raise
+    ``AdvisorOutputError``; Soft ones come back with the reading so the caller
+    can log them. The rules are the ones prompt v1.0 states:
 
-      1. invalid JSON, wrong structure or missing fields (``not_json``,
-         ``empty_response``, ``schema_violation``);
-      2. every option exactly once: none missing, none repeated, none invented,
-         ranks 1..n without gaps;
-      3. citations: only the trait ids and decision ids that were sent, and at
-         least one per justification when there was anything to cite;
-      4. no judgment language in the pattern, tension or any justification;
-      5. the required uncertainty sentences appear word for word in the pattern,
-         and without similar decisions no text claims past decisions exist.
+      1. valid JSON, one object, the two fields, both non-empty;
+      2. no numbers, trait ids, or the words profile, trait, score, data,
+         confidence, percentile;
+      3. second person, no judgment, and every quote verbatim from the person;
+      4. a sentence about the person rests on something that was sent: a
+         tendency, a supporting quote, a similar decision or a session sentence.
+         A generalisation with nothing behind it ("always", "never", "usually",
+         "tend to", "typically", "pattern of") is Hard; any other unsupported
+         sentence is Soft;
+      5. style: two paragraphs of pattern and one of tension, short sentences,
+         one quote at most, nothing said twice, and no sentence reused from an
+         earlier reading.
     """
     if not isinstance(raw_text, str) or not raw_text.strip():
         raise AdvisorOutputError("empty_response", ["the reply was empty"])
@@ -748,92 +718,67 @@ def check_advice(
     if schema_errors:
         raise AdvisorOutputError("schema_violation", schema_errors)
 
-    canonical = {option.strip(): option for option in options}
-    allowed_traits = frozenset(citable_trait_ids)
-    allowed_ids = allowed_traits | frozenset(citable_decision_ids)
+    payload = payload or {}
+    allowed_traits = frozenset(payload.get("citable_trait_ids") or ())
+    allowed_ids: frozenset[str] = frozenset()
     problems = RuleProblems()
-
-    # A reading does not rank the options; the schema rejects a reply that does.
-    ranked: list[Any] = []
-    names = [entry["option"].strip() for entry in ranked]
-    seen: set[str] = set()
-    for name in names:
-        if name in seen:
-            problems.add("schema", f"option appears more than once: {name!r}")
-        seen.add(name)
-        if name not in canonical:
-            problems.add("schema", f"option was not offered: {name!r}")
-    if ranked:
-        for name in canonical:
-            if name not in seen:
-                problems.add("schema", f"option is missing from the ranking: {name!r}")
-        ranks = sorted(entry["rank"] for entry in ranked)
-        if ranks != list(range(1, len(ranked) + 1)):
-            problems.add("schema", "ranks must be 1..n with no gaps or repeats")
-        elif len(ranked) != len(canonical):
-            problems.add("schema", 
-                f"the ranking has {len(ranked)} entries for {len(canonical)} options"
-            )
-
-    need_citation = bool(allowed_ids)
-    # The person's own words, built before the per-text checks so a quoted span
-    # can be recognised as theirs.
+    evidence = _evidence_word_sets(payload)
     person_text = " ".join([*(session_text or ()), *(person_words or ())]).lower()
-    for label, text in (("pattern", data["pattern"]), ("tension", data["tension"])):
-        # The fixed uncertainty sentences are the product's own words: they say
-        # "ranking" and "profile" on purpose, so the register rules below are
-        # applied to the rest of the text.
-        checked = text
-        for sentence in (*required, SENTENCE_NO_DATA, SENTENCE_QUIZ_ONLY, SENTENCE_NO_SIMILAR):
-            checked = _strip_fixed_sentence(checked, sentence)
-        found, _ = _text_errors(
-            label,
-            text,
-            allowed_ids=allowed_ids,
-            allowed_traits=allowed_traits,
+
+    for label in ("pattern", "tension"):
+        text = data[label]
+        found, _valid = _text_errors(
+            label, text, allowed_ids=allowed_ids, allowed_traits=allowed_traits,
             person_text=person_text,
         )
         for rule, message in found:
             problems.add(rule, message)
-        if _THIRD_PERSON.search(checked):
-            problems.add("third_person", 
-                f"{label} must speak to the person as 'you', not about 'the user'"
+        if _THIRD_PERSON.search(text):
+            problems.add(
+                "third_person",
+                f"{label} must speak to the person as 'you', not about 'the user'",
             )
-        if _NUMBERS.search(checked) or _SCORE_WORDS.search(checked):
-            problems.add("numbers", 
-                f"{label} must use plain words: no scores, numbers, percentages or trait ids"
+        if _NUMBERS.search(text) or _SCORE_WORDS.search(text):
+            problems.add(
+                "numbers",
+                f"{label} must use plain words: no scores, numbers, percentages or trait ids",
             )
         limit = MAX_PATTERN_CHARS if label == "pattern" else MAX_TENSION_CHARS
         if len(text) > limit:
-            problems.add("character_limit", f"{label} is too long: keep it under {limit} characters")
-        if _FORBIDDEN_WORDS.search(checked):
-            problems.add("internal_vocabulary", 
-                f"{label} must not talk about a profile, a trait, a score or data"
+            problems.add(
+                "character_limit", f"{label} is too long: keep it under {limit} characters"
+            )
+        if _FORBIDDEN_WORDS.search(text):
+            problems.add(
+                "internal_vocabulary",
+                f"{label} must not talk about a profile, a trait, a score or data",
             )
         paragraphs = [part for part in re.split(r"\n\s*\n", text) if part.strip()]
         expected = 2 if label == "pattern" else 1
         if len(paragraphs) != expected:
-            problems.add("paragraph_count", 
-                f"{label} must be exactly {expected} paragraph(s), found {len(paragraphs)}"
+            problems.add(
+                "paragraph_count",
+                f"{label} must be exactly {expected} paragraph(s), found {len(paragraphs)}",
             )
         for sentence in re.split(r"(?<=[.!?])\s+", text):
             words = len(sentence.split())
             if words > MAX_SENTENCE_WORDS:
-                problems.add("sentence_length", 
+                problems.add(
+                    "sentence_length",
                     f"{label} has a {words}-word sentence; keep every sentence to "
-                    f"{MAX_SENTENCE_WORDS} words or fewer"
+                    f"{MAX_SENTENCE_WORDS} words or fewer",
                 )
-    # 5. quotes are allowed, but only the person's own words and only once:
-    #    the reading has to earn them by saying something they did not say.
+
     whole = f"{data['pattern']}\n{data['tension']}"
     quotes = [q.strip() for q in _QUOTED.findall(whole)]
     trimmed = {q: q.strip(" \t\n,.;:!?") for q in quotes}
     verbatim = [q for q in quotes if trimmed[q] and trimmed[q].lower() in person_text]
     for quoted in quotes:
         if quoted and trimmed[quoted].lower() not in person_text:
-            problems.add("invented_quote", 
+            problems.add(
+                "invented_quote",
                 "the reading quotes words the person never wrote: "
-                f"{quoted[:60]!r}"
+                f"{quoted[:60]!r}",
             )
     their_quotes = [
         q
@@ -841,183 +786,95 @@ def check_advice(
         if any(trimmed[q].lower() in (turn or "").lower() for turn in person_words)
     ]
     if len(their_quotes) > 1:
-        problems.add("one_quote", 
+        problems.add(
+            "one_quote",
             "the reading quotes the person's own answers more than once; one "
-            "quote is evidence, more is restatement"
+            "quote is evidence, more is restatement",
         )
+
+    # 4. the grounding rule: a sentence about the person has to rest on
+    # something that was sent with this request.
+    for sentence in re.split(r"(?<=[.!?])\s+", whole):
+        if not re.search(r"\byou\b|\byour\b|\byours\b", sentence, re.IGNORECASE):
+            continue
+        words = _content_words(sentence)
+        if len(words) < 3:
+            continue
+        if any(trimmed[q] and trimmed[q].lower() in sentence.lower() for q in verbatim):
+            continue
+        if any(len(words & piece) >= 2 for piece in evidence):
+            continue
+        if _GENERALISATION.search(sentence):
+            problems.add(
+                "generalisation",
+                "the reading generalises about the person with nothing sent to "
+                f"support it: {sentence.strip()[:70]!r}",
+            )
+        else:
+            problems.add(
+                "supported_by_parts",
+                "this sentence says something about the person that no tendency, "
+                f"quote, decision or session sentence supports: {sentence.strip()[:70]!r}",
+            )
+
+    # 4b. a past decision may only be one that was actually sent.
+    if not (payload.get("similar_decisions") or ()):
+        for label in ("pattern", "tension"):
+            text = _BRACKET_RE.sub(" ", data[label])
+            if any(
+                regex.search(text) for regex in (*_HISTORY_CLAIM_RES, _PAST_CLAIM)
+            ):
+                problems.add(
+                    "past_decision_claim",
+                    f"{label} refers to past decisions but none were found for this user",
+                )
+
+    # 5. nothing said twice, and nothing reused from an earlier reading.
     person_sequence: list[str] = []
     for text in (*(session_text or ()), *(person_words or ())):
         for word in re.findall(r"[a-z']+", (text or "").lower()):
             if len(word) >= 3 and word not in _FILLER_WORDS:
                 person_sequence.append(word)
-    person_vocabulary = set(person_sequence)
     restating = [
         sentence.strip()
         for sentence in re.split(r"(?<=[.!?])\s+", whole)
         if _restates(sentence, person_sequence)
     ]
     if restating:
-        problems.add("restatement", 
+        problems.add(
+            "restatement",
             "the reading hands the person their own words back, sentence by "
-            f"sentence: {restating[0][:70]!r} says only what they already said"
+            f"sentence: {restating[0][:70]!r} says only what they already said",
         )
-    adds_something = any(
-        len(
-            {
-                word
-                for word in re.findall(r"[a-z']+", sentence.lower())
-                if len(word) >= 3 and word not in _FILLER_WORDS
-            }
-            - person_vocabulary
-        )
-        >= 2
-        for sentence in re.split(r"(?<=[.!?])\s+", whole)
-    )
-    if not adds_something:
-        problems.add("adds_something_new", 
-            "every sentence of the reading is built out of words the person "
-            "already used; at least one sentence must carry something new"
-        )
-    person_words_set = _content_words(" ".join(person_words or ()))
-    fresh = False
+    earlier = {
+        _normalize(sentence)
+        for text in previous_readings or ()
+        for sentence in re.split(r"(?<=[.!?])\s+", text)
+        if sentence.strip()
+    }
     for sentence in re.split(r"(?<=[.!?])\s+", whole):
-        words = _content_words(sentence)
-        if not words:
-            continue
-        if len(words & person_words_set) <= max(1, len(words) // 2):
-            fresh = True
-            break
-    if not fresh:
-        problems.add("adds_something_new", 
-            "every sentence of the reading repeats what the person already "
-            "said; at least one sentence must say something they did not"
-        )
-
-    # 5a. every sentence about the person rests on a computed part or a quote.
-    # Soft, and only when there is a computed part to rest on (Stage 2 item 4).
-    if reading is not None and reading.parts():
-        part_words = [
-            {word for word in re.findall(r"[a-z']+", text.lower())
-             if len(word) >= 3 and word not in _FILLER_WORDS}
-            for _, text in reading.parts()
-        ]
-        quoted_in_reading = [
-            trimmed[q] for q in quotes if trimmed[q] and trimmed[q].lower() in whole.lower()
-        ]
-        for sentence in re.split(r"(?<=[.!?])\s+", whole):
-            if not re.search(r"\byou\b|\byour\b|\byours\b", sentence, re.IGNORECASE):
-                continue
-            words = {
-                word
-                for word in re.findall(r"[a-z']+", sentence.lower())
-                if len(word) >= 3 and word not in _FILLER_WORDS
-            }
-            if len(words) < 3:
-                continue
-            if any(quote.lower() in sentence.lower() for quote in quoted_in_reading):
-                continue
-            if any(len(words & part) >= 2 for part in part_words):
-                continue
-            problems.add("supported_by_parts", 
-                "this sentence says something about the person that no computed "
-                f"part or quote supports: {sentence.strip()[:70]!r}"
-            )
-
-    # 5b. a past decision may only be the one that was actually sent
-    # Only explicit references to a past decision count; a bare "before" is
-    # ordinary prose and was rejecting good readings.
-    past_claim = re.compile(
-        r"\b(?:past decision|past choice|earlier decision|last time|"
-        r"that mirrors|a similar decision|when you chose|in a past|"
-        r"a decision you made|your past)\b",
-        re.IGNORECASE,
-    )
-    known = [_content_words(text) for text in (decision_texts or ())]
-    for sentence in re.split(r"(?<=[.!?])\s+", whole):
-        if not past_claim.search(sentence):
-            continue
-        words = _content_words(sentence)
-        if not any(len(words & known_words) >= 2 for known_words in known):
-            problems.add("past_decision_claim", 
-                "the reading refers to a past decision that was not sent: "
-                f"{sentence.strip()[:70]!r}"
+        if sentence.strip() and _normalize(sentence) in earlier:
+            problems.add(
+                "repeated_sentence",
+                "the reading repeats a sentence from an earlier reading: "
+                f"{sentence.strip()[:70]!r}",
             )
             break
 
-    # 6. the condition they left open, or the option they raised and dropped
-    elements = required_elements(person_words)
-    if elements:
-        whole = f"{data['pattern']}\n{data['tension']}"
-        if not any(_names_element(whole, element) for _, element in elements):
-            kinds = ", ".join(sorted({kind for kind, _ in elements}))
-            problems.add("names_open_condition", 
-                "the reading never names what the person left open "
-                f"({kinds}); name the unresolved condition or the option they "
-                "raised and then dropped"
+    # 6. the hints, only when the code found something to hint at.
+    if reading is not None:
+        if reading.open_condition and not _names_element(whole, reading.open_condition):
+            problems.add(
+                "names_open_condition",
+                "the reading never names what the person left open; name the "
+                "unresolved condition in their own terms",
             )
-
-    # 6a. the option removes the condition, it does not satisfy it
-    _SATISFY_RE = re.compile(
-        r"\b(?:satisf\w*|meet|meets|met|fulfil\w*|achiev\w*)\b", re.IGNORECASE
-    )
-    if reading is not None and reading.raised_option:
-        for sentence in re.split(r"(?<=[.!?])\s+", whole):
-            if not _SATISFY_RE.search(sentence):
-                continue
-            if _names_element(sentence, reading.raised_option, minimum=2):
-                problems.add("satisfy_wording", 
-                    "the reading says the raised option satisfies the condition; "
-                    "it makes the condition unnecessary, so say what it removes: "
-                    f"{sentence.strip()[:70]!r}"
-                )
-                break
-
-    # 6b. the option the person raised as a way out has to be named
-    if reading is not None and reading.raised_option:
-        if not _names_element(whole, reading.raised_option, minimum=2):
-            problems.add("raised_option", 
+        if reading.raised_option and not _names_element(whole, reading.raised_option):
+            problems.add(
+                "raised_option",
                 "the reading never names the option the person raised as a way "
-                f"out ({reading.raised_option!r}); say what choosing it would "
-                "settle"
+                f"out ({reading.raised_option!r}); say what choosing it would settle",
             )
-
-    for entry in ranked:
-        label = f"justification for {entry['option'].strip()!r}"
-        found, valid = _text_errors(
-            label,
-            entry["justification"],
-            allowed_ids=allowed_ids,
-            allowed_traits=allowed_traits,
-        )
-        for rule, message in found:
-            problems.add(rule, message)
-        if need_citation and valid == 0 and not found:
-            problems.add("invented_citation", f"{label} cites no evidence")
-
-    pattern_normalized = _normalize(data["pattern"])
-    for sentence in required:
-        if _normalize(sentence) not in pattern_normalized:
-            problems.add("required_sentence", f"pattern must contain this sentence exactly: {sentence}")
-
-    if not citable_decision_ids:
-        remainder = data["pattern"]
-        # The fixed uncertainty sentences talk about the absence of history on
-        # purpose; they are not a claim that past decisions exist.
-        for sentence in (*required, SENTENCE_NO_DATA, SENTENCE_QUIZ_ONLY, SENTENCE_NO_SIMILAR):
-            remainder = _strip_fixed_sentence(remainder, sentence)
-        texts = {
-            "pattern": remainder,
-            "tension": data["tension"],
-            **{
-                f"justification for {entry['option'].strip()!r}": entry["justification"]
-                for entry in ranked
-            },
-        }
-        for label, text in texts.items():
-            if any(regex.search(_BRACKET_RE.sub(" ", text)) for regex in _HISTORY_CLAIM_RES):
-                problems.add("past_decision_claim", 
-                    f"{label} refers to past decisions but none were found for this user"
-                )
 
     if problems.hard:
         raise AdvisorOutputError(
@@ -1027,53 +884,36 @@ def check_advice(
             soft_errors=problems.soft,
         )
 
-    by_name = {entry["option"].strip(): entry for entry in ranked}
-    response = AdviceResponse(
-        pattern=data["pattern"].strip(),
-        tension=data["tension"].strip(),
-        options=list(options),
-        ranked_options=[
-            RankedOption(
-                option=canonical[name],
-                rank=by_name[name]["rank"],
-                justification=by_name[name]["justification"].strip(),
-            )
-            for name in sorted(by_name, key=lambda item: by_name[item]["rank"])
-        ],
+    return (
+        AdviceResponse(
+            pattern=data["pattern"].strip(),
+            tension=data["tension"].strip(),
+            options=list(options),
+            ranked_options=[],
+        ),
+        problems.soft,
     )
-    # Only Soft problems are left: the reading is shown and the style problems
-    # are logged by the caller.
-    return response, problems.soft
 
 
 def validate_advice(
     raw_text: str,
     *,
     options: Sequence[str],
-    citable_trait_ids: Sequence[str],
-    citable_decision_ids: Sequence[str],
-    required: Sequence[str] = (),
+    payload: Mapping[str, Any] | None = None,
     person_words: Sequence[str] = (),
     session_text: Sequence[str] = (),
-    decision_texts: Sequence[str] = (),
     reading: ReadingInputs | None = None,
+    previous_readings: Sequence[str] = (),
 ) -> AdviceResponse:
-    """Check a reply and return it, raising when any Hard rule fails.
-
-    A reply with only Soft problems is returned: those are style, and the
-    caller logs them. ``check_advice`` is the same check with the Soft problems
-    returned as well.
-    """
+    """Check a reply and return it, raising when any Hard rule fails."""
     response, _soft = check_advice(
-        raw_text=raw_text,
+        raw_text,
         options=options,
-        citable_trait_ids=citable_trait_ids,
-        citable_decision_ids=citable_decision_ids,
-        required=required,
+        payload=payload,
         person_words=person_words,
         session_text=session_text,
-        decision_texts=decision_texts,
         reading=reading,
+        previous_readings=previous_readings,
     )
     return response
 
@@ -1125,6 +965,7 @@ def advise(
     t06: Mapping[TraitId, T06State],
     similar: Sequence[RelevantDecision],
     chat: Sequence[Any] = (),
+    observations: Sequence[Any] = (),
     settings: Settings | None = None,
     prompt: str | None = None,
     max_attempts: int = 2,
@@ -1161,14 +1002,19 @@ def advise(
         history=history,
         chat=chat,
         reading=reading,
+        observations=observations,
     )
+    previous_readings = [
+        _chat_text(turn)
+        for turn in chat
+        if _chat_role(turn) == "assistant"
+        and _chat_text(turn).lstrip().startswith(ADVICE_OPENING)
+    ]
     system_text = prompt if prompt is not None else load_advisor_prompt()[0]
     messages: list[Message] = [
         {"role": "system", "content": system_text},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False, indent=2)},
     ]
-    citable = payload["citable_ids"]
-
     last_error: AdvisorOutputError | None = None
     for attempt in range(1, max_attempts + 1):
         try:
@@ -1181,13 +1027,11 @@ def advise(
             response, soft = check_advice(
                 reply,
                 options=clean_options,
-                citable_trait_ids=citable["traits"],
-                citable_decision_ids=citable["decisions"],
-                required=payload["required_sentences"],
+                payload=payload,
                 person_words=person_words,
                 session_text=[context, *clean_options],
-                decision_texts=[item.text for item in similar],
                 reading=reading,
+                previous_readings=previous_readings,
             )
             if soft:
                 # Style only: the reading is shown and the count is logged with

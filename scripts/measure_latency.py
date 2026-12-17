@@ -49,10 +49,7 @@ if str(ROOT / "src") not in sys.path:
 from dotenv import load_dotenv  # noqa: E402
 
 from decision_mirror.advisory import advisor as advisor_role  # noqa: E402
-from decision_mirror.advisory.advisor import (  # noqa: E402
-    SENTENCE_NO_DATA,
-    SENTENCE_NO_SIMILAR,
-)
+from decision_mirror.advisory.advisor import AdvisorOutputError  # noqa: E402
 from decision_mirror.advisory import elicitation as chat_elicitation  # noqa: E402
 from decision_mirror.common.config import Settings  # noqa: E402
 from decision_mirror.common.llm import (  # noqa: E402
@@ -102,17 +99,15 @@ _CONSOLIDATE_REPLY = json.dumps(
         "options": ["Accept the offer", "Stay where I am"],
     }
 )
-_NO_EVIDENCE = f"{SENTENCE_NO_DATA} {SENTENCE_NO_SIMILAR}"
+_NO_EVIDENCE = ""
 _ADVICE_REPLY = json.dumps(
     {
         "pattern": (
-            f"{_NO_EVIDENCE} You set out a choice between two ways to go, and "
-            "both of them cost you something you named.\n\n"
-            "What is still open is which cost you are willing to carry."
+            "The choice sets the monthly cost against the length of the commitment.\n\n"
+            "The two paths pull in different directions."
         ),
         "tension": (
-            "The options pull in different directions, and the context you "
-            "described does not settle which one wins."
+            "Which cost matters more is what the decision rests on."
         ),
     }
 )

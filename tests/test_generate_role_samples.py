@@ -507,7 +507,7 @@ def test_advisor_plan_samples_both_evidence_states(gen):
         assert kinds == {"evidence", "nohistory"}, (session, kinds)
     no_history = [item for item in plan if item.sample_id.endswith("-nohistory")]
     assert all(item.payload["similar_decisions"] == [] for item in no_history)
-    assert all(item.payload["profile"]["T01"]["score"] is None for item in no_history)
+    assert all(item.payload["tendencies"] == [] for item in no_history)
 
 
 def test_similar_decisions_follow_the_c3_rule(gen):
@@ -536,8 +536,9 @@ def test_advisor_run_records_the_similar_decisions_it_sent(gen, runs_dir):
     assert any(row["input"]["similar_decisions"] for row in rows)
     for row in rows:
         for item in row["input"]["similar_decisions"]:
-            assert item["similarity"] >= gen.MIN_SIMILARITY
-            assert item["decision_id"]
+            # the payload names a decision D1.., never the internal id
+            assert item["id"].startswith("D")
+            assert item["date"] and item["text"]
 
 
 # ---------------------------------------------------------------- sheets
@@ -694,16 +695,12 @@ def test_a_nohistory_advisor_sample_sends_an_empty_profile(gen):
         client = FakeChatClient([gen.OfflineReplies()], cycle=True)
         gen._call_role(candidate, client)
         sent = json.loads(client.calls[0]["messages"][1]["content"])
-        scores = [area["score"] for area in sent["profile"].values()]
         if candidate is nohistory[0]:
-            assert all(score is None for score in scores), sent["profile"]
-            assert all(
-                area["usable_decisions"] == 0
-                for area in sent["t06"]["per_trait"].values()
-            ), sent["t06"]
+            assert sent["tendencies"] == [], sent["tendencies"]
+            assert sent["stability"] == {}, sent["stability"]
             assert sent["similar_decisions"] == []
         else:
-            assert any(score is not None for score in scores), sent["profile"]
+            assert sent["tendencies"], sent["tendencies"]
 
 
 def test_an_elicitation_input_carries_coverage_not_scores(gen, runs_dir):

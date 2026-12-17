@@ -13,7 +13,6 @@ from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from decision_mirror.advisory.advisor import SENTENCE_NO_DATA, SENTENCE_NO_SIMILAR
 from decision_mirror.app import api, auth, services
 from decision_mirror.app.runtime import Runtime
 from decision_mirror.common.llm_retry import (
@@ -37,7 +36,7 @@ QUESTION = json.dumps(
 )
 ADVICE = json.dumps(
     {
-        "pattern": f"{SENTENCE_NO_DATA} {SENTENCE_NO_SIMILAR} The context describes a trade-off.",
+        "pattern": "The context describes a trade-off.\n\nWhich side matters more is still open.",
         "tension": "The evidence does not pull in different directions.",
         "ranked_options": [
             {

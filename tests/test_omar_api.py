@@ -133,8 +133,9 @@ def test_omar_end_to_end_through_the_api(env):
     assert advice["pattern"].strip() and advice["tension"].strip()
     assert advice["ranked_options"] == []
     sent = json.loads(env.runtime.chat_client.calls[2]["messages"][1]["content"])
-    ids = {item["decision_id"] for item in sent["similar_decisions"]}
-    assert ids and all(i.startswith("SYN_OMAR_") for i in ids)
+    ids = {item["id"] for item in sent["similar_decisions"]}
+    # the payload names decisions D1.. and never carries the internal id
+    assert ids and all(i.startswith("D") for i in ids)
 
     env.clock.now = NOW + timedelta(hours=1)
     approved = post(env, who, f"{url}/approve")

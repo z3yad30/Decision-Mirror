@@ -1,21 +1,22 @@
-"""A reading may quote the person, but it has to earn the quote and say something new.
+"""A reading may lean on the evidence it was sent, and only on that.
 
-The rules are about information, not phrasing: a sentence that says only what
-the person already said, in their own order, is a restatement; a sentence about
-how they decide has to rest on a computed part or on their own words.
+Stage 4.2 replaces the old "every sentence rests on a computed part" rule with
+the grounding rule: a sentence about the person has to share at least two
+content words with a tendency, a supporting quote, a similar decision or a
+session sentence, or carry a verbatim quote. A sentence that generalises with
+nothing behind it ("always", "never", "usually", "tend to", "typically",
+"pattern of") is Hard; any other unsupported sentence is Soft.
 """
 
 from __future__ import annotations
 
 import json
-import re as _re
 
 import pytest
 
 from decision_mirror.advisory.advisor import (
     AdvisorOutputError,
     check_advice,
-    load_advisor_prompt,
     reading_inputs,
     validate_advice,
 )
@@ -40,8 +41,25 @@ PERSON = [
 ]
 DECISIONS = ["I can share a flat with two friends near the university."]
 
-# Two paragraphs of pattern and one of tension, every sentence tied to a part or
-# a quote, which is what the rules ask for.
+PAYLOAD = {
+    "tendencies": [
+        {
+            "id": "TD1",
+            "sentence": "leans toward avoiding risk",
+            "evidence": "adequate",
+            "supporting_quotes": ["I would want my manager to back it"],
+        }
+    ],
+    "stability": {"T02": "stable"},
+    "similar_decisions": [
+        {"id": "D1", "date": "2025-09-11", "text": DECISIONS[0]},
+    ],
+    "session_evidence": [
+        {"id": "E1", "text": "I want the job."},
+        {"id": "E2", "text": "The team would hear it from her first."},
+    ],
+}
+
 TIED_PATTERN = (
     "Choosing the role without the team makes that condition unnecessary. "
     "The team would hear it from her either way, and that is what you wait on.\n\n"
@@ -59,42 +77,37 @@ def session_reading():
     return reading_inputs(context=CONTEXT, options=OPTIONS, person_words=PERSON)
 
 
-def check(raw: str, *, decisions=DECISIONS, reading=None):
+def check(raw: str, *, reading=None, payload=PAYLOAD, previous=()):
     return validate_advice(
         raw,
         options=OPTIONS,
-        citable_trait_ids=[],
-        citable_decision_ids=[],
-        required=[],
+        payload=payload,
         person_words=PERSON,
         session_text=[CONTEXT, *OPTIONS],
-        decision_texts=list(decisions),
         reading=reading,
+        previous_readings=previous,
     )
 
 
-def soft_problems(raw: str, *, decisions=DECISIONS, reading=None) -> list[str]:
-    """The style problems of a reply that is still shown (Stage 2: Soft rules)."""
+def soft_problems(raw: str, *, reading=None, payload=PAYLOAD, previous=()) -> list[str]:
     _response, soft = check_advice(
         raw,
         options=OPTIONS,
-        citable_trait_ids=[],
-        citable_decision_ids=[],
-        required=[],
+        payload=payload,
         person_words=PERSON,
         session_text=[CONTEXT, *OPTIONS],
-        decision_texts=list(decisions),
         reading=reading,
+        previous_readings=previous,
     )
     return soft
 
 
-def test_the_tied_reading_passes():
+def test_a_grounded_reading_passes():
     result = check(reply(TIED_PATTERN, TIED_TENSION), reading=session_reading())
     assert "without the team" in result.pattern
 
 
-def test_a_quote_the_person_never_wrote_is_rejected():
+def test_a_quote_the_person_never_wrote_is_hard():
     raw = reply(
         'You wait for the endorsement. She said "I will back you in the meeting", '
         "and that is the part that decides it.\n\n"
@@ -103,7 +116,7 @@ def test_a_quote_the_person_never_wrote_is_rejected():
     )
     with pytest.raises(AdvisorOutputError) as error:
         check(raw, reading=session_reading())
-    assert any("never wrote" in item for item in error.value.errors)
+    assert any("never wrote" in item for item in error.value.hard_errors)
 
 
 def test_a_quote_closed_with_a_comma_still_counts_as_verbatim():
@@ -117,7 +130,7 @@ def test_a_quote_closed_with_a_comma_still_counts_as_verbatim():
     assert "back it" in result.pattern
 
 
-def test_two_quotes_are_rejected():
+def test_two_quotes_of_the_person_are_soft():
     raw = reply(
         'Choosing the role without the team makes that condition unnecessary. '
         '"I want the job" and "I have wanted it since she told me" decide this.\n\n'
@@ -128,30 +141,7 @@ def test_two_quotes_are_rejected():
     assert any("more than once" in item for item in problems)
 
 
-def test_a_sentence_that_only_repeats_the_person_is_rejected():
-    """His words, his order, nothing added: that is a restatement."""
-    raw = reply(
-        "You want the job and have wanted it for a while.\n\n"
-        "The team would hear it from her either way, and that is what you wait on.",
-        TIED_TENSION,
-    )
-    problems = soft_problems(raw, reading=session_reading())
-    assert any("own words back" in item for item in problems)
-
-
-def test_a_sentence_that_adds_information_is_accepted_even_when_it_says_you_also():
-    """'you also' is not banned; saying nothing new is."""
-    raw = reply(
-        "You also keep the team out of it if you take the role alone.\n\n"
-        "Choosing the role without the team makes that condition unnecessary. "
-        "The team would hear it from her either way, and that is what you wait on.",
-        TIED_TENSION,
-    )
-    result = check(raw, reading=session_reading())
-    assert "alone" in result.pattern
-
-
-def test_a_claim_about_the_person_must_rest_on_a_part_or_a_quote():
+def test_an_unsupported_sentence_is_soft():
     raw = reply(
         "You also wait for others to clear the path.\n\n"
         "Choosing the role without the team makes that condition unnecessary. "
@@ -159,10 +149,39 @@ def test_a_claim_about_the_person_must_rest_on_a_part_or_a_quote():
         TIED_TENSION,
     )
     problems = soft_problems(raw, reading=session_reading())
-    assert any("no computed part or quote supports" in item for item in problems)
+    assert any("no tendency, quote, decision or session sentence supports" in item for item in problems)
 
 
-def test_the_reading_must_name_the_option_the_person_raised():
+def test_a_generalisation_with_nothing_behind_it_is_hard():
+    raw = reply(
+        "You always wait for someone else to clear the path.\n\n"
+        "The team would hear it from her either way, and that is what you wait on.",
+        TIED_TENSION,
+    )
+    with pytest.raises(AdvisorOutputError) as error:
+        check(raw, reading=session_reading())
+    assert any("generalises about the person" in item for item in error.value.hard_errors)
+
+
+def test_a_sentence_resting_on_a_tendency_is_fine():
+    raw = reply(
+        "You lean toward avoiding risk here.\n\n"
+        "The team would hear it from her either way, and that is what you wait on.",
+        TIED_TENSION,
+    )
+    assert "avoiding risk" in check(raw, reading=session_reading()).pattern
+
+
+def test_a_sentence_resting_on_a_session_sentence_is_fine():
+    raw = reply(
+        "You want the job, and the team would hear it from her first.\n\n"
+        "Whether that happens is what the decision rests on.",
+        TIED_TENSION,
+    )
+    assert "want the job" in check(raw, reading=session_reading()).pattern
+
+
+def test_the_hint_is_soft_and_only_when_the_code_found_it():
     raw = reply(
         "Her backing is the part that decides this, and her silence is the whole "
         "weight of it.\n\n"
@@ -174,63 +193,34 @@ def test_the_reading_must_name_the_option_the_person_raised():
     assert any("raised as a way out" in item for item in problems)
 
 
-def test_the_raised_option_removes_the_condition_instead_of_satisfying_it():
-    raw = reply(
-        "The team would hear it from her either way, and that is what you wait on.\n\n"
-        "Choosing the role without the team would satisfy that need.",
-        TIED_TENSION,
+def test_no_hint_is_asked_for_when_nothing_was_found():
+    reading = reading_inputs(context="I have two offers.", options=OPTIONS, person_words=())
+    problems = soft_problems(
+        reply(
+            "You have two offers in front of you.\n\n"
+            "The choice rests on what you want next.",
+            "What you want next is what stays open.",
+        ),
+        reading=reading,
     )
-    problems = soft_problems(raw, reading=session_reading())
-    assert any("satisfies the condition" in item for item in problems)
+    assert not any("raised as a way out" in item for item in problems)
 
 
-def test_a_past_decision_that_was_not_sent_is_rejected():
+def test_a_past_decision_that_was_not_sent_is_hard():
     raw = reply(
         TIED_PATTERN,
         "When you chose the flat last year the same question came up.",
     )
     with pytest.raises(AdvisorOutputError) as error:
-        check(raw, reading=session_reading(), decisions=[])
-    assert any("past decision" in item for item in error.value.errors)
+        check(raw, reading=session_reading(), payload={**PAYLOAD, "similar_decisions": []})
+    assert any("refers to past decisions" in item for item in error.value.hard_errors)
 
 
-def test_the_worked_example_in_the_prompt_obeys_every_rule():
-    """The example must not teach sentences the validator refuses."""
-    text, _ = load_advisor_prompt()
-    block = text.split("This is the shape, written for a different decision.")[1]
-    block = block.split("Follow that register")[0]
-    paragraphs: list[str] = []
-    current: list[str] = []
-    for line in block.splitlines():
-        if line.startswith("> "):
-            current.append(line[2:].strip())
-        elif line.strip() == ">":
-            if current:
-                paragraphs.append(" ".join(current))
-                current = []
-    if current:
-        paragraphs.append(" ".join(current))
-    assert len(paragraphs) == 3, paragraphs
-
-    context = (
-        "My sister offered me a room in Berlin for a year. I would only go if I "
-        "could keep my flat in Cairo, because I don't want to be the one who left."
+def test_a_sentence_repeated_from_an_earlier_reading_is_soft():
+    raw = reply(TIED_PATTERN, TIED_TENSION)
+    problems = soft_problems(
+        raw,
+        reading=session_reading(),
+        previous=[f"Here's what I'm noticing: {TIED_PATTERN}\n\n{TIED_TENSION}"],
     )
-    options = ["Move to Berlin", "Stay in Cairo", "Keep the flat in Cairo and try Berlin"]
-    person = [
-        "I don't want to be the one who left.",
-        "There is another way I keep coming back to. I could keep the flat in Cairo "
-        "and try Berlin for a year.",
-    ]
-    reading = reading_inputs(context=context, options=options, person_words=person)
-    validate_advice(
-        reply("\n\n".join(paragraphs[:2]), paragraphs[2]),
-        options=options,
-        citable_trait_ids=[],
-        citable_decision_ids=[],
-        required=[],
-        person_words=person,
-        session_text=[context, *options],
-        decision_texts=[],
-        reading=reading,
-    )
+    assert any("repeats a sentence from an earlier reading" in item for item in problems)

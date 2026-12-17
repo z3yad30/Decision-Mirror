@@ -173,7 +173,7 @@ def test_omar_end_to_end_through_the_services(world):
     assert sorted(item.option for item in advice.ranked_options) == sorted(LIVE_OPTIONS)
     assert [item.rank for item in advice.ranked_options] == [1, 2, 3]
     payload = json.loads(world.chat.calls[2]["messages"][1]["content"])
-    sent = {item["decision_id"] for item in payload["similar_decisions"]}
+    sent = {item["id"] for item in payload["similar_decisions"]}
     assert sent and all(item.startswith("SYN_OMAR_") for item in sent)
     assert payload["history"]["level"] == "established"
     assert "user_id" not in world.chat.calls[2]["messages"][1]["content"]

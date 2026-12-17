@@ -33,14 +33,30 @@ def reading(pattern: str = PATTERN, tension: str = TENSION, **extra) -> str:
     return json.dumps(data)
 
 
+PAYLOAD = {
+    "tendencies": [
+        {
+            "id": "TD1",
+            "sentence": "leans toward avoiding risk",
+            "evidence": "adequate",
+            "supporting_quotes": ["I kept the money in savings"],
+        }
+    ],
+    "stability": {"T02": "stable"},
+    "similar_decisions": [],
+    "session_evidence": [
+        {"id": "E1", "text": "A workroom choice that keeps the monthly cost steady."}
+    ],
+}
+
+
 def refuse(raw: str, **kwargs) -> AdvisorOutputError:
     """The error the validator raises, with every rule message in it."""
     with pytest.raises(AdvisorOutputError) as error:
         validate_advice(
             raw,
             options=kwargs.pop("options", OPTIONS),
-            citable_trait_ids=kwargs.pop("traits", ()),
-            citable_decision_ids=kwargs.pop("decisions", ()),
+            payload=kwargs.pop("payload", PAYLOAD),
             **kwargs,
         )
     return error.value
@@ -50,8 +66,7 @@ def accept(raw: str, **kwargs) -> None:
     validate_advice(
         raw,
         options=kwargs.pop("options", OPTIONS),
-        citable_trait_ids=kwargs.pop("traits", ()),
-        citable_decision_ids=kwargs.pop("decisions", ()),
+        payload=kwargs.pop("payload", PAYLOAD),
         **kwargs,
     )
 
@@ -139,7 +154,7 @@ def test_hard_third_person_is_refused(sentence):
 
 def test_hard_a_past_decision_is_refused_when_none_were_sent():
     error = refuse(reading(tension=TENSION + " That mirrors your past decision."))
-    assert "past decision that was not sent" in " | ".join(error.errors)
+    assert "refers to past decisions but none were found" in " | ".join(error.errors)
 
 
 def test_hard_an_invented_citation_is_refused():
@@ -150,7 +165,7 @@ def test_hard_an_invented_citation_is_refused():
 def test_hard_an_unsupported_generalisation_is_refused():
     """'always' about the person, with nothing sent to support it."""
     error = refuse(reading(pattern=PATTERN + " You always avoid fixed terms."))
-    assert "refers to past decisions but none were found" in " | ".join(error.errors)
+    assert "generalises about the person" in " | ".join(error.errors)
 
 
 @pytest.mark.parametrize(

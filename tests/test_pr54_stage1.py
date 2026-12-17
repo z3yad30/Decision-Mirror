@@ -53,12 +53,14 @@ def _check(raw: str, *, context: str = CONTEXT):
     return validate_advice(
         raw,
         options=OPTIONS,
-        citable_trait_ids=[],
-        citable_decision_ids=[],
-        required=[],
+        payload={
+            "tendencies": [],
+            "stability": {},
+            "similar_decisions": [],
+            "session_evidence": [],
+        },
         person_words=ANSWERS,
         session_text=[context, *OPTIONS],
-        decision_texts=[],
     )
 
 
@@ -66,12 +68,14 @@ def _check_with_problems(raw: str, *, context: str = CONTEXT):
     return check_advice(
         raw,
         options=OPTIONS,
-        citable_trait_ids=[],
-        citable_decision_ids=[],
-        required=[],
+        payload={
+            "tendencies": [],
+            "stability": {},
+            "similar_decisions": [],
+            "session_evidence": [],
+        },
         person_words=ANSWERS,
         session_text=[context, *OPTIONS],
-        decision_texts=[],
     )
 
 

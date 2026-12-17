@@ -131,24 +131,15 @@ class ScriptedReplies:
 
     @staticmethod
     def _advice(payload) -> str:
-        """Write a reading: two paragraphs of pattern, one of tension.
-
-        The demo's fake model speaks in the register the validator asks for: no
-        ranking, no citations, nothing about the machinery.
-        """
-        required = " ".join(payload.get("required_sentences") or [])
-        opening = (
-            "You set out a choice between two ways to go, and both of them cost "
-            "you something you named."
-        )
-        closing = "What is still open is which cost you are willing to carry."
-        pattern = f"{opening}\n\n{required} {closing}".strip()
+        """Write a reading: two short paragraphs, no ranking, no citations."""
         return json.dumps(
             {
-                "pattern": pattern,
+                "pattern": (
+                    "The choice sets the monthly cost against the length of the "
+                    "commitment.\n\nThe two paths pull in different directions."
+                ),
                 "tension": (
-                    "The two options pull in different directions, and the "
-                    "context you described does not settle which one wins."
+                    "Which cost matters more is what the decision rests on."
                 ),
             },
             ensure_ascii=False,

@@ -1297,7 +1297,7 @@ class OfflineReplies:
                 {"quotes": said, "options": payload.get("options", [])},
                 ensure_ascii=False,
             )
-        if "required_sentences" in payload:
+        if "tendencies" in payload or "history" in payload:
             return self._advice(payload)
         return json.dumps(
             {
@@ -1310,24 +1310,15 @@ class OfflineReplies:
 
     @staticmethod
     def _advice(payload: dict[str, Any]) -> str:
-        """Write a reading in the register the validator asks for.
-
-        Two paragraphs of pattern and one of tension: no ranking, no citations,
-        nothing about the machinery behind the reading.
-        """
-        required = " ".join(payload.get("required_sentences") or [])
-        opening = (
-            "You set out a choice between two ways to go, and both of them cost "
-            "you something you named."
-        )
-        closing = "What is still open is which cost you are willing to carry."
-        pattern = f"{opening}\n\n{required} {closing}".strip()
+        """Write a reading: two short paragraphs, no ranking, no citations."""
         return json.dumps(
             {
-                "pattern": pattern,
+                "pattern": (
+                    "The choice sets the monthly cost against the length of the "
+                    "commitment.\n\nThe two paths pull in different directions."
+                ),
                 "tension": (
-                    "The options pull in different directions, and the context "
-                    "you described does not settle which one wins."
+                    "Which cost matters more is what the decision rests on."
                 ),
             },
             ensure_ascii=False,
@@ -1381,18 +1372,11 @@ def _call_role(candidate: Candidate, client: Any) -> dict[str, Any]:
         # was sent is exactly what the sample shows a reviewer.
         similar = [
             RelevantDecision(
-                decision_id=item["decision_id"],
+                decision_id=item["id"],
                 date=datetime.fromisoformat(item["date"]),
                 text=item["text"],
-                traits=tuple(
-                    RetrievedTrait(
-                        trait_id=trait["trait_id"],
-                        score=trait["score"],
-                        confidence=trait["confidence"],
-                    )
-                    for trait in item["traits"]
-                ),
-                similarity=item["similarity"],
+                traits=(),
+                similarity=item.get("similarity", 0.0),
             )
             for item in candidate.payload.get("similar_decisions") or []
         ]
