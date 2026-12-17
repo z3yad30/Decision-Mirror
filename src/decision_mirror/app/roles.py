@@ -213,6 +213,14 @@ class ChatElicitation:
         return ElicitationTurn(turn.question or "", False)
 
     def consolidate(self, session: DecisionRecord, messages: list[dict]) -> str:
+        """Write the decision text from the person's own words.
+
+        The session's own option list is what the session keeps (Stage 3, item
+        5). The model's `options` are checked to be verbatim from the person and
+        then dropped: FR-06 asks for the decision text and the options, and the
+        options the person opened the session with are the ones they chose, not
+        a second list the model wrote.
+        """
         result = chat_elicitation.consolidate(
             self._client,
             context_paragraph=session.context_paragraph or "",

@@ -20,6 +20,16 @@
       "created": "2026-12-16",
       "placeholder": false,
       "summary": "The interviewer writes its own closing line while the reading is being written, and answers a reply to a reading as a reply: one follow-up question, or a closing line that names what the person just said. No built-in sentence for the role to fall back on."
+    },
+    {
+      "version": "v0.3",
+      "file": "v0.3.md",
+      "sha256": "89a33e17bcfabbe179df5c0e5cf8f75532384d52e32509303c6261cb8b47576e",
+      "status": "draft",
+      "parent": "v0.2",
+      "created": "2026-12-17",
+      "placeholder": false,
+      "summary": "Same interviewer as v0.2, plus the validator's own rules written out (one question mark, no yes/no question, the allowed polite openers, the leading phrases that are refused, the closing line), and a section on using the profile summary without ever revealing it."
     }
   ]
 }

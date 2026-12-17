@@ -13,3 +13,10 @@
   says how to answer a message that comes after a reading: one follow-up
   question about what the person just said, or a closing line that names it.
   Never a generic line, never a sentence already used in the conversation.
+- **v0.3 — draft:** The same interviewer as v0.2, with the rules the validator
+  enforces written out for the model: exactly one question mark, no question
+  that can be answered yes or no (an auxiliary first and no question word), the
+  polite openers that ask for an account and are allowed, the leading phrases
+  that are refused, and what a closing line may and may not do. A new section
+  says how to use `profile_summary` to choose a topic without ever revealing it,
+  a trait, a score or how much evidence there is.
