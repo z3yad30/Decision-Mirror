@@ -1,0 +1,68 @@
+{
+  "context": "I need to choose between a steady job and a startup offer.",
+  "options": [
+    "Take the steady job",
+    "Take the startup offer"
+  ],
+  "chat": [],
+  "history": {
+    "level": "quiz_only"
+  },
+  "tendencies": [
+    {
+      "id": "TD1",
+      "sentence": "leans toward taking risk",
+      "evidence": "thin",
+      "supporting_quotes": [
+        "I picked the answer: Q01 option",
+        "I picked the answer: Q06 option"
+      ]
+    },
+    {
+      "id": "TD2",
+      "sentence": "leans toward the short term",
+      "evidence": "thin",
+      "supporting_quotes": [
+        "I picked the answer: Q02 option",
+        "I picked the answer: Q07 option"
+      ]
+    },
+    {
+      "id": "TD3",
+      "sentence": "weighs other people's interests first",
+      "evidence": "thin",
+      "supporting_quotes": [
+        "I picked the answer: Q03 option",
+        "I picked the answer: Q08 option"
+      ]
+    },
+    {
+      "id": "TD4",
+      "sentence": "takes time before deciding",
+      "evidence": "thin",
+      "supporting_quotes": [
+        "I picked the answer: Q04 option",
+        "I picked the answer: Q09 option"
+      ]
+    },
+    {
+      "id": "TD5",
+      "sentence": "weighs feelings heavily",
+      "evidence": "thin",
+      "supporting_quotes": [
+        "I picked the answer: Q05 option",
+        "I picked the answer: Q10 option"
+      ]
+    }
+  ],
+  "stability": {},
+  "similar_decisions": [],
+  "session_evidence": [
+    {
+      "id": "E1",
+      "text": "I need to choose between a steady job and a startup offer."
+    }
+  ],
+  "candidate_condition": null,
+  "candidate_raised_option": null
+}
