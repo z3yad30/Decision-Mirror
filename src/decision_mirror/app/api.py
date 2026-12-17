@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import logging
 import os
-from threading import RLock
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 
-from decision_mirror.app import schemas, services
-from decision_mirror.app.auth import get_store, register_user
+from decision_mirror.app import context as service_context
+from decision_mirror.app import auth, schemas, services
+from decision_mirror.app.auth import get_store, open_store, register_user
 from decision_mirror.app.deps import get_current_user
 from decision_mirror.app.runtime import Runtime, runtime_from_env
 from decision_mirror.sessions.state import InvalidTransition
@@ -76,7 +76,6 @@ _LOGIN_ERRORS: dict[int | str, dict] = {
     401: {"description": "Invalid email or password."},
 }
 
-_service_lock = RLock()
 _runtime: Runtime | None = None
 
 
@@ -93,6 +92,17 @@ def _get_runtime() -> Runtime:
     return _runtime
 
 
+@app.middleware("http")
+async def _request_scope(request, call_next):
+    """Give this request its own connection and its own service context."""
+    store = auth.open_store()
+    try:
+        with service_context.active(_get_runtime().service_context(store)):
+            return await call_next(request)
+    finally:
+        store.close()
+
+
 def _cause_chain(error: BaseException, limit: int = 4) -> list[str]:
     """The reasons behind an error, outermost first, for the log only."""
     chain: list[str] = []
@@ -106,11 +116,22 @@ def _cause_chain(error: BaseException, limit: int = 4) -> list[str]:
 
 
 def _call_service(function, *args):
-    """Run a user-scoped service with the same store used by auth."""
-    # The services module keeps its configured store globally, while SQLite
-    # connections are thread-bound. Keep configuration and use on one thread.
-    with _service_lock:
-        _get_runtime().apply(get_store())
+    """Run a user-scoped service in this request's own context.
+
+    The request already carries its own database connection and its own
+    collaborators (see the middleware below), so nothing here is shared with
+    another request and nothing has to be serialised.
+    """
+    if service_context.current() is None:
+        # A direct call outside the middleware (a script, an old test): build a
+        # context for this call only.
+        store = get_store()
+        with service_context.active(_get_runtime().service_context(store)):
+            return _run_service(function, *args)
+    return _run_service(function, *args)
+
+
+def _run_service(function, *args):
         try:
             return function(*args)
         except services.NotFoundError as error:

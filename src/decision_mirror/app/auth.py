@@ -13,6 +13,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from dotenv import load_dotenv
 
+from decision_mirror.app import context as service_context
 from decision_mirror.app.schemas import AuthResponse
 from decision_mirror.storage.sqlite_store import SQLiteStore
 
@@ -32,9 +33,25 @@ def _get_store_for_thread(thread: Thread, database: str) -> SQLiteStore:
 
 
 def get_store() -> SQLiteStore:
+    """This request's connection when it has one, else the thread's."""
+    request_store = service_context.value("store")
+    if request_store is not None:
+        return request_store
     load_dotenv()
     database = os.environ.get("DM_DATABASE_PATH") or str(DEFAULT_DATABASE_PATH)
     return _get_store_for_thread(current_thread(), database)
+
+
+def open_store() -> SQLiteStore:
+    """A new connection to this process's database, for one request.
+
+    Each request gets its own connection so two requests can work at the same
+    time without sharing a cursor or a transaction. WAL and the busy timeout in
+    SQLiteStore let them read and write together.
+    """
+    load_dotenv()
+    database = os.environ.get("DM_DATABASE_PATH") or str(DEFAULT_DATABASE_PATH)
+    return SQLiteStore(database)
 
 
 def clear_store_cache() -> None:

@@ -90,6 +90,22 @@ def _default_model_factory(model_name: str, device: str | None) -> Any:
     return SentenceTransformer(model_name, device=device)
 
 
+# One loaded model per process, shared by every embedder instance: loading the
+# weights twice would double the memory for no benefit.
+_SHARED_MODELS: dict[tuple[str, str | None], Any] = {}
+_SHARED_MODELS_LOCK = threading.Lock()
+
+
+def _shared_model(name: str, device: str | None, factory) -> Any:
+    key = (name, device)
+    with _SHARED_MODELS_LOCK:
+        model = _SHARED_MODELS.get(key)
+        if model is None:
+            model = factory(name, device)
+            _SHARED_MODELS[key] = model
+        return model
+
+
 class SentenceTransformerEmbedder(Embedder):
     """Local sentence-transformers embedder.
 
@@ -150,7 +166,15 @@ class SentenceTransformerEmbedder(Embedder):
             if self._model is not None:
                 return self._model
             try:
-                model = self._model_factory(self._model_name, self._device)
+                # Shared per process: a second embedder instance reuses the
+                # weights this one loaded instead of loading its own copy. A
+                # caller that brought its own factory gets its own model, so
+                # nothing leaks between tests or between two model choices.
+                model = (
+                    _shared_model(self._model_name, self._device, self._model_factory)
+                    if self._model_factory is _default_model_factory
+                    else self._model_factory(self._model_name, self._device)
+                )
             except ImportError as error:
                 raise EmbedderUnavailableError(
                     f"{_LIBRARY_NAME} is not installed; run: pip install {_LIBRARY_NAME}"

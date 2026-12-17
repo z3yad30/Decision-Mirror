@@ -73,6 +73,75 @@ class Runtime:
             return self.chat_clients[role]
         return self.chat_client
 
+    def service_context(self, store: Any):
+        """A ServiceContext for one request: its store, its collaborators.
+
+        Nothing is written to a module global, so two requests in flight at the
+        same time keep their own store, clock and clients.
+        """
+        from decision_mirror.app.context import ServiceContext
+
+        settings = self.settings or Settings()
+        pipeline = None
+        if (
+            self.extraction_client is not None
+            and self.embedder is not None
+            and self.prompt
+        ):
+            pipeline = ApprovalPipeline(
+                store=store,
+                client=self.extraction_client,
+                prompt=self.prompt,
+                prompt_version=self.prompt_version,
+                prompt_sha256=self.prompt_sha256,
+                model_version=self.model_version,
+                embedder=self.embedder,
+                settings=settings,
+                clock=self.clock,
+            )
+        return ServiceContext(
+            store=store,
+            approval_pipeline=pipeline,
+            elicitation=(
+                ChatElicitation(
+                    self.client_for("elicitation"),
+                    store,
+                    (
+                        RetrievalFinder(
+                            store, self.embedder, min_similarity=self.min_similarity
+                        )
+                        if self.embedder is not None
+                        else None
+                    ),
+                    settings=settings,
+                )
+                if self.client_for("elicitation") is not None
+                else None
+            ),
+            advisor=self.advisor
+            or (
+                ChatAdvisor(self.client_for("advisor"), store, settings=settings)
+                if self.client_for("advisor") is not None
+                else StubAdvisor()
+            ),
+            ranker=(
+                ChatRanker(self.client_for("ranker"))
+                if self.client_for("ranker") is not None
+                else StubRanker()
+            ),
+            describer=self.describer,
+            find_relevant=(
+                RetrievalFinder(
+                    store, self.embedder, min_similarity=self.min_similarity
+                )
+                if self.embedder is not None
+                else None
+            ),
+            clock=self.clock,
+            settings=settings,
+            model_version=self.model_version,
+        )
+
     def apply(self, store: Any) -> None:
         """Configure the services for this request's store."""
         settings = self.settings or Settings()

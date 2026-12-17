@@ -4,11 +4,14 @@ import json
 import logging
 import time
 from datetime import datetime, timedelta, timezone
+import threading
 from collections.abc import Sequence
+from contextlib import contextmanager
 from typing import Any, Callable, Protocol
 from uuid import uuid4
 
 from decision_mirror.advisory import describer as describer_role
+from decision_mirror.app import context as service_context
 from decision_mirror.advisory.constants import ADVICE_OPENING
 from decision_mirror.advisory.prompt_registry import load_prompt
 from decision_mirror.advisory.ranker import citations_in
@@ -98,6 +101,10 @@ def configure_store(store: _ProfileStore) -> None:
 
 
 def _configured_store() -> _ProfileStore:
+    """This request's store when it has one, else the configured default."""
+    store = service_context.value("store")
+    if store is not None:
+        return store
     if _profile_store is None:
         raise RuntimeError(
             "Profile store is not configured; call configure_store(store) first"
@@ -125,9 +132,35 @@ class ChoiceNotAllowedError(ValueError):
     """The chosen option is not one of the options stored with the session."""
 
 
+# One approval at a time per session. Two requests that approve the same
+# decision at the same moment would both see it pending and both extract it; the
+# second waits here and then finds the work already done. The dict grows by one
+# small lock per approved session, and the guard lock protects the dict itself.
+_approval_claims: dict[tuple[str, str], threading.Lock] = {}
+_approval_claims_guard = threading.Lock()
+
+
+@contextmanager
+def _claim_approval(user_id: str, session_id: str):
+    """Hold this session's approval claim for the length of the block."""
+    key = (user_id, session_id)
+    with _approval_claims_guard:
+        claim = _approval_claims.setdefault(key, threading.Lock())
+    claim.acquire()
+    try:
+        yield
+    finally:
+        claim.release()
+
+
 _RELEVANT_DECISIONS = 3
 _HISTORY_DAYS = {"30d": 30, "90d": 90, "1y": 365}
 
+# The process-wide defaults: what a script, the CLI or a single-threaded test
+# gets after one configure_services call. A request never reads these; it reads
+# its own ServiceContext (see app/context.py), so two requests in flight at once
+# cannot see each other's store or collaborators. Tests still patch these names,
+# so the accessors below fall back to them whenever no context is active.
 _approval_pipeline: ApprovalPipeline | None = None
 _elicitation: Elicitation = StubElicitation()
 _advisor: Advisor = StubAdvisor()
@@ -137,6 +170,51 @@ _settings: Settings = Settings()
 _model_version: str | None = None
 _find_relevant: FindRelevant | None = None
 _describer: Describer | None = None
+
+
+def _pipeline() -> ApprovalPipeline | None:
+    return _value("approval_pipeline", _approval_pipeline)
+
+
+def _elicitation_role() -> Elicitation:
+    return _value("elicitation", _elicitation)
+
+
+def _advisor_role() -> Advisor:
+    return _value("advisor", _advisor)
+
+
+def _ranker_role() -> Ranker:
+    return _value("ranker", _ranker)
+
+
+def _now() -> datetime:
+    return _value("clock", _clock)()
+
+
+def _current_settings() -> Settings:
+    return _value("settings", _settings)
+
+
+def _current_model_version() -> str | None:
+    return _value("model_version", _model_version)
+
+
+def _finder() -> FindRelevant | None:
+    return _value("find_relevant", _find_relevant)
+
+
+def _describer_role() -> Describer | None:
+    return _value("describer", _describer)
+
+
+def _value(name: str, default):
+    """One field of the request's context, or the process default."""
+    context = service_context.current()
+    if context is None:
+        return default
+    found = getattr(context, name, None)
+    return default if found is None else found
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +266,7 @@ def _backfill_profile_description(
     described = describer_role.prepare_traits(traits)
     if not describer_role.has_scores(described):
         return describer_role.EMPTY_PROFILE_TEXT
-    if _describer is None or _backfill_is_cooling(user_id):
+    if _describer_role() is None or _backfill_is_cooling(user_id):
         return _PROFILE_DESCRIPTION_UNAVAILABLE
 
     try:
@@ -250,15 +328,15 @@ def _regenerate_profile_description(user_id: str) -> str | None:
     store = _service_store()
     traits = _profile_traits(user_id)
     described = describer_role.prepare_traits(traits)
-    if not describer_role.has_scores(described) or _describer is None:
+    if not describer_role.has_scores(described) or _describer_role() is None:
         return None
 
     evidence = _profile_evidence(user_id)
     try:
-        if hasattr(_describer, "describe_person"):
-            text = _describer.describe_person(traits, evidence)
+        if hasattr(_describer_role(), "describe_person"):
+            text = _describer_role().describe_person(traits, evidence)
         else:
-            text = _describer.describe(traits)
+            text = _describer_role().describe(traits)
     except Exception as error:  # the scores must still be returned
         logger.warning("Profile description failed: %s", type(error).__name__)
         store.clear_profile_description(user_id)
@@ -267,8 +345,8 @@ def _regenerate_profile_description(user_id: str) -> str | None:
     store.save_profile_description(
         user_id,
         text,
-        getattr(_describer, "prompt_version", None),
-        _clock().isoformat(),
+        getattr(_describer_role(), "prompt_version", None),
+        _now().isoformat(),
     )
     return text
 
@@ -329,8 +407,9 @@ def configure_services(
     ``describer`` left out means no model description: ``get_profile`` returns
     the fallback sentence and the scores are unaffected.
     """
-    global _approval_pipeline, _elicitation, _advisor, _ranker, _find_relevant
-    global _clock, _settings, _describer, _model_version
+    global _approval_pipeline, _elicitation, _advisor
+    global _ranker, _find_relevant, _clock
+    global _settings, _describer, _model_version
     _approval_pipeline = approval_pipeline
     _elicitation = elicitation or StubElicitation()
     _advisor = advisor or StubAdvisor()
@@ -369,7 +448,7 @@ def _summary_fields(session: DecisionRecord, now: datetime) -> dict[str, Any]:
         "options": session.options,
         "decision_date": session.decision_date,
         "status": session.status,
-        "reminder_due": is_reminder_due(session, now, _settings),
+        "reminder_due": is_reminder_due(session, now, _current_settings()),
         "needs_retry": session.retry_flag,
         "chosen_option": session.chosen_option,
         "chosen_rank": session.chosen_rank,
@@ -432,7 +511,7 @@ def _consolidate_decision_text(session: DecisionRecord) -> None:
     if not any(message["role"] == "user" for message in messages):
         return
     try:
-        decision_text = _elicitation.consolidate(session, messages)
+        decision_text = _elicitation_role().consolidate(session, messages)
     except Exception as error:
         raise RoleUnavailableError(
             "The assistant could not prepare the decision; retry"
@@ -481,7 +560,7 @@ def submit_quiz(
 
     observations = score_answers(request.answers)  # validates before saving
     submission_id = f"quiz-{uuid4().hex}"
-    created_at = _clock().isoformat()
+    created_at = _now().isoformat()
     with store.transaction():  # all answers and observations, or none
         for (question_id, option_id), observation in zip(
             request.answers.items(), observations
@@ -521,7 +600,7 @@ def open_session(
     for value in (request.name or "", context, *options):
         require_english(value)
 
-    now = _clock()
+    now = _now()
     session_id = f"ses-{uuid4().hex}"
     decision_id = f"dec-{uuid4().hex}"
     _service_store().create_session(
@@ -555,10 +634,10 @@ def open_conversation(user_id: str, session_id: str) -> SessionDetailResponse:
         raise ConflictError("Only pending sessions can be opened")
     store = _service_store()
     if store.list_chat_messages(user_id, session_id):
-        return _detail(session, _clock())
+        return _detail(session, _now())
 
     try:
-        turn = _elicitation.next_turn(session, [])
+        turn = _elicitation_role().next_turn(session, [])
     except Exception as error:
         raise RoleUnavailableError(
             "The assistant could not open the conversation; retry"
@@ -566,9 +645,9 @@ def open_conversation(user_id: str, session_id: str) -> SessionDetailResponse:
 
     text = turn.text.strip()
     if not text:
-        return _detail(session, _clock())
+        return _detail(session, _now())
 
-    opened_at = _clock().replace(microsecond=0)
+    opened_at = _now().replace(microsecond=0)
     store.append_chat_message(
         user_id,
         session_id,
@@ -596,7 +675,7 @@ def send_message(
     history = store.list_chat_messages(user_id, session_id)
     # Whole-second timestamps sort correctly as stored text; the sequence in
     # each message id keeps order within one second.
-    user_at = _clock().replace(microsecond=0)
+    user_at = _now().replace(microsecond=0)
     if history:
         user_at = max(user_at, datetime.fromisoformat(
                 history[-1]["created_at"].replace("Z", "+00:00")
@@ -609,7 +688,7 @@ def send_message(
     # from the chat itself (Stage 3, item 3), so nothing is set here.
 
     try:
-        turn = _elicitation.next_turn(session, history)
+        turn = _elicitation_role().next_turn(session, history)
     except Exception as error:
         raise RoleUnavailableError("The assistant is unavailable; retry") from error
 
@@ -628,7 +707,7 @@ def send_message(
             "system", reply, assistant_at.isoformat(),
             prompt_version=elicitation_version,
             prompt_sha256=elicitation_sha,
-            model_version=_model_version,
+            model_version=_current_model_version(),
             provider=answered_by,
         )
     return ChatResponse(
@@ -683,14 +762,14 @@ def _advice_payload_for(
         if message.get("role") == "user"
     ]
     reading = reading_inputs(context=context, options=options, person_words=person_words)
-    t06 = compute_t06(store.list_sessions(session.user_id), _settings)
+    t06 = compute_t06(store.list_sessions(session.user_id), _current_settings())
     return build_payload(
         context=context,
         options=options,
         profile=profile,
         t06=t06,
         similar=relevant,
-        history=assess_history(profile, _settings),
+        history=assess_history(profile, _current_settings()),
         chat=chat,
         reading=reading,
         observations=store.list_user_observations(session.user_id),
@@ -787,9 +866,9 @@ def _advise(
     if not session.options:
         raise ValueError("The session has no options to advise on")
     store = _service_store()
-    profile = _compute_profile(store.list_user_observations(user_id), _settings)
+    profile = _compute_profile(store.list_user_observations(user_id), _current_settings())
     history = store.list_chat_messages(user_id, session.session_id)
-    finder = _find_relevant or _default_find_relevant
+    finder = _finder() or _default_find_relevant
     try:
         found = finder(user_id, _advice_query(session, history), _RELEVANT_DECISIONS)
         # Approved decisions of this user only, whatever the finder returns.
@@ -799,7 +878,7 @@ def _advise(
             if item.status == SessionStatus.APPROVED
         }
         relevant = [item for item in found if item.decision_id in owned]
-        advice = _advisor.advise(session, profile, relevant)
+        advice = _advisor_role().advise(session, profile, relevant)
         advisor_provider = last_provider()
     except RoleUnavailableError:
         raise
@@ -847,7 +926,7 @@ def _rank(
 ) -> tuple[list[RankedOption], str, str | None, str | None, str | None]:
     """Rank the options, or report that the ranking is not available yet."""
     try:
-        ranking = _ranker.rank(session, list(session.options or []), payload)
+        ranking = _ranker_role().rank(session, list(session.options or []), payload)
         ranked = [RankedOption(**item) for item in ranking]
         provider = last_provider()
     except Exception as error:  # a bad reply, a timeout, a missing key
@@ -862,8 +941,8 @@ def _rank(
     return (
         ranked,
         "ranked",
-        getattr(_ranker, "prompt_version", None),
-        getattr(_ranker, "prompt_sha256", None),
+        getattr(_ranker_role(), "prompt_version", None),
+        getattr(_ranker_role(), "prompt_sha256", None),
         provider,
     )
 
@@ -883,7 +962,7 @@ def _store_assistant_message(
 ) -> tuple[ChatMessage, str]:
     store = _service_store()
     history = store.list_chat_messages(user_id, session_id)
-    at = _clock().replace(microsecond=0)
+    at = _now().replace(microsecond=0)
     if history:
         at = max(
             at,
@@ -900,7 +979,7 @@ def _store_assistant_message(
         at.isoformat(),
         prompt_version=prompt_version,
         prompt_sha256=prompt_sha256,
-        model_version=_model_version,
+        model_version=_current_model_version(),
         provider=provider,
     )
     return ChatMessage(role="system", text=text, created_at=at), message_id
@@ -987,8 +1066,8 @@ def _save_reading(
         advisor_sha,
         ranker_meta[0],
         ranker_meta[1],
-        _model_version,
-        _clock().isoformat(),
+        _current_model_version(),
+        _now().isoformat(),
         provider=provider,
         ranker_provider=ranker_meta[2],
     )
@@ -1083,20 +1162,25 @@ def approve(
 ) -> SessionActionResponse:
     """Approve a pending session belonging to the specified user."""
     session = _find_session(user_id, session_id)
-    if _approval_pipeline is None:
+    if _pipeline() is None:
         raise NotConfiguredError(
             "Approval pipeline is not configured; "
             "call configure_services(approval_pipeline=...) first"
         )
     chosen = _validated_choice(session, request.chosen_option)
-    if session.status == SessionStatus.PENDING:
-        _consolidate_decision_text(session)
-    outcome = _approval_pipeline.approve(user_id, session.decision_id)
-    if chosen is not None or session.chosen_option is None:
-        rank, is_top = _ranking_agreement(user_id, session.session_id, chosen)
-        _service_store().save_session_choice(
-            user_id, session.decision_id, chosen, rank, is_top
-        )
+    with _claim_approval(user_id, session.session_id):
+        # Re-read inside the claim: a second approval that arrived at the same
+        # moment waited here, and this one sees whatever it left behind, so the
+        # decision is extracted once.
+        session = _find_session(user_id, session_id)
+        if session.status == SessionStatus.PENDING:
+            _consolidate_decision_text(session)
+        outcome = _pipeline().approve(user_id, session.decision_id)
+        if chosen is not None or session.chosen_option is None:
+            rank, is_top = _ranking_agreement(user_id, session.session_id, chosen)
+            _service_store().save_session_choice(
+                user_id, session.decision_id, chosen, rank, is_top
+            )
     _forget_backfill_failure(user_id)
     # The paragraph is built from the profile, so it is only rewritten when the
     # extraction that feeds the profile actually succeeded.
@@ -1161,7 +1245,7 @@ def reject(
 ) -> SessionActionResponse:
     """Reject a pending session belonging to the specified user."""
     session = _find_session(user_id, session_id)
-    rejected = apply_event(session, "reject", _clock())
+    rejected = apply_event(session, "reject", _now())
     _service_store().update_session_status(
         user_id, session.decision_id, rejected.status.value, None
     )
@@ -1171,7 +1255,7 @@ def reject(
 def list_sessions(user_id: str) -> SessionListResponse:
     """List sessions belonging to the specified user."""
     _require_user(user_id)
-    now = _clock()
+    now = _now()
     sessions = _service_store().list_sessions(user_id)
     return SessionListResponse(
         sessions=[
@@ -1183,7 +1267,7 @@ def list_sessions(user_id: str) -> SessionListResponse:
 
 def get_session(user_id: str, session_id: str) -> SessionDetailResponse:
     """Return one session and its saved chat for the specified user."""
-    return _detail(_find_session(user_id, session_id), _clock())
+    return _detail(_find_session(user_id, session_id), _now())
 
 
 def _profile_evidence(user_id: str) -> list[str]:
@@ -1319,7 +1403,7 @@ def get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse:
     _require_user(user_id)
     cutoff = None
     if period in _HISTORY_DAYS:
-        cutoff = _clock() - timedelta(days=_HISTORY_DAYS[period])
+        cutoff = _now() - timedelta(days=_HISTORY_DAYS[period])
     entries = [
         HistoryEntry(
             decision_id=session.decision_id,

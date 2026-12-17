@@ -299,3 +299,64 @@ sheet is empty: no live session was run, so there was nothing to rate.
 
 - freezing the four role prompts on a real-model review (needs a real-model run; see above)
 - the human rating sheets themselves (no live session to rate)
+## Stage 7 — two requests at once
+
+### What changed
+
+- **The global lock is gone.** `api._service_lock` used to serialise every service call because
+  the services were configured into module globals that one thread at a time could own. It is
+  removed. A request now carries a `ServiceContext` (`src/decision_mirror/app/context.py`), a
+  `contextvars.ContextVar` holding its own store, collaborators, clock, settings and model
+  version. The services' accessors (`_pipeline()`, `_elicitation_role()`, `_advisor_role()`,
+  `_ranker_role()`, `_describer_role()`, `_finder()`, `_now()`, `_current_settings()`,
+  `_current_model_version()`, `_configured_store()`) read that context first and fall back to the
+  process defaults, so a script, the CLI and every existing test keep working unchanged.
+- **One connection per request.** A middleware opens a fresh `SQLiteStore` for each request, makes
+  it the request's context, and closes it when the response is done. `auth.get_store()` returns
+  the request's connection when there is one, so auth and the services use the same one.
+- **WAL and a busy timeout.** `SQLiteStore` now sets `journal_mode = WAL` (file databases),
+  `busy_timeout = 5000` and `synchronous = NORMAL`, so a reader and a writer work at the same
+  time and a second writer waits its turn instead of failing. Connections are opened with
+  `check_same_thread=False`, because a request opens its connection on the event loop and uses it
+  on a worker thread: the request, not the thread, is the unit of ownership.
+- **The embedding model loads once per process.** `retrieval/embedder.py` keeps one model per
+  (name, device) in a guarded module-level cache, so a second embedder instance reuses the weights
+  instead of loading its own copy. A caller that passes its own `model_factory` keeps its own
+  model, so nothing leaks between tests or between two model choices.
+- **One approval at a time per session.** Two approvals of the same decision at the same moment
+  both saw it pending and both extracted it. `services.approve` now takes a per-session claim,
+  re-reads the session inside it, and the second call finds the work already done.
+
+### Every module-level mutable, and its verdict
+
+| state | where | verdict |
+| --- | --- | --- |
+| `_profile_store` | `app/services.py` | process default only; a request reads its own store from the context. Safe |
+| `_approval_pipeline`, `_elicitation`, `_advisor`, `_ranker`, `_find_relevant`, `_clock`, `_settings`, `_describer`, `_model_version` | `app/services.py` | process defaults behind the context accessors; a request never reads them. Safe, and kept because scripts and tests configure them directly |
+| `_approval_claims`, `_approval_claims_guard` | `app/services.py` | new; the dict is only touched under its guard lock, each claim is held for one approval. Safe. Grows by one small lock per approved session |
+| `_backfill_failures` | `app/services.py` | a user id to monotonic time. Writes are single assignments, so nothing is corrupted; a racing read can miss a cooldown and let one extra description call through. Acceptable, noted |
+| `_runtime` | `app/api.py` | set once per process. A first-use race could build two runtimes; both work and one wins. Benign, noted |
+| `_gateway`, `_cooldown_until`, `_cooldown_reason` | `common/gateway.py` | process gateway with per-provider cooldowns. Writes are single assignments; a lost update only changes how long a provider rests. Safe enough, noted |
+| `_recent` | `common/gateway.py` | `threading.local()` holding the last reply, read by `last_provider()` right after the call that produced it. On a worker thread reused by another request the value could be stale; the effect is a recorded provider name, never a user's data. Acceptable, noted |
+| `_SHARED_MODELS`, `_SHARED_MODELS_LOCK` | `retrieval/embedder.py` | new; guarded, and only used with the default factory. Safe |
+| `_get_store_for_thread` (lru_cache) | `app/auth.py` | per-thread cache for callers outside a request; a request never touches it. Safe |
+| `_current` | `app/context.py` | the per-request context itself. Safe by design |
+| `_bearer` | `app/deps.py` | stateless. Safe |
+| regexes and constant dicts (`_CITATION`, `_RESPONSE_KEYS`, `ROLE_DEFAULT_ORDER`, the OpenAPI error descriptions, quiz content) | various | read-only after import. Safe |
+
+### Tests
+
+`tests/test_concurrency.py`, 5 tests, all passing. The model calls are fake clients that sleep
+0.25 s, so timing says whether two requests really overlapped:
+
+- two sessions advance in the time of **one** delay, not two (measured under 1.8 delays; a
+  serialised pair would take 2)
+- nothing crosses between two sessions: each response and each stored chat holds only its own
+  conversation
+- an approval and a reading run at the same moment and both succeed
+- one request failing with a 503 leaves the other's conversation untouched, and the failed one
+  stores nothing
+- the same approval submitted twice at once calls the extractor exactly once, leaves the session
+  approved once and adds one decision to the history
+
+Full offline suite after Stage 7: 1382 passed, 0 failed, 0 xfailed, 0 skipped.

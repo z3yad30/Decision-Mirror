@@ -50,10 +50,20 @@ class SQLiteStore(
             if str(parent) not in ("", "."):
                 parent.mkdir(parents=True, exist_ok=True)
 
-        self.connection = sqlite3.connect(database)
+        # One connection serves one request. A request opens it on the event
+        # loop and uses it on a worker thread, so the thread check is off; the
+        # request is the unit of ownership, not the thread.
+        self.connection = sqlite3.connect(database, check_same_thread=False)
         self._transaction_depth = 0
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
+        # One connection per request means two requests can write at once. WAL
+        # lets a reader and a writer work at the same time, and the busy timeout
+        # makes a second writer wait its turn instead of failing outright.
+        if database != ":memory:":
+            self.connection.execute("PRAGMA journal_mode = WAL")
+        self.connection.execute("PRAGMA busy_timeout = 5000")
+        self.connection.execute("PRAGMA synchronous = NORMAL")
         self._create_schema()
         self._migrate_schema()
 
