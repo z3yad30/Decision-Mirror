@@ -5,12 +5,7 @@
     "Rent a private studio month to month",
     "Keep working from home"
   ],
-  "chat": [
-    {
-      "role": "user",
-      "text": "I am worried about being locked in for a year."
-    }
-  ],
+  "chat": [],
   "history": {
     "level": "established"
   },
@@ -29,8 +24,8 @@
       "sentence": "leans toward the long term",
       "evidence": "adequate",
       "supporting_quotes": [
-        "I took a smaller workshop room after comparing several lease terms.",
-        "I booked a mountain lodge only after reviewing the cancellation options."
+        "I replaced an aging screen with a refurbished unit after testing samples.",
+        "I delayed a neighborhood planting plot until the annual fee was confirmed."
       ]
     },
     {
@@ -38,8 +33,8 @@
       "sentence": "weighs their own interests first",
       "evidence": "adequate",
       "supporting_quotes": [
-        "I took a smaller workshop room after comparing several lease terms.",
-        "I booked a mountain lodge only after reviewing the cancellation options."
+        "A rail service interruption reshaped my route choice for the regional fair.",
+        "I chose a flexible evening course instead of the fixed-term cohort."
       ]
     },
     {
@@ -47,8 +42,8 @@
       "sentence": "decides quickly",
       "evidence": "adequate",
       "supporting_quotes": [
-        "I took a smaller workshop room after comparing several lease terms.",
-        "I booked a mountain lodge only after reviewing the cancellation options."
+        "I scheduled a repair visit after the replacement parts arrived.",
+        "I shared a workroom to keep the recurring monthly cost manageable."
       ]
     },
     {
@@ -56,23 +51,22 @@
       "sentence": "weighs analysis heavily",
       "evidence": "adequate",
       "supporting_quotes": [
-        "I took a smaller workshop room after comparing several lease terms.",
-        "I booked a mountain lodge only after reviewing the cancellation options."
+        "I returned to one project outline after comparing notes from earlier attempts."
       ]
     }
   ],
   "stability": {
-    "T01": "stable",
-    "T02": "stable",
-    "T03": "stable",
-    "T04": "stable",
-    "T05": "stable"
+    "TD1": "stable",
+    "TD2": "stable",
+    "TD3": "stable",
+    "TD4": "stable",
+    "TD5": "stable"
   },
   "similar_decisions": [
     {
       "id": "D1",
-      "date": "2025-09-11",
-      "text": "I shared a workroom to keep the recurring monthly cost manageable."
+      "date": "2024-02-11",
+      "text": "I took a smaller workshop room after comparing several lease terms."
     }
   ],
   "session_evidence": [
@@ -83,10 +77,6 @@
     {
       "id": "E2",
       "text": "A coworking space offers a 12-month contract, a private studio rents month to month, or I can keep working at home."
-    },
-    {
-      "id": "E3",
-      "text": "I am worried about being locked in for a year."
     }
   ],
   "candidate_condition": null,

@@ -65,16 +65,36 @@ class Tendency:
         }
 
 
-def _quotes_for(trait_id: TraitId, observations: Iterable[Any]) -> tuple[str, ...]:
-    """The person's own words behind this trait, at most two, in order."""
+def _quotable(observation: Any) -> bool:
+    """Only the person's own words are quotable.
+
+    A quiz answer's evidence is the text of an option the product wrote, not
+    something the person said, so it is never sent as a quote (Stage 4A.1).
+    """
+    source = str(getattr(observation, "source", "")).split(".")[-1].lower()
+    return source != "quiz"
+
+
+def _quotes_for(
+    trait_id: TraitId,
+    observations: Iterable[Any],
+    already_used: set[str] | None = None,
+) -> tuple[str, ...]:
+    """The person's own words behind this trait, at most two, in order.
+
+    A quote already used under another tendency is skipped, so one sentence
+    never stands behind two different traits. A trait with nothing of its own
+    gets an empty list rather than a borrowed quote (Stage 4A.1).
+    """
     quotes: list[str] = []
+    used = already_used if already_used is not None else set()
     for observation in observations:
         seen_trait = str(getattr(observation, "trait_id", "")).split(".")[-1]
-        if seen_trait != trait_id.value:
+        if seen_trait != trait_id.value or not _quotable(observation):
             continue
         for quote in getattr(observation, "evidence", ()) or ():
             text = str(quote).strip()
-            if text and text not in quotes:
+            if text and text not in quotes and text not in used:
                 quotes.append(text)
             if len(quotes) >= MAX_QUOTES:
                 return tuple(quotes)
@@ -87,6 +107,7 @@ def build_tendencies(
 ) -> list[Tendency]:
     """One tendency per trait that has a score, in trait order."""
     tendencies: list[Tendency] = []
+    used_quotes: set[str] = set()
     for trait in TENDENCY_TRAITS:
         state = profile.get(trait) or profile.get(trait.value)
         score = getattr(state, "score", None)
@@ -102,13 +123,15 @@ def build_tendencies(
             if confidence >= ADEQUATE_CONFIDENCE and seen >= ADEQUATE_OBSERVATIONS
             else "thin"
         )
+        quotes = _quotes_for(trait, observations, used_quotes)
+        used_quotes.update(quotes)
         tendencies.append(
             Tendency(
                 id=f"TD{len(tendencies) + 1}",
                 trait_id=trait.value,
                 sentence=WORDING[trait][side],
                 evidence=evidence,
-                supporting_quotes=_quotes_for(trait, observations),
+                supporting_quotes=quotes,
             )
         )
     return tendencies

@@ -267,6 +267,13 @@ class ChatAdvisor:
         # The person's own answers in this session: the reading quotes them.
         reader = getattr(self._store, "list_chat_messages", None)
         chat = reader(session.user_id, session.session_id) if reader else []
+        # This user's own observations: the profile is computed from them, and
+        # the tendencies take their supporting quotes from the same rows
+        # (Stage 4A.1).
+        observations_reader = getattr(self._store, "list_user_observations", None)
+        observations = (
+            observations_reader(session.user_id) if observations_reader else []
+        )
         return advisor_role.advise(
             client=self._client,
             chat=chat,
@@ -275,6 +282,7 @@ class ChatAdvisor:
             profile=profile,
             t06=t06,
             similar=relevant,
+            observations=observations,
             settings=self._settings,
             **self._extra,
         )

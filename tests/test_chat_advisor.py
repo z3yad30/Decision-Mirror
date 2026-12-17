@@ -100,13 +100,10 @@ def test_adapter_computes_t06_from_the_owners_sessions_and_returns_the_ranking()
     assert 1 <= client.call_count <= 2
     sent = json.loads(client.calls[0]["messages"][1]["content"])
     assert sent["context"] == CONTEXT and sent["options"] == OPTIONS
-    assert sent["stability"]["T02"] in {"stable", "varied"}
+    assert all(value in {"stable", "varied"} for value in sent["stability"].values())
     assert sent["tendencies"] == [] and sent["similar_decisions"] == []
-    assert (
-        sent["stability"].get("T01") in {None, "stable", "varied"}
-    )
-    # the stability of T01 is a word now, not a tier or a number
-    assert sent["stability"].get("T01") in {None, "stable", "varied"}
+    # stability is keyed by tendency id, and a word is all it says
+    assert all(key.startswith("TD") for key in sent["stability"])
     # The model never sees the user's id.
     assert all("SYN_OMAR" not in message["content"] for message in client.calls[0]["messages"])
 

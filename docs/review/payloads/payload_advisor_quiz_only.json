@@ -1,8 +1,9 @@
 {
-  "context": "I need to choose between a steady job and a startup offer.",
+  "context": "I need a place to work. A coworking space offers a 12-month contract, a private studio rents month to month, or I can keep working at home.",
   "options": [
-    "Take the steady job",
-    "Take the startup offer"
+    "Join a coworking space on a 12-month contract",
+    "Rent a private studio month to month",
+    "Keep working from home"
   ],
   "chat": [],
   "history": {
@@ -13,46 +14,31 @@
       "id": "TD1",
       "sentence": "leans toward taking risk",
       "evidence": "thin",
-      "supporting_quotes": [
-        "I picked the answer: Q01 option",
-        "I picked the answer: Q06 option"
-      ]
+      "supporting_quotes": []
     },
     {
       "id": "TD2",
       "sentence": "leans toward the short term",
       "evidence": "thin",
-      "supporting_quotes": [
-        "I picked the answer: Q02 option",
-        "I picked the answer: Q07 option"
-      ]
+      "supporting_quotes": []
     },
     {
       "id": "TD3",
       "sentence": "weighs other people's interests first",
       "evidence": "thin",
-      "supporting_quotes": [
-        "I picked the answer: Q03 option",
-        "I picked the answer: Q08 option"
-      ]
+      "supporting_quotes": []
     },
     {
       "id": "TD4",
       "sentence": "takes time before deciding",
       "evidence": "thin",
-      "supporting_quotes": [
-        "I picked the answer: Q04 option",
-        "I picked the answer: Q09 option"
-      ]
+      "supporting_quotes": []
     },
     {
       "id": "TD5",
       "sentence": "weighs feelings heavily",
       "evidence": "thin",
-      "supporting_quotes": [
-        "I picked the answer: Q05 option",
-        "I picked the answer: Q10 option"
-      ]
+      "supporting_quotes": []
     }
   ],
   "stability": {},
@@ -60,7 +46,11 @@
   "session_evidence": [
     {
       "id": "E1",
-      "text": "I need to choose between a steady job and a startup offer."
+      "text": "I need a place to work."
+    },
+    {
+      "id": "E2",
+      "text": "A coworking space offers a 12-month contract, a private studio rents month to month, or I can keep working at home."
     }
   ],
   "candidate_condition": null,

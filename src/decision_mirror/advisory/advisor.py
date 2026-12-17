@@ -132,6 +132,7 @@ RULES: dict[str, str] = {
     "satisfy_wording": SOFT,
     "supported_by_parts": SOFT,
     "repeated_sentence": SOFT,
+    "states_thin_evidence": SOFT,
 }
 
 
@@ -331,15 +332,18 @@ def build_payload(
     """
     tendencies = build_tendencies(profile, observations)
 
+    # Stability is keyed by the tendency id, so one area has one name in the
+    # payload and no trait id reaches the model (Stage 4A.1).
+    tendency_id = {item.trait_id: item.id for item in tendencies}
     stability: dict[str, str] = {}
     for trait in _PROFILE_TRAITS:
         state6 = t06.get(trait)
         if state6 is None or getattr(state6, "tier", "hidden") == "hidden":
             continue
         value = getattr(state6, "value", None)
-        if value is None:
+        if value is None or trait.value not in tendency_id:
             continue
-        stability[trait.value] = "stable" if float(value) >= 0.5 else "varied"
+        stability[tendency_id[trait.value]] = "stable" if float(value) >= 0.5 else "varied"
 
     similar_view = [
         {"id": f"D{index}", "date": item.date.date().isoformat(), "text": item.text}
@@ -658,6 +662,11 @@ def _names_element(reading: str, element: str, minimum: int = 2) -> bool:
     return len(wanted & _content_words(reading)) >= minimum
 
 
+_THIN_EVIDENCE = re.compile(
+    r"\b(?:early|thin|little|limited|not much|few|just starting|still learning|"
+    r"small amount|not enough)\b",
+    re.IGNORECASE,
+)
 _PAST_CLAIM = re.compile(
     r"\b(?:past decision|past choice|earlier decision|last time|that mirrors|"
     r"a similar decision|when you chose|in a past|a decision you made|your past)\b",
@@ -815,6 +824,17 @@ def check_advice(
                 "supported_by_parts",
                 "this sentence says something about the person that no tendency, "
                 f"quote, decision or session sentence supports: {sentence.strip()[:70]!r}",
+            )
+
+    # 4a. NFR-10: when the evidence is early or thin, the reading has to say so
+    # in its own words (Stage 4A.1).
+    level = str((payload.get("history") or {}).get("level") or "")
+    if level in {"no_data", "quiz_only", "few_decisions"}:
+        if not _THIN_EVIDENCE.search(whole):
+            problems.add(
+                "states_thin_evidence",
+                "the evidence is " + level + " and the reading does not say it is "
+                "early or thin",
             )
 
     # 4b. a past decision may only be one that was actually sent.

@@ -12,8 +12,8 @@ depends on them.
   (`SYN_QUIZ_ONLY`): `history.level` is `quiz_only`, five tendencies all marked
   `thin`, one supporting quote each, no similar decisions, no stability lines.
 
-Note on the first file: the synthetic corpus stores no per-trait evidence, so
-that example was built with the decision's description standing in as the
-evidence for every trait, which is why the same two quotes appear under each
-tendency. In the running app the quote comes from that trait's own extracted
-evidence.
+Both files were produced through the real `ChatAdvisor` path, with a capturing
+fake model client, so they are the payload the app builds, not a hand-written
+sketch. Each tendency now carries quotes from its own trait's observations and
+no quote is repeated under two tendencies; `stability` is keyed by the tendency
+id (`TD1`..), so no trait id appears anywhere in the payload.
