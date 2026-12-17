@@ -388,7 +388,7 @@ option's place is named only when `chosen_rank` is not null.
 | P0-2 a rejected reading was still shown | fixed, `e73b92f` (Hard/Soft tiers, no reading when a Hard rule fails) and `5a620db` (a person's own quoted words are not judged) |
 | P0-3 the profile is not used by the Advisor | fixed, `01db515` and `0fb3d5a` (plain-language tendencies, quotes, similar decisions) |
 | P0-4 ranking removed while requirements assume it | fixed, `2bffa4e` (Ranker role restored as a separate call), `1d086a5`, `eed9ee2` |
-| P0-5 approval hides a failed extraction | fixed, `b4dcd9d` (approval reports `extraction_ok`/`needs_retry`; the screen says so and offers a retry) |
+| P0-5 approval hides a failed extraction | backend fixed in `b4dcd9d` (approval reports `extraction_ok`/`needs_retry`); the screen did not read them until Stage 8, when the false success banner was replaced with an honest one and a "Try again" button |
 | P1-1 assistant turns sent as `system` | fixed, `b4dcd9d` |
 | P1-2 computed parts presented as facts | fixed, `ad33890` (parts only when the regexes find them) and `01db515` (evidence is the person's sentences) |
 | P1-3 the stored reading was split wrongly | fixed, `1d086a5` (readings stored and returned as structure) |
@@ -409,7 +409,7 @@ option's place is named only when `chosen_rank` is not null.
 | 4-1 the reading appears twice, split differently | fixed, `1d086a5`, `48d9745` (the screen draws the stored reading, not a re-split of the text) |
 | 4-2 AdviceCard mislabels its basis; stub badge regexed from text | fixed, `eed9ee2`, `48d9745` |
 | 4-3 errors ignore the server's detail | fixed, `381bb10` (`errorMessage` per status) |
-| 4-4 approve banner unconditional, no retry control | fixed, `b4dcd9d`, `57aeb27` |
+| 4-4 approve banner unconditional, no retry control | fixed in two steps: the API reported the outcome in `b4dcd9d`, and the screen now reads it, says the decision is saved but the analysis did not run, and offers "Try again" (Stage 8) |
 | 4-5 Get Advice enabled before any answer | fixed, `a4dfa48` |
 | 4-6 approve/reject only appears once a reading exists | fixed, `57aeb27` (the approve card carries the choice and the decision is available with or without a ranking) |
 | 4-7 the old AdviceCard stays after a reply | fixed, `a4dfa48` |
@@ -437,3 +437,12 @@ imports, f-string SQL, and any place that logs or returns a key, a token or raw 
 - Unused imports: six were found and removed (`RankedOption` in `advisor.py` and `roles.py`,
   `Tendency` in `advisor.py`, `LoginRequest` in `services.py`, `field` in `gateway.py`, `Callable` in
   `llm.py`). The re-exports in `sessions/__init__.py` are deliberate and stay.
+
+### P0-5 finished on the screen
+
+The approve response already carried `extraction_ok` and `needs_retry`, but nothing in the frontend
+read them: a decision whose extraction failed still said "approved successfully". The conversation
+screen now reads both fields, and the session detail's `needs_retry` when a session is opened. When
+the analysis did not run, the approved card says the decision is saved and the profile has not
+changed yet, shows no success line, and offers a **Try again** button that calls the same approve
+endpoint, which re-runs the extraction on the backend.

@@ -21,6 +21,8 @@ type SessionData = {
   saved_chat: ChatMessage[];
   session_id: string;
   status: "pending" | "approved" | "rejected";
+  // True when the approval's analysis did not run, so the profile did not move.
+  needs_retry?: boolean;
 };
 
 type AdviceData = {
@@ -51,6 +53,9 @@ export function Chat() {
 
   const [error, setError] = useState("");
   const [decisionMessage, setDecisionMessage] = useState("");
+  // The decision is saved but the analysis behind it did not run, so the
+  // profile did not change. The screen says so and offers the retry.
+  const [analysisFailed, setAnalysisFailed] = useState(false);
   const [advice, setAdvice] = useState<AdviceData | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
 
@@ -330,6 +335,10 @@ export function Chat() {
   // option text so the backend can match it.
   const [chosenOption, setChosenOption] = useState<string | null>(null);
 
+  useEffect(() => {
+    setAnalysisFailed(session?.needs_retry === true);
+  }, [session?.needs_retry]);
+
   // A choice belongs to one session. When the conversation moves to another
   // session, the pick starts empty again.
   useEffect(() => {
@@ -368,17 +377,22 @@ export function Chat() {
         );
       }
 
+      const needsRetry = data.needs_retry === true || data.extraction_ok === false;
+
       setSession((previous) =>
         previous
-          ? { ...previous, status: data.status }
+          ? { ...previous, status: data.status, needs_retry: needsRetry }
           : previous
       );
+      setAnalysisFailed(needsRetry);
 
-      // Say back what the server actually saved, including the choice.
+      // Never claim the profile changed when the analysis did not run.
       setDecisionMessage(
-        data.chosen_option
-          ? `Your decision has been approved. You noted that you are going with: ${data.chosen_option}.`
-          : "Your decision has been approved. You have not noted an option yet, and you can add one later.",
+        needsRetry
+          ? ""
+          : data.chosen_option
+            ? `Your decision has been approved. You noted that you are going with: ${data.chosen_option}.`
+            : "Your decision has been approved. You have not noted an option yet, and you can add one later.",
       );
 
       // Read the session back, so the page shows what the server stored (the
@@ -870,9 +884,28 @@ export function Chat() {
                     Decision Approved
                   </h3>
 
-                  <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
-                    This decision has been approved successfully.
-                  </p>
+                  {analysisFailed ? (
+                    <>
+                      <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
+                        Your decision is saved. The analysis behind it did not
+                        run, so your profile has not changed yet. Nothing was
+                        lost: you can run it again.
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={handleApprove}
+                        disabled={decisionLoading}
+                        className="mt-3 rounded-xl bg-[var(--dm-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {decisionLoading ? "Trying again..." : "Try again"}
+                      </button>
+                    </>
+                  ) : (
+                    <p className="mt-1 text-sm text-[var(--dm-ink-2)]">
+                      This decision has been approved successfully.
+                    </p>
+                  )}
 
                   <Link
                     className="mt-4 inline-flex rounded-xl bg-[var(--dm-primary)] px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
