@@ -565,12 +565,30 @@ def _citations(text: str) -> tuple[list[str], list[str]]:
     return tokens, bare
 
 
+def _drop_person_quotes(text: str, person_text: str) -> str:
+    """``text`` with every span the person wrote themselves taken out.
+
+    A word is judgment when the Advisor says it about the person. When the
+    person wrote it about themselves and the reading quotes them, it is their
+    word, not the Advisor's (Stage 2 item 3).
+    """
+    if not person_text:
+        return text
+    kept = text
+    for quoted in _QUOTED.findall(text):
+        trimmed = quoted.strip(" \t\n,.;:!?")
+        if trimmed and trimmed.lower() in person_text:
+            kept = kept.replace(quoted, " ")
+    return kept
+
+
 def _text_errors(
     label: str,
     text: str,
     *,
     allowed_ids: frozenset[str],
     allowed_traits: frozenset[str],
+    person_text: str = "",
 ) -> tuple[list[str], int]:
     """Citation and judgment problems of one text, and how many valid citations it has."""
     errors: list[str] = []
@@ -584,7 +602,7 @@ def _text_errors(
     for trait in bare:
         if trait not in allowed_traits:
             errors.append(f"{label} mentions unknown trait id: {trait}")
-    without_citations = _BRACKET_RE.sub(" ", text)
+    without_citations = _BRACKET_RE.sub(" ", _drop_person_quotes(text, person_text))
     for match in sorted({m.group(1).lower() for m in _JUDGMENT_RE.finditer(without_citations)}):
         errors.append(f"{label} uses judgment language: {match!r}")
     return errors, valid
@@ -766,9 +784,16 @@ def validate_advice(
             )
 
     need_citation = bool(allowed_ids)
+    # The person's own words, built before the per-text checks so a quoted span
+    # can be recognised as theirs.
+    person_text = " ".join([*(session_text or ()), *(person_words or ())]).lower()
     for label, text in (("pattern", data["pattern"]), ("tension", data["tension"])):
         found, _ = _text_errors(
-            label, text, allowed_ids=allowed_ids, allowed_traits=allowed_traits
+            label,
+            text,
+            allowed_ids=allowed_ids,
+            allowed_traits=allowed_traits,
+            person_text=person_text,
         )
         errors.extend(found)
         if _THIRD_PERSON.search(text):
@@ -802,12 +827,6 @@ def validate_advice(
     # 5. quotes are allowed, but only the person's own words and only once:
     #    the reading has to earn them by saying something they did not say.
     whole = f"{data['pattern']}\n{data['tension']}"
-    # The person's own words: the context paragraph, the options and their chat
-    # turns. Kept in its own name so the sequences below are not unpacked into
-    # single characters.
-    person_text = " ".join(
-        [*(session_text or ()), *(person_words or ())]
-    ).lower()
     quotes = [q.strip() for q in _QUOTED.findall(whole)]
     trimmed = {q: q.strip(" \t\n,.;:!?") for q in quotes}
     verbatim = [q for q in quotes if trimmed[q] and trimmed[q].lower() in person_text]

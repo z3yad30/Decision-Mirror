@@ -172,3 +172,23 @@ def test_hard_an_empty_field_is_refused(field):
     payload[field] = "   "
     error = refuse(json.dumps(payload))
     assert error.failure_type == "schema_violation"
+
+
+def test_a_person_who_wrote_bad_can_be_quoted_saying_it():
+    """Stage 2 item 3: judgment words inside their own verbatim quote are theirs."""
+    person = ("I said the last contract was a bad deal for me.",)
+    accept(
+        reading(
+            pattern=PATTERN
+            + ' You wrote "the last contract was a bad deal for me", which is the worry here.'
+        ),
+        person_words=person,
+    )
+
+
+def test_the_same_word_outside_a_quote_is_still_judgment():
+    error = refuse(
+        reading(pattern=PATTERN + " That was a bad deal."),
+        person_words=("I said the last contract was a bad deal for me.",),
+    )
+    assert "judgment language: 'bad'" in " | ".join(error.errors)
