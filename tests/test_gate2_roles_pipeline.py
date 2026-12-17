@@ -119,6 +119,7 @@ def _risk_trait(profile):
     return next(trait for trait in profile.traits if trait.trait_id == "T01")
 
 
+@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: scripted model reply is the ranked advice shape")
 def test_gate2_omar_roles_pipeline(offline_store):
     store = offline_store
     client = FakeChatClient([

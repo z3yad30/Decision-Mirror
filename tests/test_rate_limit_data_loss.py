@@ -217,6 +217,7 @@ def test_a_rate_limit_is_retried_and_the_exchange_is_stored_exactly_once(env):
     assert sum(1 for turn in chat if turn["text"] == MESSAGE) == 1
 
 
+@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: asserts a ranked option list with per-option justifications")
 def test_advice_is_retried_and_still_ranks_every_option(env):
     sleeper = Sleeper()
     flaky = FlakyChatClient(ADVICE, failures=1)

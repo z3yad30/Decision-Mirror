@@ -81,6 +81,7 @@ def test_a_dry_run_is_marked_and_never_touches_the_measured_report(
     assert "Wrote" in capsys.readouterr().out
 
 
+@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: canned dry-run reply is the ranked advice shape")
 def test_a_dry_run_shows_what_a_retry_costs(harness, tmp_path):
     out = tmp_path / "report.md"
 

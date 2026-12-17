@@ -114,6 +114,7 @@ def test_omar_history_is_the_labeled_synthetic_scenario():
     assert [d["date"] for d in decisions] == sorted(d["date"] for d in decisions)
 
 
+@pytest.mark.xfail(strict=True, reason="P0-4 replaced in Stage 4: end-to-end scenario asserts a ranking")
 def test_omar_end_to_end_through_the_services(world):
     history = omar()["decisions"]
     user_id = services.register("omar@example.com", PASSWORD, True).user_id
