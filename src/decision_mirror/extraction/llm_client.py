@@ -37,7 +37,7 @@ class GatewayExtractionClient:
         model: str | None = None,
         temperature: float = 0.0,
         max_completion_tokens: int = 4096,
-        reasoning_effort: str = "medium",
+        reasoning_effort: str | None = None,
         response_format: dict[str, str] | None = None,
     ) -> None:
         self.model = model
@@ -63,7 +63,7 @@ class GatewayExtractionClient:
             temperature=self.temperature,
             max_tokens=self.max_completion_tokens,
             json_mode=True,
-            reasoning_effort=self.reasoning_effort,
+            reasoning_effort=self.reasoning_effort or None,
         )
         self.last_provider = reply.provider
         self.last_model = reply.model

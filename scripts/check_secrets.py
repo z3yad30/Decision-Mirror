@@ -8,6 +8,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Cloudflare API tokens are 40 characters of [A-Za-z0-9_-] with no prefix, so
+# the bare pattern demands mixed case and a digit to stay specific, and it only
+# counts on a line that says what the value is.
+CLOUDFLARE_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]{40}(?![A-Za-z0-9_-]))"
+    r"(?=[A-Za-z0-9_-]*[a-z])(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9])"
+    r"[A-Za-z0-9_-]{40}"
+)
+# Cloudflare account ids are 32 hex characters.
+CLOUDFLARE_ACCOUNT = re.compile(
+    r"(?<![0-9a-fA-F])(?=[0-9a-fA-F]{32}(?![0-9a-fA-F]))[0-9a-fA-F]{32}"
+)
 PATTERNS = (
     ("Groq API key", re.compile(r"gsk_[A-Za-z0-9]{20,}")),
     ("private key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
@@ -17,11 +29,41 @@ PATTERNS = (
         "non-empty GROQ_API_KEY",
         re.compile(r"(?im)^[ \t]*GROQ_API_KEY[ \t]*=[ \t]*([^#\s].*?)[ \t]*$"),
     ),
+    (
+        "non-empty CLOUDFLARE_API_TOKEN",
+        re.compile(
+            r"(?im)^[ \t]*CLOUDFLARE_API_TOKEN[ \t]*=[ \t]*([^#\s].*?)[ \t]*$"
+        ),
+    ),
+    (
+        "non-empty CLOUDFLARE_ACCOUNT_ID",
+        re.compile(
+            r"(?im)^[ \t]*CLOUDFLARE_ACCOUNT_ID[ \t]*=[ \t]*([^#\s].*?)[ \t]*$"
+        ),
+    ),
 )
+# A bare Cloudflare value only counts when the same line says what it is:
+# hashes in lock files and sample payloads look the same otherwise.
+CLOUDFLARE_CONTEXT = re.compile(r"(?i)cloudflare|workers[ _-]?ai|api[ _-]?token|account[ _-]?id")
 PLACEHOLDER_VALUE = re.compile(
     r"(?i)^(?:your_.+|<[^>]+>|placeholder|replace_me|changeme|example|dummy)$"
 )
-ENV_ASSIGNMENT = re.compile(r"^\s*GROQ_API_KEY\s*=\s*(.*?)\s*$", re.IGNORECASE)
+ENV_ASSIGNMENT = re.compile(
+    r"^\s*(?:GROQ_API_KEY|CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)"
+    r"\s*=\s*(.*?)\s*$",
+    re.IGNORECASE,
+)
+
+
+REVIEWED_PAYLOADS = Path("docs/review/payloads")
+
+
+def payload_paths(root: Path) -> list[Path]:
+    """Every file under docs/review/payloads, tracked or not."""
+    folder = root / REVIEWED_PAYLOADS
+    if not folder.is_dir():
+        return []
+    return sorted(path for path in folder.rglob("*") if path.is_file())
 
 
 def tracked_paths(root: Path) -> list[Path]:
@@ -55,7 +97,12 @@ def _scan_text(relative: str, content: bytes) -> str | None:
 
 def scan(root: Path) -> list[str]:
     findings: list[str] = []
-    for path in tracked_paths(root):
+    seen: set[Path] = set()
+    candidates = tracked_paths(root) + payload_paths(root)
+    for path in candidates:
+        if path in seen:
+            continue
+        seen.add(path)
         relative = path.relative_to(root).as_posix()
         if relative == ".env" or (relative.startswith(".env.") and relative != ".env.example"):
             findings.append(f"{relative}:1: tracked environment file")
@@ -75,6 +122,15 @@ def scan(root: Path) -> list[str]:
                 line_number = text.count("\n", 0, match.start()) + 1
                 findings.append(f"{relative}:{line_number}: possible {label}")
                 break
+        for line_number, line in enumerate(text.splitlines(), start=1):
+            if not CLOUDFLARE_CONTEXT.search(line):
+                continue
+            for label, pattern in (
+                ("Cloudflare API token", CLOUDFLARE_TOKEN),
+                ("Cloudflare account id", CLOUDFLARE_ACCOUNT),
+            ):
+                if pattern.search(line):
+                    findings.append(f"{relative}:{line_number}: possible {label}")
     return findings
 
 

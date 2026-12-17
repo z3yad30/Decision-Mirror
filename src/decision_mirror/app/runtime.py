@@ -53,6 +53,9 @@ class Runtime:
 
     extraction_client: Any | None = None
     chat_client: ChatClient | None = None
+    # One client per role, so the gateway can order providers per role.
+    # Missing entries fall back to chat_client.
+    chat_clients: dict[str, ChatClient] | None = None
     embedder: Embedder | None = None
     prompt: str = ""
     prompt_version: str = ""
@@ -63,6 +66,12 @@ class Runtime:
     advisor: Advisor | None = None  # None: ChatAdvisor if chat_client is set, else the stub
     describer: Describer | None = None  # None: no description; GET /profile keeps the fallback text
     min_similarity: float | None = None
+
+    def client_for(self, role: str) -> ChatClient | None:
+        """The client for one role, or the shared one."""
+        if self.chat_clients and role in self.chat_clients:
+            return self.chat_clients[role]
+        return self.chat_client
 
     def apply(self, store: Any) -> None:
         """Configure the services for this request's store."""
@@ -89,7 +98,7 @@ class Runtime:
             approval_pipeline=pipeline,
             elicitation=(
                 ChatElicitation(
-                    self.chat_client,
+                    self.client_for("elicitation"),
                     store,
                     (
                         RetrievalFinder(
@@ -100,18 +109,18 @@ class Runtime:
                     ),
                     settings=settings,
                 )
-                if self.chat_client is not None
+                if self.client_for("elicitation") is not None
                 else None
             ),
             advisor=self.advisor
             or (
-                ChatAdvisor(self.chat_client, store, settings=settings)
-                if self.chat_client is not None
+                ChatAdvisor(self.client_for("advisor"), store, settings=settings)
+                if self.client_for("advisor") is not None
                 else StubAdvisor()
             ),
             ranker=(
-                ChatRanker(self.chat_client)
-                if self.chat_client is not None
+                ChatRanker(self.client_for("ranker"))
+                if self.client_for("ranker") is not None
                 else StubRanker()
             ),
             describer=self.describer,
@@ -159,9 +168,15 @@ def runtime_from_env() -> Runtime:
     # completions endpoint, and openai/gpt-oss-120b is served there; the
     # tolerant reader in common/json_reply.py still guards the reply, so a
     # provider that ignores or rejects the mode cannot break a role.
-    base_chat_client = GatewayChatClient()
-    chat_client = RetryingChatClient(base_chat_client, policy=policy)
+    role_clients = {
+        role: RetryingChatClient(
+            GatewayChatClient(role=role), policy=policy
+        )
+        for role in ("elicitation", "advisor", "ranker", "describer")
+    }
+    chat_client = role_clients["advisor"]
     return Runtime(
+        chat_clients=role_clients,
         extraction_client=RetryingExtractionClient(
             GatewayExtractionClient(), policy=policy
         ),
@@ -174,5 +189,5 @@ def runtime_from_env() -> Runtime:
         # The Describer gets one attempt per call, without the retry wrapper: a
         # dashboard load must not be able to spend the whole retry budget, and
         # get_profile already answers with the fallback when the call fails.
-        describer=ChatDescriber(base_chat_client),
+        describer=ChatDescriber(GatewayChatClient(role="describer")),
     )

@@ -137,7 +137,7 @@ def test_the_request_carries_the_system_prompt_and_temperature_zero():
     plan = {"cloudflare": FakeResponse(200, ok_payload())}
     gw, calls, _ = make_gateway(plan)
 
-    gw.chat(MESSAGES, role="extraction", json_mode=True, max_tokens=256)
+    gw.chat(MESSAGES, role="advisor", json_mode=True, max_tokens=256)
 
     body = calls[0]["json"]
     assert body["messages"] == MESSAGES
@@ -187,17 +187,100 @@ def test_a_server_error_falls_over_to_the_next_provider_in_order():
     assert [call["provider"] for call in calls] == ["cloudflare", "groq"]
 
 
-def test_the_configured_order_decides_who_is_tried_first():
+def test_the_environment_order_decides_who_is_tried_first(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "groq,cloudflare")
     plan = {
         "cloudflare": FakeResponse(200, ok_payload()),
         "groq": FakeResponse(200, ok_payload()),
     }
-    gw, calls, _ = make_gateway(plan, configs=(GROQ, CLOUDFLARE))
+    gw, calls, _ = make_gateway(plan)
 
     reply = gw.chat(MESSAGES, role="advisor")
 
     assert reply.provider == "groq"
     assert [call["provider"] for call in calls] == ["groq"]
+
+
+# --------------------------------------------------- per-role provider order
+
+
+def test_extraction_goes_to_groq_first_by_default(monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER_ORDER", raising=False)
+    monkeypatch.delenv("LLM_PROVIDER_ORDER_EXTRACTION", raising=False)
+    plan = {
+        "cloudflare": FakeResponse(200, ok_payload()),
+        "groq": FakeResponse(200, ok_payload()),
+    }
+    gw, calls, _ = make_gateway(plan)
+
+    gw.chat(MESSAGES, role="extraction")
+
+    assert [call["provider"] for call in calls] == ["groq"]
+
+
+def test_every_other_role_starts_with_cloudflare(monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER_ORDER", raising=False)
+    for role in ("elicitation", "advisor", "ranker", "describer"):
+        plan = {
+            "cloudflare": FakeResponse(200, ok_payload()),
+            "groq": FakeResponse(200, ok_payload()),
+        }
+        gw, calls, _ = make_gateway(plan)
+        gw.chat(MESSAGES, role=role)
+        assert [call["provider"] for call in calls] == ["cloudflare"], role
+
+
+def test_a_role_variable_overrides_the_global_order(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "cloudflare,groq")
+    monkeypatch.setenv("LLM_PROVIDER_ORDER_ADVISOR", "groq,cloudflare")
+    plan = {
+        "cloudflare": FakeResponse(200, ok_payload()),
+        "groq": FakeResponse(200, ok_payload()),
+    }
+    gw, calls, _ = make_gateway(plan)
+
+    gw.chat(MESSAGES, role="advisor")
+    assert [call["provider"] for call in calls] == ["groq"]
+
+    calls.clear()
+    gw.chat(MESSAGES, role="ranker")
+    assert [call["provider"] for call in calls] == ["cloudflare"]
+
+
+def test_the_global_order_still_decides_when_a_role_has_no_variable(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "groq,cloudflare")
+    monkeypatch.delenv("LLM_PROVIDER_ORDER_EXTRACTION", raising=False)
+
+    assert gateway_module.provider_order(role="extraction") == ("groq", "cloudflare")
+
+
+def test_an_unknown_role_uses_the_global_order(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "groq,cloudflare")
+
+    assert gateway_module.provider_order(role="nonsense") == ("groq", "cloudflare")
+    assert gateway_module.provider_order(role=None) == ("groq", "cloudflare")
+
+
+def test_a_role_variable_naming_an_unknown_provider_is_refused(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER_ORDER_RANKER", "groq,kimi")
+
+    with pytest.raises(ValueError, match="unknown provider"):
+        gateway_module.provider_order(role="ranker")
+
+
+def test_a_reasoning_effort_variable_is_read_per_role(monkeypatch):
+    monkeypatch.setenv("LLM_REASONING_EFFORT_ADVISOR", "low")
+    monkeypatch.delenv("LLM_REASONING_EFFORT_RANKER", raising=False)
+    plan = {
+        "cloudflare": FakeResponse(200, ok_payload()),
+        "groq": FakeResponse(200, ok_payload()),
+    }
+    gw, calls, _ = make_gateway(plan)
+
+    gw.chat(MESSAGES, role="advisor")
+    gw.chat(MESSAGES, role="ranker")
+
+    assert [call["json"]["reasoning_effort"] for call in calls] == ["low", "medium"]
 
 
 def test_a_timeout_falls_over():
@@ -321,6 +404,21 @@ def test_a_daily_quota_rests_the_provider_until_utc_midnight():
     gw.chat(MESSAGES, role="advisor")
 
     assert 60.0 < gw.cooldown("cloudflare") <= 24 * 60 * 60
+
+
+def test_a_daily_quota_that_states_its_reset_rests_only_that_long():
+    plan = {
+        "cloudflare": FakeResponse(
+            429,
+            text='{"error": "tokens per day limit reached, please try again in 16m34s"}',
+        ),
+        "groq": FakeResponse(200, ok_payload()),
+    }
+    gw, _, _ = make_gateway(plan)
+
+    gw.chat(MESSAGES, role="advisor")
+
+    assert 990.0 < gw.cooldown("cloudflare") < 1010.0
 
 
 def test_a_server_error_rests_the_provider_for_the_default_cooldown():

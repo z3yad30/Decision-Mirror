@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -44,6 +45,17 @@ DEFAULT_TIMEOUT_SECONDS = 60.0
 # 1.4k-1.5k output tokens for a 120-word reading on Cloudflare).
 DEFAULT_MAX_TOKENS = 8192
 DEFAULT_REASONING_EFFORT = "medium"
+# Per-role overrides: LLM_PROVIDER_ORDER_<ROLE> and LLM_REASONING_EFFORT_<ROLE>.
+ROLE_ENV_SUFFIX = {
+    "elicitation": "ELICITATION",
+    "advisor": "ADVISOR",
+    "ranker": "RANKER",
+    "describer": "DESCRIBER",
+    "extraction": "EXTRACTION",
+}
+# Extraction's prompt was evaluated on Groq only, so that is where it goes
+# unless an environment variable says otherwise.
+ROLE_DEFAULT_ORDER = {"extraction": ("groq", "cloudflare")}
 DEFAULT_COOLDOWN_SECONDS = 60.0
 # A daily quota does not reset in a minute; a provider that says it is out for
 # the day is left alone until the next UTC midnight.
@@ -108,11 +120,11 @@ def _clean(value: str | None) -> str:
     return (value or "").strip()
 
 
-def provider_order(value: str | None = None) -> tuple[str, ...]:
-    """The order to try, from `LLM_PROVIDER_ORDER` (default cloudflare, groq)."""
-    raw = _clean(value if value is not None else os.getenv("LLM_PROVIDER_ORDER"))
-    if not raw:
-        return DEFAULT_ORDER
+def _role_suffix(role: str | None) -> str | None:
+    return ROLE_ENV_SUFFIX.get((role or "").strip().lower())
+
+
+def _parse_order(raw: str) -> tuple[str, ...]:
     names = tuple(part.strip().lower() for part in raw.split(",") if part.strip())
     unknown = [name for name in names if name not in DEFAULT_MODELS]
     if unknown:
@@ -120,6 +132,37 @@ def provider_order(value: str | None = None) -> tuple[str, ...]:
             "LLM_PROVIDER_ORDER names an unknown provider: " + ", ".join(unknown)
         )
     return names or DEFAULT_ORDER
+
+
+def provider_order(value: str | None = None, role: str | None = None) -> tuple[str, ...]:
+    """The order to try for one role.
+
+    Precedence: an explicit value, then ``LLM_PROVIDER_ORDER_<ROLE>``, then the
+    global ``LLM_PROVIDER_ORDER``, then the role's own default (extraction goes
+    to Groq first), then cloudflare, groq.
+    """
+    if value is not None:
+        return _parse_order(value)
+    suffix = _role_suffix(role)
+    if suffix:
+        role_value = _clean(os.getenv(f"LLM_PROVIDER_ORDER_{suffix}"))
+        if role_value:
+            return _parse_order(role_value)
+    raw = _clean(os.getenv("LLM_PROVIDER_ORDER"))
+    if raw:
+        return _parse_order(raw)
+    default = ROLE_DEFAULT_ORDER.get((role or "").strip().lower())
+    if default:
+        return default
+    return DEFAULT_ORDER
+
+
+def reasoning_effort_for(role: str | None) -> str | None:
+    """``LLM_REASONING_EFFORT_<ROLE>``, or None to use the default."""
+    suffix = _role_suffix(role)
+    if not suffix:
+        return None
+    return _clean(os.getenv(f"LLM_REASONING_EFFORT_{suffix}")) or None
 
 
 def provider_configs(
@@ -193,6 +236,46 @@ def _daily_quota(body: str) -> bool:
     return any(marker in lowered for marker in DAILY_QUOTA_MARKERS)
 
 
+def _normalise_usage(usage: Any) -> dict[str, Any] | None:
+    """Token counts from either provider, keeping the nested detail blocks.
+
+    Groq reports ``completion_tokens_details.reasoning_tokens`` and Cloudflare
+    reports ``neurons``; keeping them lets a caller see what reasoning cost.
+    """
+    if not isinstance(usage, dict):
+        return None
+    clean: dict[str, Any] = {}
+    for key, value in usage.items():
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            clean[key] = value
+        elif isinstance(value, float):
+            clean[key] = value
+        elif isinstance(value, dict):
+            nested = {
+                inner: inner_value
+                for inner, inner_value in value.items()
+                if isinstance(inner_value, (int, float)) and not isinstance(inner_value, bool)
+            }
+            if nested:
+                clean[key] = nested
+    return clean or None
+
+
+_TRY_AGAIN = re.compile(r"try again in (?:([0-9.]+)m)?([0-9.]+)s", re.IGNORECASE)
+
+
+def _quota_reset_seconds(body: str) -> float | None:
+    """The reset time a quota message states, e.g. "try again in 16m34s"."""
+    match = _TRY_AGAIN.search(body or "")
+    if match is None:
+        return None
+    minutes = float(match.group(1) or 0.0)
+    seconds = float(match.group(2))
+    return minutes * 60.0 + seconds
+
+
 def _seconds_until_utc_midnight(now: datetime | None = None) -> float:
     now = now or datetime.now(timezone.utc)
     tomorrow = (now + timedelta(days=1)).replace(
@@ -231,6 +314,19 @@ class Gateway:
         return [
             config
             for config in self._configs
+            if self._cooldown_until.get(config.name, 0.0) <= now
+        ]
+
+    def _ordered(self, role: str | None) -> list[ProviderConfig]:
+        """The configured providers in this role's order, minus cooling ones."""
+        order = provider_order(role=role)
+        by_name = {config.name: config for config in self._configs}
+        ordered = [by_name[name] for name in order if name in by_name]
+        ordered += [c for c in self._configs if c.name not in order]
+        now = self._clock()
+        return [
+            config
+            for config in ordered
             if self._cooldown_until.get(config.name, 0.0) <= now
         ]
 
@@ -299,13 +395,7 @@ class Gateway:
             raise ProviderError(config.name, "unreadable reply: no message") from error
         if not isinstance(content, str) or not content.strip():
             raise ProviderError(config.name, "empty reply")
-        usage = data.get("usage") or None
-        if usage is not None:
-            usage = {
-                key: int(value)
-                for key, value in usage.items()
-                if isinstance(value, int)
-            }
+        usage = _normalise_usage(data.get("usage"))
         return ProviderReply(
             text=content,
             provider=config.name,
@@ -327,10 +417,11 @@ class Gateway:
     ) -> ProviderReply:
         """Ask the providers in order and return the first usable reply."""
         errors: list[ProviderError] = []
-        for config in self.available():
+        effort = reasoning_effort or reasoning_effort_for(role) or DEFAULT_REASONING_EFFORT
+        for config in self._ordered(role):
             try:
                 reply = self._call(
-                    config, messages, temperature, max_tokens, json_mode, reasoning_effort
+                    config, messages, temperature, max_tokens, json_mode, effort
                 )
             except ProviderError as error:
                 errors.append(error)
@@ -343,7 +434,7 @@ class Gateway:
                 reply.provider,
                 reply.model,
                 reply.latency_ms,
-                reply.usage or {},
+                json.dumps(reply.usage or {}, sort_keys=True),
             )
             _remember(reply)
             return reply
@@ -375,11 +466,14 @@ class Gateway:
                 "model call provider=%s failed: %s", error.provider, error.reason
             )
         if error.status == 429:
-            seconds = (
-                _seconds_until_utc_midnight()
-                if error.daily_quota
-                else (error.retry_after or DEFAULT_COOLDOWN_SECONDS)
-            )
+            # A quota message usually says when it resets ("try again in
+            # 16m34s"); that beats both the header and a guess, and only a
+            # quota with no stated reset waits for the next UTC midnight.
+            stated = _quota_reset_seconds(error.reason)
+            if error.daily_quota:
+                seconds = error.retry_after or stated or _seconds_until_utc_midnight()
+            else:
+                seconds = error.retry_after or stated or DEFAULT_COOLDOWN_SECONDS
             self._cool(error.provider, seconds, "rate limited")
         elif error.status is not None and error.status >= 500:
             self._cool(

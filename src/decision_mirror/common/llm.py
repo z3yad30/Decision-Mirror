@@ -44,7 +44,12 @@ class GatewayChatClient:
     """
 
     def __init__(
-        self, *, model: str | None = None, model_gateway: Any = None, **_: Any
+        self,
+        *,
+        model: str | None = None,
+        model_gateway: Any = None,
+        role: str = "chat",
+        **_: Any,
     ) -> None:
         from decision_mirror.common.gateway import GatewayChatClient as _Client
         from decision_mirror.common.gateway import model_name
@@ -52,7 +57,7 @@ class GatewayChatClient:
         # The model the first configured provider will use; after a call this
         # becomes the model that actually answered.
         self.model = model or model_name()
-        self._client = _Client(model_gateway)
+        self._client = _Client(model_gateway, role=role)
         self.last_reply = None
 
     def complete(
