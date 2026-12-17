@@ -71,7 +71,7 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
         <section className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-5">
           <h3 className="dm-eyebrow mb-1">What this rests on</h3>
           <p className="mb-3 text-xs leading-6 text-[var(--dm-ink-2)]">
-            Your own words, the ones the ranking was built from.
+            Your own words, and the earlier decisions, that the reading was built from.
           </p>
 
           <div className="space-y-3">
@@ -104,10 +104,10 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
         <h3 className="dm-eyebrow mb-3">The options it weighed</h3>
 
         <ul className="space-y-2">
-          {ordered.map((item) => (
+          {ordered.map((item, index) => (
             <li
               className="flex items-start gap-3 rounded-xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-3"
-              key={item.option}
+              key={`${item.option}-${index}`}
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--dm-chip)] text-xs font-bold text-[var(--dm-accent)]">
                 {item.rank}

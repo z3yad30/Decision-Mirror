@@ -23,6 +23,30 @@ function formatDate(isoString: string): string {
   });
 }
 
+const CITATION = /\[([A-Z]{1,2}\d{1,2})\]/g;
+
+/** A justification split into its words and the ids it cites, as chips. */
+function withCitationChips(text: string) {
+  const parts = text.split(CITATION);
+  return parts.map((part, index) =>
+    index % 2 === 1 ? (
+      <span
+        key={`cite-${part}-${index}`}
+        className="mx-0.5 inline-flex items-center rounded-md border border-[var(--dm-line)] bg-[var(--dm-chip)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--dm-accent)]"
+      >
+        {part}
+      </span>
+    ) : (
+      <span key={`text-${index}`}>{part}</span>
+    ),
+  );
+}
+
+function ordinal(rank: number): string {
+  const names = ["first", "second", "third", "fourth", "fifth"];
+  return names[rank - 1] ?? `${rank}th`;
+}
+
 function statusBadgeClasses(status: string): string {
   switch (status) {
     case "approved":
@@ -313,26 +337,86 @@ export function History() {
                 </div>
 
                 {(() => {
-                  const reading = [...selectedDetail.saved_chat]
-                    .reverse()
-                    .find((message) =>
-                      message.text.startsWith("Here's what I'm noticing:"),
-                    );
+                  const readings = selectedDetail.readings ?? [];
+                  const reading = readings[readings.length - 1];
 
                   if (!reading) return null;
+
+                  const ranked = [...(reading.ranked_options ?? [])].sort(
+                    (a, b) => a.rank - b.rank,
+                  );
+                  const chosen = selectedDetail.chosen_option;
 
                   return (
                     <div>
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
                         The reading
                       </h3>
-                      <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dm-ink)]">
-                        {reading.text}
-                      </p>
+
+                      <div className="mt-2 space-y-3">
+                        <div className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-4">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
+                            What I noticed
+                          </p>
+                          <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dm-ink)]">
+                            {reading.pattern}
+                          </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-4">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
+                            The tension
+                          </p>
+                          <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-[var(--dm-ink)]">
+                            {reading.tension}
+                          </p>
+                        </div>
+
+                        {ranked.length > 0 && (
+                          <div className="rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface)] p-4">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
+                              The options it weighed
+                            </p>
+                            <ul className="mt-2 space-y-2">
+                              {ranked.map((item, index) => {
+                                const isChosen = chosen === item.option;
+                                return (
+                                  <li
+                                    key={`${item.option}-${index}`}
+                                    className={`rounded-xl border p-3 ${
+                                      isChosen
+                                        ? "border-[var(--dm-accent)] bg-[var(--dm-chip)]"
+                                        : "border-[var(--dm-line)] bg-[var(--dm-surface-2)]"
+                                    }`}
+                                  >
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[var(--dm-chip)] text-[11px] font-bold text-[var(--dm-accent)]">
+                                        {item.rank}
+                                      </span>
+                                      <span className="text-sm font-semibold text-[var(--dm-ink)]">
+                                        {item.option}
+                                      </span>
+                                      {isChosen && (
+                                        <span className="rounded-full border border-[var(--dm-accent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--dm-accent)]">
+                                          You chose this
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="mt-1 text-sm leading-6 text-[var(--dm-ink-2)]">
+                                      {withCitationChips(item.justification)}
+                                    </p>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })()}
 
+                {selectedDetail.status !== "pending" && (
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
                     Decision
@@ -358,6 +442,7 @@ export function History() {
                     </div>
                   )}
                 </div>
+                )}
 
                 {selectedDetail.chosen_option && (
                   <div>
@@ -368,16 +453,12 @@ export function History() {
                       {selectedDetail.chosen_option}
                     </p>
                     <p className="mt-1 text-sm leading-relaxed text-[var(--dm-ink-2)]">
-                      {selectedDetail.chosen_is_top === true &&
-                        "This was the option the reading ranked first."}
-                      {selectedDetail.chosen_is_top === false &&
-                        (selectedDetail.chosen_rank
-                          ? `The reading put this option at number ${selectedDetail.chosen_rank}.`
-                          : "The reading ranked this option below the first one.")}
-                      {selectedDetail.chosen_is_top === null ||
-                      selectedDetail.chosen_is_top === undefined
-                        ? "The reading did not rank the options for this decision, so there is nothing to compare this against."
-                        : ""}
+                      {selectedDetail.chosen_rank !== null &&
+                      selectedDetail.chosen_rank !== undefined
+                        ? `You chose the option I ranked ${ordinal(
+                            selectedDetail.chosen_rank,
+                          )}.`
+                        : "The reading did not rank the options for this decision, so there is nothing to compare this against."}
                     </p>
                   </div>
                 )}

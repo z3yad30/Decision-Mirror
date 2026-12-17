@@ -810,9 +810,9 @@ export function Chat() {
                         Which option are you going with?
                       </legend>
                       <div className="space-y-2">
-                        {(session.options ?? []).map((option) => (
+                        {(session.options ?? []).map((option, index) => (
                           <label
-                            key={option}
+                            key={`${option}-${index}`}
                             className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--dm-line)] bg-[var(--dm-surface)] px-4 py-3 text-sm text-[var(--dm-ink)]"
                           >
                             <input
