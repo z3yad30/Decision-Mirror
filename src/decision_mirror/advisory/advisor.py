@@ -82,17 +82,94 @@ def _sentence_few_decisions(count: int) -> str:
 
 # ---------------------------------------------------------------- errors
 class AdvisorOutputError(RuntimeError):
-    """The model's reply was unusable. It is never turned into a recommendation."""
+    """The model's reply was unusable. It is never turned into a recommendation.
+
+    The problems are kept apart by tier: ``hard_errors`` are the ones that mean
+    the reading may never be shown, ``soft_errors`` the style ones that may be
+    shown and logged. ``errors`` holds both, for callers that only report.
+    """
 
     def __init__(
-        self, failure_type: str, errors: Sequence[str], attempts: int = 1
+        self,
+        failure_type: str,
+        errors: Sequence[str],
+        attempts: int = 1,
+        *,
+        hard_errors: Sequence[str] | None = None,
+        soft_errors: Sequence[str] | None = None,
     ) -> None:
         self.failure_type = failure_type
         self.errors = tuple(errors)
+        self.hard_errors = tuple(errors if hard_errors is None else hard_errors)
+        self.soft_errors = tuple(soft_errors or ())
         self.attempts = attempts
         super().__init__(
             f"advisor output rejected ({failure_type}): " + "; ".join(self.errors)
         )
+
+
+# Every rule the validator applies has a name and a tier. A Hard rule means the
+# reading is never shown to the person; a Soft rule is style, and a reading that
+# breaks one may still be shown (Stage 2, review P0-1).
+HARD = "hard"
+SOFT = "soft"
+
+RULES: dict[str, str] = {
+    # Hard: the reading would mislead or expose the machinery.
+    "not_json": HARD,
+    "empty_response": HARD,
+    "schema": HARD,
+    "empty_field": HARD,
+    "judgment_words": HARD,
+    "invented_quote": HARD,
+    "numbers": HARD,
+    "trait_ids": HARD,
+    "internal_vocabulary": HARD,
+    "third_person": HARD,
+    "invented_citation": HARD,
+    "past_decision_claim": HARD,
+    "generalisation": HARD,
+    "no_options": HARD,
+    "required_sentence": HARD,
+    # Soft: style and register.
+    "sentence_length": SOFT,
+    "paragraph_count": SOFT,
+    "character_limit": SOFT,
+    "one_quote": SOFT,
+    "restatement": SOFT,
+    "adds_something_new": SOFT,
+    "names_open_condition": SOFT,
+    "raised_option": SOFT,
+    "satisfy_wording": SOFT,
+    "supported_by_parts": SOFT,
+}
+
+
+def tier_of(rule: str) -> str:
+    """The tier a rule belongs to. An unknown rule is Hard, never assumed safe."""
+    return RULES.get(rule, HARD)
+
+
+class RuleProblems:
+    """Collect rule failures by tier, so the caller can tell them apart."""
+
+    def __init__(self) -> None:
+        self.hard: list[str] = []
+        self.soft: list[str] = []
+
+    def add(self, rule: str, message: str) -> None:
+        (self.soft if tier_of(rule) == SOFT else self.hard).append(message)
+
+    def extend(self, rule: str, messages: Sequence[str]) -> None:
+        for message in messages:
+            self.add(rule, message)
+
+    @property
+    def all(self) -> list[str]:
+        return [*self.hard, *self.soft]
+
+    def __bool__(self) -> bool:
+        return bool(self.hard or self.soft)
 
 
 # ---------------------------------------------------------------- prompt
