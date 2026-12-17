@@ -119,6 +119,11 @@ def _call_service(function, *args):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
         except InvalidTransition as error:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        except services.ChoiceNotAllowedError as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(error),
+            ) from error
         except ValueError as error:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
         except services.RoleUnavailableError as error:

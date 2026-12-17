@@ -159,6 +159,21 @@ class SQLiteStore(
             self.connection.execute(
                 "ALTER TABLE chat_messages ADD COLUMN model_version TEXT"
             )
+        # Stage 5: the chosen option and how it stood against the ranking.
+        # Written out one by one so no statement is built from a value.
+        if "chosen_option" not in session_columns:
+            self.connection.execute(
+                "ALTER TABLE sessions ADD COLUMN chosen_option TEXT"
+            )
+        if "chosen_rank" not in session_columns:
+            self.connection.execute(
+                "ALTER TABLE sessions ADD COLUMN chosen_rank INTEGER"
+            )
+        if "chosen_is_top" not in session_columns:
+            self.connection.execute(
+                "ALTER TABLE sessions ADD COLUMN chosen_is_top INTEGER"
+            )
+
         # The provider that actually answered, next to the model it ran.
         if "provider" not in chat_columns:
             self.connection.execute(
@@ -866,6 +881,13 @@ class SQLiteStore(
             ),
             retry_flag=bool(row["retry_flag"]),
             synthetic=bool(row["synthetic"]),
+            chosen_option=row["chosen_option"],
+            chosen_rank=(
+                None if row["chosen_rank"] is None else int(row["chosen_rank"])
+            ),
+            chosen_is_top=(
+                None if row["chosen_is_top"] is None else bool(row["chosen_is_top"])
+            ),
         )
 
     def get_session(
@@ -919,6 +941,42 @@ class SQLiteStore(
             self._session_to_model(row)
             for row in rows
         ]
+
+    def save_session_choice(
+        self,
+        user_id: str,
+        decision_id: str,
+        chosen_option: str | None,
+        chosen_rank: int | None = None,
+        chosen_is_top: bool | None = None,
+    ) -> None:
+        """Store the option the person chose and how it stood against the ranking.
+
+        A null choice never overwrites a stored one: approving twice, the second
+        time without a choice, keeps the choice the person already made.
+        """
+        self._require_session(user_id, decision_id)
+        current = self.connection.execute(
+            "SELECT chosen_option FROM sessions WHERE user_id = ? AND decision_id = ?",
+            (user_id, decision_id),
+        ).fetchone()
+        if chosen_option is None and current is not None and current["chosen_option"]:
+            return
+        self.connection.execute(
+            """
+            UPDATE sessions
+            SET chosen_option = ?, chosen_rank = ?, chosen_is_top = ?
+            WHERE user_id = ? AND decision_id = ?
+            """,
+            (
+                chosen_option,
+                None if chosen_rank is None else int(chosen_rank),
+                None if chosen_is_top is None else (1 if chosen_is_top else 0),
+                user_id,
+                decision_id,
+            ),
+        )
+        self._commit()
 
     def update_session_status(
         self,

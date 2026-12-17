@@ -313,6 +313,16 @@ export function Chat() {
   }
 
   // Approve the decision
+  // Stage 5: the option the person says they chose, kept as the exact stored
+  // option text so the backend can match it.
+  const [chosenOption, setChosenOption] = useState<string | null>(null);
+
+  // A choice belongs to one session. When the conversation moves to another
+  // session, the pick starts empty again.
+  useEffect(() => {
+    setChosenOption(null);
+  }, [sessionId]);
+
   async function handleApprove() {
     if (!sessionId || decisionLoading || session?.status !== "pending") {
       return;
@@ -329,7 +339,9 @@ export function Chat() {
           params: {
             path: { session_id: sessionId },
           },
-          body: {},
+          // Stage 5: the option the person picked, or null when they have not
+          // decided. The backend refuses anything that is not a stored option.
+          body: { chosen_option: chosenOption },
         }
       );
 
@@ -343,7 +355,12 @@ export function Chat() {
           : previous
       );
 
-      setDecisionMessage("Your decision has been approved successfully.");
+      // Say back what the server actually saved, including the choice.
+      setDecisionMessage(
+        data.chosen_option
+          ? `Your decision has been approved. You noted that you are going with: ${data.chosen_option}.`
+          : "Your decision has been approved. You have not noted an option yet, and you can add one later.",
+      );
 
       // Read the session back, so the page shows what the server stored (the
       // status, the conversation and the reading) instead of a guess that only
@@ -757,9 +774,44 @@ export function Chat() {
                       Ready to make your decision?
                     </h3>
 
-                    <p className="mb-5 text-sm leading-6 text-[var(--dm-ink-2)]">
-                      Take your time. Choose the option that feels right for you.
+                    <p className="mb-4 text-sm leading-6 text-[var(--dm-ink-2)]">
+                      Take your time. When you approve, you can note which
+                      option you are going with, or say that you have not
+                      decided yet. Nothing is chosen for you.
                     </p>
+
+                    <fieldset className="mb-5">
+                      <legend className="mb-2 text-sm font-semibold text-[var(--dm-ink)]">
+                        Which option are you going with?
+                      </legend>
+                      <div className="space-y-2">
+                        {(session.options ?? []).map((option) => (
+                          <label
+                            key={option}
+                            className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--dm-line)] bg-[var(--dm-surface)] px-4 py-3 text-sm text-[var(--dm-ink)]"
+                          >
+                            <input
+                              type="radio"
+                              name="chosen-option"
+                              className="mt-0.5"
+                              checked={chosenOption === option}
+                              onChange={() => setChosenOption(option)}
+                            />
+                            <span>{option}</span>
+                          </label>
+                        ))}
+                        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[var(--dm-line)] bg-[var(--dm-surface)] px-4 py-3 text-sm text-[var(--dm-ink)]">
+                          <input
+                            type="radio"
+                            name="chosen-option"
+                            className="mt-0.5"
+                            checked={chosenOption === null}
+                            onChange={() => setChosenOption(null)}
+                          />
+                          <span>I have not decided yet</span>
+                        </label>
+                      </div>
+                    </fieldset>
 
                     <div className="flex flex-wrap gap-3">
                       <button

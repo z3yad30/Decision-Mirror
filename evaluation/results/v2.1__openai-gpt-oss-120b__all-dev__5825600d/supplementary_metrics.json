@@ -1952,7 +1952,7 @@
         "bootstrap_95_ci": {
           "mae": {
             "lower": 0.020000000000000007,
-            "upper": 0.05999999999999999,
+            "upper": 0.059999999999999984,
             "valid_replicates": 2000
           },
           "exact_band_accuracy": {
@@ -2004,7 +2004,7 @@
         "cluster_count": 3,
         "point_estimates": {
           "n_paired_scores": 12,
-          "mae": 0.10416666666666667,
+          "mae": 0.10416666666666669,
           "exact_band_accuracy": 0.5833333333333334,
           "spearman_rho": 0.7768821221791626,
           "direction_accuracy": 1.0,
@@ -2134,8 +2134,8 @@
         },
         "bootstrap_95_ci": {
           "mae": {
-            "lower": 0.04710144927536233,
-            "upper": 0.08126760563380282,
+            "lower": 0.047101449275362334,
+            "upper": 0.08126760563380288,
             "valid_replicates": 2000
           },
           "exact_band_accuracy": {
@@ -2189,7 +2189,7 @@
       "mae": {
         "operator": "at_most",
         "threshold": 0.15,
-        "lower_bound": 0.04710144927536233,
+        "lower_bound": 0.047101449275362334,
         "lower_bound_meets_threshold": true,
         "appropriate_ci_bound": "upper",
         "appropriate_bound_meets_threshold": true,

@@ -34,6 +34,9 @@ type MockSession = {
   reminder_due: boolean;
   needs_retry: boolean;
   approval_date: string | null;
+  chosen_option: string | null;
+  chosen_rank: number | null;
+  chosen_is_top: boolean | null;
   saved_chat: ChatMessage[];
 };
 
@@ -57,6 +60,9 @@ const initialSession: MockSession = {
   reminder_due: false,
   needs_retry: false,
   approval_date: null,
+  chosen_option: null,
+  chosen_rank: null,
+  chosen_is_top: null,
   saved_chat: [
     {
       role: "user",
@@ -243,6 +249,7 @@ const adviceResponse = {
   tension:
     "The opportunity competes with your current commitments.",
   options: ["Accept the role", "Decline the role"],
+  ranking_status: "ranked",
   ranked_options: [
     {
       option: "Accept the role",
@@ -479,6 +486,9 @@ function getSessionSummary(session: MockSession) {
     status: session.status,
     reminder_due: session.reminder_due,
     needs_retry: session.needs_retry,
+    chosen_option: session.chosen_option,
+    chosen_rank: session.chosen_rank,
+    chosen_is_top: session.chosen_is_top,
   };
 }
 
@@ -555,6 +565,9 @@ export const handlers = [
       reminder_due: false,
       needs_retry: false,
       approval_date: null,
+      chosen_option: null,
+      chosen_rank: null,
+      chosen_is_top: null,
       // Chat.tsx renders its own welcome message, so a new session starts empty.
       saved_chat: [],
     };
@@ -687,9 +700,13 @@ export const handlers = [
 
   // APPROVE
 
-  http.post("/api/sessions/:sessionId/approve", ({ params }) => {
+  http.post("/api/sessions/:sessionId/approve", async ({ params, request }) => {
     const sessionId = String(params.sessionId);
     const session = getSession(sessionId);
+    const body = (await request.json().catch(() => ({}))) as {
+      chosen_option?: string | null;
+    };
+    const chosen = body?.chosen_option ?? null;
 
     if (!session) {
       return HttpResponse.json(
@@ -705,10 +722,25 @@ export const handlers = [
       );
     }
 
+    // Stage 5: only an option stored with the session is accepted.
+    if (chosen !== null && !session.options.includes(chosen)) {
+      return HttpResponse.json(
+        {
+          detail:
+            "That is not one of the options you listed for this decision.",
+        },
+        { status: 422 },
+      );
+    }
+
     const approvalDate = new Date().toISOString();
 
     session.status = "approved";
     session.approval_date = approvalDate;
+    // Stage 5: a second approval without a choice never clears the first one.
+    if (chosen !== null || session.chosen_option === null) {
+      session.chosen_option = chosen;
+    }
 
     updateSession(session);
 
@@ -719,6 +751,9 @@ export const handlers = [
       extraction_ok: true,
       embedding_ok: true,
       needs_retry: false,
+      chosen_option: session.chosen_option,
+      chosen_rank: session.chosen_rank,
+      chosen_is_top: session.chosen_is_top,
     });
   }),
 

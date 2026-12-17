@@ -131,3 +131,74 @@ The reading and ranking on the History screen stay as they are: item 11a is defe
 Stage 8 as allowed. The card preview renders `session.decision_text`, the session's own
 consolidated text, so the first card showing "I would take the startup if I knew ..." is
 that session's real text, not another session's context; no fix was needed.
+## Stage 5 — the chosen option
+
+The person can now say which option they are going with when they approve, and the app
+stores that choice, shows it back, and compares it with the ranking. Nothing here touches
+the extraction input.
+
+### Storage
+
+`sessions` gained `chosen_option TEXT`, `chosen_rank INTEGER` and `chosen_is_top INTEGER`
+(`src/decision_mirror/storage/sqlite_store.py`). The migration adds each column only when
+it is missing, so an existing database with old rows upgrades in place; a test builds a
+database from the previous schema, drops the three columns, reopens it and checks the
+columns come back and old rows read as "no choice"
+(`tests/test_stage5_choice.py::test_the_migration_adds_the_columns_to_an_existing_database`).
+`save_session_choice` never lets a null choice overwrite a stored one, which is what makes
+a repeated approval without a pick harmless.
+
+### API
+
+`POST /sessions/{id}/approve` accepts `chosen_option`: one of the session's stored options,
+or null. Anything else is refused with 422 and the plain sentence "That is not one of the
+options you listed for this decision." (`src/decision_mirror/app/api.py`, the
+`ChoiceNotAllowedError` handler sits before the generic `ValueError` handler so the 422 is
+not flattened into a 400). The choice is returned by the approve response and by
+`GET /sessions/{id}` and `GET /sessions` (`SessionSummary`, `SessionDetailResponse`,
+`SessionActionResponse`).
+
+Ranking agreement is stored at approval time: `_ranking_agreement` reads the last reading
+whose `ranking_status` is `ranked`, finds the chosen option in its ranking, and records the
+position and whether it was first. A failed ranking, an empty ranking, or no choice at all
+leaves all three fields null; there is no guess and no default.
+
+### Frontend
+
+The approve card in `frontend/src/pages/Chat.tsx` now has a radio group over the session's
+options plus "I have not decided yet" (the default), sends the pick as `chosen_option`, and
+reports back what the server saved. The old copy, "Choose the option that feels right for
+you", is replaced with a neutral line that does not push a choice. The pick resets when the
+conversation moves to another session. The History detail view has a "What you chose" block
+that names the option and says how it stood against the reading, or says plainly that the
+reading did not rank this decision.
+
+MSW mocks carry the three fields on the session, the summary and the approve response, and
+the mock approve endpoint refuses an option the session does not hold with the same 422.
+`scripts/export_openapi.py` and `npm run generate:api` were re-run; `tsc --noEmit` and
+`npm run build` both pass.
+
+### What the export turned up
+
+The checked-in `docs/design/openapi.json` was stale: the backend already required
+`ranking_status` on an advice reading and defaulted `cited`, and neither had reached the
+generated client. Re-exporting surfaced both, and the mock advice fixture was missing
+`ranking_status`; the fixture now carries it. The schema file was regenerated from the
+current backend rather than hand-edited.
+
+### Tests
+
+`tests/test_stage5_choice.py`, 15 tests, all passing: storage and read-back, a null choice
+never overwriting a stored one, ranking agreement with a ranked reading / a failed reading /
+an empty reading / no choice, the migration on a pre-existing database, the choice staying
+out of the extraction payload, and five API-level tests (a stored option accepted, an
+unknown option refused with 422, null accepted, a second approval keeping the first choice,
+the approve response carrying the saved choice).
+
+### Still open
+
+Item 8's fit-and-strain hard rule is still off. The prompt (Ranker v0.2) asks for a
+justification that names a real strain, and `FIT_MARKERS`/`STRAIN_MARKERS` remain in
+`src/decision_mirror/advisory/ranker.py`, but the validator check is not applied: 24 ranker
+fixtures use single-citation justifications, so turning the check on fails fixtures that
+predate the rule. Not changed in this stage.

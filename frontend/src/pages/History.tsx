@@ -359,6 +359,29 @@ export function History() {
                   )}
                 </div>
 
+                {selectedDetail.chosen_option && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
+                      What you chose
+                    </h3>
+                    <p className="mt-1 text-sm font-medium text-[var(--dm-ink)]">
+                      {selectedDetail.chosen_option}
+                    </p>
+                    <p className="mt-1 text-sm leading-relaxed text-[var(--dm-ink-2)]">
+                      {selectedDetail.chosen_is_top === true &&
+                        "This was the option the reading ranked first."}
+                      {selectedDetail.chosen_is_top === false &&
+                        (selectedDetail.chosen_rank
+                          ? `The reading put this option at number ${selectedDetail.chosen_rank}.`
+                          : "The reading ranked this option below the first one.")}
+                      {selectedDetail.chosen_is_top === null ||
+                      selectedDetail.chosen_is_top === undefined
+                        ? "The reading did not rank the options for this decision, so there is nothing to compare this against."
+                        : ""}
+                    </p>
+                  </div>
+                )}
+
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--dm-ink-2)]">
                     Saved Chat

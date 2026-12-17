@@ -121,6 +121,10 @@ class RoleUnavailableError(RuntimeError):
     """A model-backed role failed; the caller may retry the same request."""
 
 
+class ChoiceNotAllowedError(ValueError):
+    """The chosen option is not one of the options stored with the session."""
+
+
 _RELEVANT_DECISIONS = 3
 _HISTORY_DAYS = {"30d": 30, "90d": 90, "1y": 365}
 
@@ -367,6 +371,9 @@ def _summary_fields(session: DecisionRecord, now: datetime) -> dict[str, Any]:
         "status": session.status,
         "reminder_due": is_reminder_due(session, now, _settings),
         "needs_retry": session.retry_flag,
+        "chosen_option": session.chosen_option,
+        "chosen_rank": session.chosen_rank,
+        "chosen_is_top": session.chosen_is_top,
     }
 
 
@@ -441,6 +448,9 @@ def _action_response(user_id: str, session_id: str) -> SessionActionResponse:
         session_id=session.session_id,
         status=session.status,
         approval_date=session.approval_date,
+        chosen_option=session.chosen_option,
+        chosen_rank=session.chosen_rank,
+        chosen_is_top=session.chosen_is_top,
     )
 
 
@@ -1078,9 +1088,15 @@ def approve(
             "Approval pipeline is not configured; "
             "call configure_services(approval_pipeline=...) first"
         )
+    chosen = _validated_choice(session, request.chosen_option)
     if session.status == SessionStatus.PENDING:
         _consolidate_decision_text(session)
     outcome = _approval_pipeline.approve(user_id, session.decision_id)
+    if chosen is not None or session.chosen_option is None:
+        rank, is_top = _ranking_agreement(user_id, session.session_id, chosen)
+        _service_store().save_session_choice(
+            user_id, session.decision_id, chosen, rank, is_top
+        )
     _forget_backfill_failure(user_id)
     # The paragraph is built from the profile, so it is only rewritten when the
     # extraction that feeds the profile actually succeeded.
@@ -1094,6 +1110,50 @@ def approve(
             "needs_retry": outcome.retry_flag,
         }
     )
+
+
+def _validated_choice(session: DecisionRecord, chosen: str | None) -> str | None:
+    """The chosen option, or None. An option the session does not hold is refused."""
+    if chosen is None:
+        return None
+    text = str(chosen).strip()
+    options = [str(option) for option in (session.options or [])]
+    if text not in options:
+        raise ChoiceNotAllowedError(
+            "That is not one of the options you listed for this decision."
+        )
+    return text
+
+
+def _ranking_agreement(
+    user_id: str, session_id: str, chosen: str | None
+) -> tuple[int | None, bool | None]:
+    """Where the chosen option stood in the last ranking of this session.
+
+    A failed or empty ranking gives (None, None): agreement is recorded, never
+    guessed.
+    """
+    if chosen is None:
+        return None, None
+    store = _service_store()
+    try:
+        rows = store.list_advice_readings(user_id, session_id)
+    except Exception:  # a store without readings is no ranking at all
+        return None, None
+    for row in reversed(list(rows)):
+        if str(row.get("ranking_status")) != "ranked":
+            continue
+        try:
+            ranked = json.loads(row.get("ranking_json") or "[]")
+        except ValueError:
+            return None, None
+        for item in ranked:
+            if str(item.get("option") or "").strip() == chosen:
+                rank = item.get("rank")
+                if isinstance(rank, int) and not isinstance(rank, bool):
+                    return rank, rank == 1
+        return None, None
+    return None, None
 
 
 def reject(

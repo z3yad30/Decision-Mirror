@@ -82,7 +82,19 @@ class SendMessageRequest(RequestModel):
 
 
 class ApproveRequest(RequestModel):
-    pass
+    """Approval, with the option the person says they chose (Stage 5).
+
+    ``chosen_option`` is one of the session's stored options, or null when the
+    person has not decided yet. Anything else is refused with a 422.
+    """
+
+    chosen_option: str | None = Field(
+        default=None,
+        description=(
+            "The option the person says they chose: one of the options stored "
+            "with the session, or null when they have not decided yet."
+        ),
+    )
 
 
 class RejectRequest(RequestModel):
@@ -172,6 +184,11 @@ class SessionActionResponse(BaseModel):
     extraction_ok: bool | None = None
     embedding_ok: bool | None = None
     needs_retry: bool = False
+    # Stage 5: the choice saved with the approval, so the screen can confirm
+    # what was recorded instead of assuming.
+    chosen_option: str | None = None
+    chosen_rank: int | None = None
+    chosen_is_top: bool | None = None
 
 
 class SessionSummary(BaseModel):
@@ -185,6 +202,9 @@ class SessionSummary(BaseModel):
     status: SessionStatus
     reminder_due: bool
     needs_retry: bool = False
+    chosen_option: str | None = None
+    chosen_rank: int | None = None
+    chosen_is_top: bool | None = None
 
 
 class SessionReading(BaseModel):

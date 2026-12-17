@@ -250,6 +250,11 @@ class DecisionRecord(StrictModel):
     advisor_top_choice: Optional[bool] = None
     retry_flag: bool = False
     synthetic: bool = False
+    # Stage 5: the option the person said they chose, when they said one, and
+    # how it stood against the stored ranking at approval.
+    chosen_option: Optional[str] = None
+    chosen_rank: Optional[int] = None
+    chosen_is_top: Optional[bool] = None
 
     @field_validator("decision_date", "approval_date", mode="before")
     @classmethod

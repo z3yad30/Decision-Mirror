@@ -99,7 +99,21 @@
       },
       "ApproveRequest": {
         "additionalProperties": false,
-        "properties": {},
+        "description": "Approval, with the option the person says they chose (Stage 5).\n\n``chosen_option`` is one of the session's stored options, or null when the\nperson has not decided yet. Anything else is refused with a 422.",
+        "properties": {
+          "chosen_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The option the person says they chose: one of the options stored with the session, or null when they have not decided yet.",
+            "title": "Chosen Option"
+          }
+        },
         "title": "ApproveRequest",
         "type": "object"
       },
@@ -685,6 +699,39 @@
             ],
             "title": "Approval Date"
           },
+          "chosen_is_top": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Is Top"
+          },
+          "chosen_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Option"
+          },
+          "chosen_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Rank"
+          },
           "embedding_ok": {
             "anyOf": [
               {
@@ -729,6 +776,39 @@
       },
       "SessionDetailResponse": {
         "properties": {
+          "chosen_is_top": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Is Top"
+          },
+          "chosen_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Option"
+          },
+          "chosen_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Rank"
+          },
           "context_paragraph": {
             "anyOf": [
               {
@@ -912,6 +992,39 @@
       },
       "SessionSummary": {
         "properties": {
+          "chosen_is_top": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Is Top"
+          },
+          "chosen_option": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Option"
+          },
+          "chosen_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Rank"
+          },
           "context_paragraph": {
             "anyOf": [
               {

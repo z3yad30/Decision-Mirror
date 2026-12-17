@@ -249,11 +249,18 @@ export interface components {
     schemas: {
         /**
          * AdviceBasis
-         * @description One piece of evidence the advice was built from.
+         * @description One piece of evidence the reading was built from (Stage 4.4).
+         *
+         *     ``id`` is the id the model was given for it (`E1`, `D2`, `TD3`), ``label``
+         *     is what it is in plain words, and ``cited`` says whether the ranking cites
+         *     it.
          */
         AdviceBasis: {
-            /** Cited */
-            cited?: boolean;
+            /**
+             * Cited
+             * @default false
+             */
+            cited: boolean;
             /** Id */
             id: string;
             /** Label */
@@ -265,22 +272,37 @@ export interface components {
         AdviceResponse: {
             /** Basis */
             basis?: components["schemas"]["AdviceBasis"][];
-            /**
-             * History Level
-             * @enum {string|null}
-             */
-            history_level?: "no_data" | "quiz_only" | "few_decisions" | "established" | null;
+            /** History Level */
+            history_level?: ("no_data" | "quiz_only" | "few_decisions" | "established") | null;
             /** Options */
             options: string[];
             /** Pattern */
             pattern: string;
             /** Ranked Options */
             ranked_options?: components["schemas"]["RankedOption"][];
+            /**
+             * Ranking Status
+             * @default failed
+             * @enum {string}
+             */
+            ranking_status: "ranked" | "failed";
             /** Tension */
             tension: string;
         };
-        /** ApproveRequest */
-        ApproveRequest: Record<string, never>;
+        /**
+         * ApproveRequest
+         * @description Approval, with the option the person says they chose (Stage 5).
+         *
+         *     ``chosen_option`` is one of the session's stored options, or null when the
+         *     person has not decided yet. Anything else is refused with a 422.
+         */
+        ApproveRequest: {
+            /**
+             * Chosen Option
+             * @description The option the person says they chose: one of the options stored with the session, or null when they have not decided yet.
+             */
+            chosen_option?: string | null;
+        };
         /** AuthResponse */
         AuthResponse: {
             /** Access Token */
@@ -483,6 +505,12 @@ export interface components {
         SessionActionResponse: {
             /** Approval Date */
             approval_date?: string | null;
+            /** Chosen Is Top */
+            chosen_is_top?: boolean | null;
+            /** Chosen Option */
+            chosen_option?: string | null;
+            /** Chosen Rank */
+            chosen_rank?: number | null;
             /** Embedding Ok */
             embedding_ok?: boolean | null;
             /** Extraction Ok */
@@ -498,6 +526,12 @@ export interface components {
         };
         /** SessionDetailResponse */
         SessionDetailResponse: {
+            /** Chosen Is Top */
+            chosen_is_top?: boolean | null;
+            /** Chosen Option */
+            chosen_option?: string | null;
+            /** Chosen Rank */
+            chosen_rank?: number | null;
             /** Context Paragraph */
             context_paragraph?: string | null;
             /**
@@ -518,6 +552,8 @@ export interface components {
             needs_retry: boolean;
             /** Options */
             options?: string[] | null;
+            /** Readings */
+            readings?: components["schemas"]["SessionReading"][];
             /** Reminder Due */
             reminder_due: boolean;
             /** Saved Chat */
@@ -532,12 +568,42 @@ export interface components {
             sessions: components["schemas"]["SessionSummary"][];
         };
         /**
+         * SessionReading
+         * @description The structured reading behind one chat message (Stage 4.4).
+         */
+        SessionReading: {
+            /** Basis */
+            basis?: components["schemas"]["AdviceBasis"][];
+            /** History Level */
+            history_level?: ("no_data" | "quiz_only" | "few_decisions" | "established") | null;
+            /** Message Id */
+            message_id: string;
+            /** Pattern */
+            pattern: string;
+            /** Ranked Options */
+            ranked_options?: components["schemas"]["RankedOption"][];
+            /**
+             * Ranking Status
+             * @default failed
+             * @enum {string}
+             */
+            ranking_status: "ranked" | "failed";
+            /** Tension */
+            tension: string;
+        };
+        /**
          * SessionStatus
          * @enum {string}
          */
         SessionStatus: "pending" | "approved" | "rejected";
         /** SessionSummary */
         SessionSummary: {
+            /** Chosen Is Top */
+            chosen_is_top?: boolean | null;
+            /** Chosen Option */
+            chosen_option?: string | null;
+            /** Chosen Rank */
+            chosen_rank?: number | null;
             /** Context Paragraph */
             context_paragraph?: string | null;
             /**
