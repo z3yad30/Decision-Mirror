@@ -32,7 +32,7 @@ type AdviceData = {
     rank: number;
     justification: string;
   }[];
-  basis?: { source: "quiz" | "decision"; text: string; evidence: string[] }[];
+  basis?: { id: string; label: string; text: string; cited?: boolean }[];
 };
 
 export function Chat() {

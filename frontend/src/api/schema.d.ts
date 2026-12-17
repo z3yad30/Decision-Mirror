@@ -252,13 +252,12 @@ export interface components {
          * @description One piece of evidence the advice was built from.
          */
         AdviceBasis: {
-            /** Evidence */
-            evidence: string[];
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "quiz" | "decision";
+            /** Cited */
+            cited?: boolean;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
             /** Text */
             text: string;
         };

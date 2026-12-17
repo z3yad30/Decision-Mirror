@@ -1,7 +1,8 @@
 type AdviceBasis = {
-  source: "quiz" | "decision";
+  id: string;
+  label: string;
   text: string;
-  evidence: string[];
+  cited?: boolean;
 };
 
 type AdviceCardProps = {
@@ -62,28 +63,21 @@ export default function AdviceCard({ advice }: AdviceCardProps) {
             {basis.map((item, index) => (
               <article
                 className="rounded-xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-4"
-                key={`${item.source}-${index}`}
+                key={`${item.id}-${index}`}
               >
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-[var(--dm-chip)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--dm-accent)]">
-                    {item.source === "quiz" ? "Reflection" : "Approved decision"}
+                    {item.cited ? "Cited" : "Sent"}
                   </span>
 
                   <span className="text-xs font-semibold text-[var(--dm-ink)]">
-                    {item.text}
+                    {item.label}
                   </span>
                 </div>
 
-                <ul className="space-y-1.5">
-                  {item.evidence.map((quote, quoteIndex) => (
-                    <li
-                      className="border-l-2 border-[var(--dm-line)] pl-3 text-sm leading-6 text-[var(--dm-ink-2)]"
-                      key={quoteIndex}
-                    >
-                      {quote}
-                    </li>
-                  ))}
-                </ul>
+                <p className="border-l-2 border-[var(--dm-line)] pl-3 text-sm leading-6 text-[var(--dm-ink-2)]">
+                  {item.text}
+                </p>
               </article>
             ))}
           </div>
