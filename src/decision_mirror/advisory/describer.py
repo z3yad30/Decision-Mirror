@@ -40,6 +40,7 @@ from decimal import Decimal
 from typing import Any
 
 from decision_mirror.advisory.prompt_registry import LoadedPrompt, load_prompt
+from decision_mirror.common.json_reply import loads_object
 from decision_mirror.common.llm import ChatClient, Message
 from decision_mirror.common.models import TRAIT_NAMES, TraitId
 
@@ -506,11 +507,10 @@ def validate_description(
 def _parse_reply(raw: Any) -> str:
     if not isinstance(raw, str) or not raw.strip():
         raise DescriberOutputError(["the reply was empty"])
-    try:
-        data = json.loads(raw.strip())
-    except json.JSONDecodeError:
-        raise DescriberOutputError(["the reply is not valid JSON"]) from None
-    if not isinstance(data, dict) or set(data) != {"description"}:
+    data = loads_object(
+        raw, role="Describer", error=lambda messages: DescriberOutputError(messages)
+    )
+    if set(data) != {"description"}:
         raise DescriberOutputError(
             ['the reply must be a JSON object with exactly one key, "description"']
         )

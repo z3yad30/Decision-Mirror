@@ -37,6 +37,7 @@ from decision_mirror.advisory.prompt_registry import load_prompt
 from decision_mirror.app.schemas import AdviceResponse, RankedOption
 from decision_mirror.common.config import Settings
 from decision_mirror.common.config import settings as default_settings
+from decision_mirror.common.json_reply import loads_object
 from decision_mirror.common.llm import ChatClient, Message
 from decision_mirror.common.models import TraitId
 from decision_mirror.profiling.aggregation import TraitState
@@ -424,20 +425,14 @@ def _normalize(text: str) -> str:
     return _WHITESPACE_RE.sub(" ", text).strip().casefold()
 
 
+def _advisor_error(messages: list[str]) -> AdvisorOutputError:
+    return AdvisorOutputError("not_json", messages)
+
+
 def _strict_json_loads(raw_text: str) -> Any:
-    def no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in pairs:
-            if key in result:
-                raise ValueError(f"duplicate JSON object key: {key}")
-            result[key] = value
-        return result
-
-    def no_constants(value: str) -> None:
-        raise ValueError(f"non-standard JSON numeric value: {value}")
-
-    return json.loads(
-        raw_text, object_pairs_hook=no_duplicates, parse_constant=no_constants
+    """Read a reply through the shared tolerant reader (common/json_reply)."""
+    return loads_object(
+        raw_text, role="Advisor", error=_advisor_error, require_object=False
     )
 
 
@@ -524,7 +519,9 @@ def _salvage(raw_text: Any) -> dict[str, str] | None:
         return None
     try:
         data = _strict_json_loads(raw_text)
-    except ValueError:
+    except (ValueError, AdvisorOutputError):
+        # The shared reader raises the role's own error, which is not a
+        # ValueError; a reply that will not parse simply has nothing to salvage.
         return None
     if not isinstance(data, dict):
         return None
@@ -658,10 +655,7 @@ def validate_advice(
     """
     if not isinstance(raw_text, str) or not raw_text.strip():
         raise AdvisorOutputError("empty_response", ["the reply was empty"])
-    try:
-        data = _strict_json_loads(raw_text)
-    except ValueError as error:
-        raise AdvisorOutputError("not_json", [f"the reply is not valid JSON: {error}"]) from error
+    data = _strict_json_loads(raw_text)
 
     schema_errors = _schema_errors(data)
     if schema_errors:

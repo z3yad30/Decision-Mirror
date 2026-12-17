@@ -411,8 +411,9 @@ def test_a_citation_id_that_contains_a_judgment_word_is_not_flagged():
     "raw, failure",
     [
         ("this is not json", "not_json"),
-        ("```json\n" + reply() + "\n```", "not_json"),
-        (reply() + " trailing words", "not_json"),
+        # A code fence and a sentence around the object are accepted now: the
+        # shared reader (common/json_reply) strips the fence and takes the
+        # outermost object, which Stage 2 asks for.
         ('{"pattern": "a", "pattern": "b"}', "not_json"),
         ('{"pattern": NaN}', "not_json"),
         ("", "empty_response"),

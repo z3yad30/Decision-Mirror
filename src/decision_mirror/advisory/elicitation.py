@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, TypedDict
 
 from decision_mirror.advisory.prompt_registry import LoadedPrompt, load_prompt
+from decision_mirror.common.json_reply import loads_object
 from decision_mirror.common.llm import ChatClient, Message
 
 # Same normalization the extraction grounding check uses (whitespace, curly
@@ -197,21 +198,12 @@ def _build_messages(
 
 
 def _parse_json_object(raw: str) -> dict[str, Any]:
-    text = raw.strip()
-    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE).strip()
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        start, end = text.find("{"), text.rfind("}")
-        if start == -1 or end <= start:
-            raise ElicitationOutputError("reply is not a JSON object") from None
-        try:
-            data = json.loads(text[start : end + 1])
-        except json.JSONDecodeError:
-            raise ElicitationOutputError("reply is not valid JSON") from None
-    if not isinstance(data, dict):
-        raise ElicitationOutputError("reply must be a JSON object")
-    return data
+    """Read the reply through the shared tolerant reader (common/json_reply)."""
+    return loads_object(
+        raw,
+        role="Elicitation",
+        error=lambda messages: ElicitationOutputError("; ".join(messages)),
+    )
 
 
 def _check_question(question: Any) -> str:
