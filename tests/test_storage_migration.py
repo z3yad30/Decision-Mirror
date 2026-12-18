@@ -70,7 +70,6 @@ def test_old_file_database_migrates_idempotently(tmp_path):
     first = SQLiteStore(database)
     first_session = first.get_session("U001", "D001")
     assert first_session is not None
-    assert first_session.advisor_top_choice is True
     assert first_session.retry_flag is False
     first_columns = [
         column["name"]
@@ -83,7 +82,6 @@ def test_old_file_database_migrates_idempotently(tmp_path):
     second = SQLiteStore(database)
     second_session = second.get_session("U001", "D001")
     assert second_session is not None
-    assert second_session.advisor_top_choice is True
     assert second_session.retry_flag is False
     second_columns = [
         column["name"]
@@ -93,6 +91,7 @@ def test_old_file_database_migrates_idempotently(tmp_path):
     ]
     assert second_columns == first_columns
     assert "advisor_top_choice_approved" not in second_columns
+    assert "advisor_top_choice" not in second_columns
     second.close()
 
 
@@ -223,7 +222,6 @@ def test_the_oldest_shape_upgrades_and_keeps_every_row(tmp_path):
         session = store.get_session("U001", "D001")
         assert session is not None
         assert session.decision_text == "Should I accept the internship?"
-        assert session.advisor_top_choice is True
         assert session.retry_flag is False
         columns = {
             column["name"]

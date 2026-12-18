@@ -42,7 +42,6 @@ def _create_user_data(store, user_id: str, decision_id: str, session_id: str) ->
         decision_date="2026-12-01T12:00:00Z",
         approval_date="2026-12-01T13:00:00Z",
         status="approved",
-        advisor_top_choice=True,
         retry_flag=False,
         synthetic=False,
     )

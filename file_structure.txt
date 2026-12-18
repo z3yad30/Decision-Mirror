@@ -455,6 +455,7 @@ Decision-Mirror/
 |   |-- test_config.py
 |   |-- test_consolidation_grounding.py
 |   |-- test_contract.py
+|   |-- test_data_integrity.py
 |   |-- test_day0_contracts.py
 |   |-- test_describer.py
 |   |-- test_elicitation.py

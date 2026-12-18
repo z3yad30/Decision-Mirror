@@ -33,7 +33,6 @@ class SessionRepository(ABC):
         decision_date: str,
         approval_date: str | None,
         status: str,
-        advisor_top_choice: bool | None,
         retry_flag: bool,
         synthetic: bool,
         name: str | None = None,
@@ -68,7 +67,6 @@ class SessionRepository(ABC):
         user_id: str,
         decision_id: str,
         retry_flag: bool | None = None,
-        advisor_top_choice: bool | None = None,
     ) -> None:
         pass
 
@@ -190,6 +188,7 @@ class QuizResponseRepository(ABC):
         quiz_response_id: str,
         question_id: str,
         selected_answer: str,
+        created_at: str | None = None,
     ) -> None:
         pass
 

@@ -68,7 +68,6 @@ def test_identical_decision_text_remains_scoped_to_authenticated_user(auth_store
             decision_date="2026-12-01T10:00:00Z",
             approval_date=None,
             status="pending",
-            advisor_top_choice=None,
             retry_flag=False,
             synthetic=False,
         )

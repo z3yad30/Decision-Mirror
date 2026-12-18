@@ -72,7 +72,6 @@ def _persist_synthetic_user(store, user):
             decision_date=decision["date"],
             approval_date=decision["date"] if status == "approved" else None,
             status=status,
-            advisor_top_choice=None,
             retry_flag=False,
             synthetic=decision["synthetic"],
         )
@@ -355,7 +354,11 @@ QUIZ_EVIDENCE = [
 
 def _add_quiz_evidence(store, user_id, trait_id, quote, index):
     response_id = f"quiz-{index}"
-    store.save_quiz_response(user_id, response_id, "Q01", "SYNTHETIC_ANSWER")
+    # One answer per question per person is now enforced by the database, so
+    # each synthetic answer gets its own question.
+    store.save_quiz_response(
+        user_id, response_id, f"Q{index + 1:02d}", "SYNTHETIC_ANSWER"
+    )
     store.append_observation(
         user_id,
         None,

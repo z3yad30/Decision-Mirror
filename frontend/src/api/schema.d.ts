@@ -714,9 +714,13 @@ export interface components {
             /** Confidence */
             confidence: number;
             /** Context Notes */
-            context_notes: string;
+            context_notes?: string | null;
             /** Evidence */
             evidence: string[];
+            /** Evidence Origin */
+            evidence_origin?: string | null;
+            /** Model Evidence */
+            model_evidence?: string[] | null;
             /** Score */
             score?: number | null;
             situational_factor?: components["schemas"]["SituationalFactor"] | null;

@@ -38,7 +38,6 @@ def _create_session(store, user_id, decision_id, session_id):
         decision_date="2026-11-20T10:00:00Z",
         approval_date="2026-11-21T10:00:00Z",
         status="approved",
-        advisor_top_choice=True,
         retry_flag=False,
         synthetic=False,
     )
@@ -214,7 +213,6 @@ def test_every_repository_interface_method_is_exercised(isolated_store):
         "U001",
         "DA",
         retry_flag=True,
-        advisor_top_choice=False,
     )
 
     exercised.add(("SessionRepository", "update_session_flags"))

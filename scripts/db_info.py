@@ -109,6 +109,7 @@ def describe(path: Path) -> list[str]:
                     )
             lines.append("")
 
+        lines.extend(_evidence_origins(connection, tables))
         triggers = [
             row["name"]
             for row in connection.execute(
@@ -120,6 +121,35 @@ def describe(path: Path) -> list[str]:
         return lines
     finally:
         connection.close()
+
+
+def _evidence_origins(
+    connection: sqlite3.Connection, tables: list[str]
+) -> list[str]:
+    """How many observations came from each evidence origin (F3)."""
+    if "observations" not in tables:
+        return []
+    columns = {
+        row["name"]
+        for row in connection.execute("PRAGMA table_info(observations)")
+    }
+    if "evidence_origin" not in columns:
+        return []
+    rows = connection.execute(
+        "SELECT evidence_origin AS origin, count(*) AS n FROM observations "
+        "GROUP BY evidence_origin ORDER BY origin"
+    ).fetchall()
+    if not rows:
+        return []
+    return [
+        "evidence origin: "
+        + ", ".join(
+            f"{row['origin'] if row['origin'] is not None else 'not recorded'} "
+            f"-> {row['n']}"
+            for row in rows
+        ),
+        "",
+    ]
 
 
 def _timestamp_lines(

@@ -49,7 +49,6 @@ def create_session(
             "2026-11-21T10:00:00Z" if status == "approved" else None
         ),
         status=status,
-        advisor_top_choice=None,
         retry_flag=False,
         synthetic=False,
         context_paragraph=CONTEXT,
@@ -113,7 +112,6 @@ def test_valid_extraction_saves_embedding_result_and_recomputed_profile(store):
     outcome = pipeline.approve(
         "U001",
         "D001",
-        advisor_top_choice=False,
     )
 
     embedding = store.get_embeddings("U001", "fake-v1")[0]
@@ -130,7 +128,11 @@ def test_valid_extraction_saves_embedding_result_and_recomputed_profile(store):
     assert result.prompt_sha256 == PROMPT_SHA256
     assert result.model_version == MODEL_VERSION
     assert len(store.list_user_observations("U001")) == 6
-    assert store.get_session("U001", "D001").advisor_top_choice is False
+    columns = {
+        row["name"]
+        for row in store.connection.execute("PRAGMA table_info(sessions)")
+    }
+    assert "advisor_top_choice" not in columns
     assert outcome.approved is True
     assert outcome.extraction_ok is True
     assert outcome.embedding_ok is True

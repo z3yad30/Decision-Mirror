@@ -123,7 +123,6 @@ def _store(tmp_path):
         decision_date="2026-11-20T10:00:00Z",
         approval_date=None,
         status="pending",
-        advisor_top_choice=None,
         retry_flag=False,
         synthetic=False,
         context_paragraph=CONTEXT,

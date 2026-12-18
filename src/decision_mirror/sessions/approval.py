@@ -23,7 +23,7 @@ from decision_mirror.extraction.validation import (
     classify_api_error,
     classify_response,
 )
-from decision_mirror.extraction.verbatim import enforce_verbatim
+from decision_mirror.extraction.verbatim import enforce_verbatim_with_origin
 from decision_mirror.profiling.aggregation import (
     TraitState,
     compute_profile,
@@ -58,7 +58,6 @@ class ApprovalStore(Protocol):
         user_id: str,
         decision_id: str,
         retry_flag: bool | None = None,
-        advisor_top_choice: bool | None = None,
     ) -> None: ...
 
     def get_extraction_result(
@@ -124,7 +123,6 @@ class ApprovalPipeline:
         self,
         user_id: str,
         decision_id: str,
-        advisor_top_choice: bool | None = None,
     ) -> ApprovalOutcome:
         session = self.store.get_session(user_id, decision_id)
         if session is None:
@@ -140,13 +138,6 @@ class ApprovalPipeline:
                 decision_id,
                 approved_session.status.value,
                 canonical_timestamp(approved_session.approval_date),
-            )
-
-        if advisor_top_choice is not None:
-            self.store.update_session_flags(
-                user_id,
-                decision_id,
-                advisor_top_choice=advisor_top_choice,
             )
 
         session = self.store.get_session(user_id, decision_id)
@@ -290,7 +281,7 @@ class ApprovalPipeline:
         # decision text does not contain never reaches the store.
         result = result.model_copy(
             update={
-                "traits": enforce_verbatim(
+                "traits": enforce_verbatim_with_origin(
                     session.decision_text, result.traits or []
                 )
             }

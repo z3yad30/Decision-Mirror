@@ -81,7 +81,6 @@ def persist_decisions(store, user_id, decisions):
             decision_date=decision["date"],
             approval_date=decision["date"],
             status=decision["status"],
-            advisor_top_choice=None,
             retry_flag=False,
             synthetic=decision["synthetic"],
         )

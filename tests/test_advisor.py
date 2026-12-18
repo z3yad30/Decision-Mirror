@@ -576,7 +576,7 @@ def test_an_unrelated_context_gives_c3_an_empty_list_and_the_advisor_handles_it(
                 user_id="SYN_OMAR", decision_id=decision["id"],
                 session_id=f"session-{decision['id']}", decision_text=decision["description"],
                 decision_date=decision["date"], approval_date=decision["date"],
-                status="approved", advisor_top_choice=None, retry_flag=False,
+                status="approved", retry_flag=False,
                 synthetic=True,
             )
         similar = find_relevant(

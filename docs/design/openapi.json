@@ -1285,8 +1285,15 @@
             "type": "number"
           },
           "context_notes": {
-            "title": "Context Notes",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Notes"
           },
           "evidence": {
             "items": {
@@ -1294,6 +1301,31 @@
             },
             "title": "Evidence",
             "type": "array"
+          },
+          "evidence_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Origin"
+          },
+          "model_evidence": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Evidence"
           },
           "score": {
             "anyOf": [
@@ -1329,7 +1361,6 @@
           "trait_id",
           "confidence",
           "evidence",
-          "context_notes",
           "source"
         ],
         "title": "TraitObservation",

@@ -68,7 +68,7 @@ def score_answers(
                 score=float(key_record["gold_value"]),
                 confidence=settings.quiz_confidence,
                 evidence=[selected_text],
-                context_notes="",
+                context_notes=None,
                 source=Source.QUIZ,
             )
         )

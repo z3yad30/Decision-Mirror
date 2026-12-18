@@ -53,7 +53,6 @@ def create_session(
         decision_date=decision_date,
         approval_date=approval,
         status=status,
-        advisor_top_choice=True,
         retry_flag=False,
         synthetic=False,
         name=name,
@@ -283,7 +282,6 @@ def test_decision_dates_and_late_approval(store):
             decision_date="2026-11-20T14:00:00+00:00",
             approval_date="2026-11-21T14:00:00+00:00",
             status="rejected",
-            advisor_top_choice=None,
             retry_flag=False,
             synthetic=False,
         )
@@ -339,28 +337,23 @@ def test_update_session_flags_individually_together_and_as_noop(store):
     session = store.get_session("U001", "D001")
     assert session is not None
     assert session.retry_flag is True
-    assert session.advisor_top_choice is True
 
     store.update_session_flags(
         "U001",
         "D001",
-        advisor_top_choice=False,
     )
     session = store.get_session("U001", "D001")
     assert session is not None
     assert session.retry_flag is True
-    assert session.advisor_top_choice is False
 
     store.update_session_flags(
         "U001",
         "D001",
         retry_flag=False,
-        advisor_top_choice=True,
     )
     session = store.get_session("U001", "D001")
     assert session is not None
     assert session.retry_flag is False
-    assert session.advisor_top_choice is True
 
     store.update_session_flags("U001", "D001")
     unchanged = store.get_session("U001", "D001")

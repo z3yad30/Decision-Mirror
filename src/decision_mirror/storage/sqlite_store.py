@@ -47,7 +47,14 @@ from .interfaces import (
 #     had accumulated by then.
 # 2 = one canonical timestamp format everywhere, plus the zone and the local
 #     day a session was opened in.
-SCHEMA_VERSION = 2
+# 3 = a quiz answer carries its time, and one person answers each question once.
+# 4 = advisor_top_choice retired; chosen_is_top carries the meaning.
+# 5 = sessions.text_consolidated_at says when decision_text stopped being the
+#     paragraph the person typed.
+# 6 = observations.context_notes may be absent; a quiz answer has no notes.
+# 7 = observations.evidence_origin and model_evidence_json record where a
+#     trait's evidence came from.
+SCHEMA_VERSION = 7
 
 
 class SchemaTooNewError(RuntimeError):
@@ -465,11 +472,253 @@ def _migration_2_canonical_timestamps(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA user_version = 2")
 
 
+def _migration_3_quiz_answer_times(connection: sqlite3.Connection) -> None:
+    """A quiz answer knows when it was given, and one answer per question.
+
+    The time is backfilled from the earliest observation that points at the
+    answer, which is when the scoring wrote it. Rows that never had an
+    observation keep NULL: the real answer time is unknown and is not invented.
+    """
+    columns = _schema_columns(connection)
+    if "created_at" not in columns["quiz_responses"]:
+        connection.execute("ALTER TABLE quiz_responses ADD COLUMN created_at TEXT")
+
+    connection.execute(
+        """
+        UPDATE quiz_responses
+        SET created_at = (
+            SELECT min(o.created_at)
+            FROM observations o
+            WHERE o.quiz_response_id = quiz_responses.quiz_response_id
+        )
+        WHERE created_at IS NULL
+        """
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM quiz_responses "
+            "WHERE created_at IS NOT NULL"
+        ).fetchall(),
+        "quiz_responses.created_at",
+    )
+    connection.executemany(
+        "UPDATE quiz_responses SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    duplicates = connection.execute(
+        """
+        SELECT user_id || '|' || question_id AS value,
+               count(*) AS n,
+               group_concat(rowid) AS rows
+        FROM quiz_responses
+        GROUP BY user_id, question_id
+        HAVING count(*) > 1
+        """
+    ).fetchall()
+    if duplicates:
+        raise MigrationError(
+            "quiz_responses holds more than one answer to the same question for "
+            "the same person, so the unique index cannot be created: "
+            + _rows_listing(duplicates)
+            + ". Nothing was changed. Remove the duplicates by hand, then open "
+            "the app again."
+        )
+
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_response_question
+            ON quiz_responses(user_id, question_id)
+        """
+    )
+    connection.execute("PRAGMA user_version = 3")
+
+
+def _migration_4_retire_advisor_top_choice(connection: sqlite3.Connection) -> None:
+    """Retire the advisor's own top-choice flag.
+
+    ``chosen_is_top``, set at approval, carries the same meaning, so the column
+    goes. SQLite could not drop a column before 3.35; on an older build the
+    column stays behind, unused, and the README says so.
+    """
+    columns = _schema_columns(connection)["sessions"]
+    if "advisor_top_choice" in columns:
+        if sqlite3.sqlite_version_info >= (3, 35, 0):
+            connection.execute(
+                "ALTER TABLE sessions DROP COLUMN advisor_top_choice"
+            )
+    connection.execute("PRAGMA user_version = 4")
+
+
+def _migration_5_consolidated_text_time(connection: sqlite3.Connection) -> None:
+    """Say when the decision text stopped being the paragraph the person typed.
+
+    ``context_paragraph`` is what they wrote and never changes. ``decision_text``
+    is what the pipeline reads, and it equals the paragraph until the reading
+    consolidates it. Rows approved before this column existed are backfilled
+    from their approval date when the two texts differ; every other row stays
+    NULL, because there is nothing to say.
+    """
+    columns = _schema_columns(connection)["sessions"]
+    if "text_consolidated_at" not in columns:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN text_consolidated_at TEXT"
+        )
+
+    connection.execute(
+        """
+        UPDATE sessions
+        SET text_consolidated_at = approval_date
+        WHERE text_consolidated_at IS NULL
+          AND status = 'approved'
+          AND approval_date IS NOT NULL
+          AND context_paragraph IS NOT NULL
+          AND decision_text IS NOT NULL
+          AND decision_text <> context_paragraph
+        """
+    )
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, text_consolidated_at AS value FROM sessions "
+            "WHERE text_consolidated_at IS NOT NULL"
+        ).fetchall(),
+        "sessions.text_consolidated_at",
+    )
+    connection.executemany(
+        "UPDATE sessions SET text_consolidated_at = ? WHERE rowid = ?", pairs
+    )
+    connection.execute("PRAGMA user_version = 5")
+
+
+def _migration_6_notes_may_be_absent(connection: sqlite3.Connection) -> None:
+    """``context_notes`` becomes nullable, so "none" is not an empty string.
+
+    SQLite cannot drop NOT NULL in place, so the table is rebuilt with the same
+    columns, checks and foreign keys, every row keeping its observation_id. The
+    append-only triggers are recreated by the shared index helper afterwards.
+    """
+    columns = _schema_columns(connection)["observations"]
+    not_null = {
+        row["name"]: row["notnull"]
+        for row in connection.execute("PRAGMA table_info(observations)")
+    }
+    if not not_null.get("context_notes"):
+        connection.execute("PRAGMA user_version = 6")
+        return
+
+    connection.execute(
+        """
+        CREATE TABLE observations_rebuilt (
+            observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            extraction_result_id TEXT,
+            quiz_response_id TEXT,
+            trait_id TEXT NOT NULL,
+            score REAL,
+            confidence REAL NOT NULL CHECK (
+                confidence >= 0.0 AND confidence <= 1.0
+            ),
+            evidence_json TEXT NOT NULL,
+            situational_factor_json TEXT,
+            context_notes TEXT,
+            source TEXT NOT NULL CHECK (
+                source IN ('quiz', 'decision')
+            ),
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id)
+                REFERENCES users(user_id)
+                ON DELETE CASCADE,
+            FOREIGN KEY (extraction_result_id)
+                REFERENCES extraction_results(decision_id)
+                ON DELETE CASCADE,
+            FOREIGN KEY (quiz_response_id)
+                REFERENCES quiz_responses(quiz_response_id)
+                ON DELETE CASCADE,
+            CHECK (
+                (
+                    source = 'decision'
+                    AND extraction_result_id IS NOT NULL
+                    AND quiz_response_id IS NULL
+                )
+                OR
+                (
+                    source = 'quiz'
+                    AND quiz_response_id IS NOT NULL
+                    AND extraction_result_id IS NULL
+                )
+            )
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO observations_rebuilt (
+            observation_id, user_id, extraction_result_id, quiz_response_id,
+            trait_id, score, confidence, evidence_json,
+            situational_factor_json, context_notes, source, created_at
+        )
+        SELECT
+            observation_id, user_id, extraction_result_id, quiz_response_id,
+            trait_id, score, confidence, evidence_json,
+            situational_factor_json,
+            CASE WHEN source = 'quiz' THEN NULL ELSE context_notes END,
+            source, created_at
+        FROM observations
+        """
+    )
+    connection.execute("DROP TABLE observations")
+    connection.execute(
+        "ALTER TABLE observations_rebuilt RENAME TO observations"
+    )
+    connection.execute(
+        """
+        UPDATE sqlite_sequence
+        SET seq = (SELECT max(observation_id) FROM observations)
+        WHERE name = 'observations'
+        """
+    )
+    _create_indexes_and_triggers(connection)
+
+    broken = connection.execute("PRAGMA foreign_key_check").fetchall()
+    if broken:
+        raise MigrationError(
+            "rebuilding observations left rows that no longer point at their "
+            f"parent ({len(broken)} rows). Nothing was changed."
+        )
+    connection.execute("PRAGMA user_version = 6")
+
+
+def _migration_7_evidence_origin(connection: sqlite3.Connection) -> None:
+    """Record where a trait's stored evidence came from.
+
+    The model's quotes are kept exactly as it wrote them, next to a verdict:
+    ``model`` all quotes kept, ``partial`` some dropped, ``fallback`` none
+    survived and a sentence of the decision was substituted, ``none`` the trait
+    had no score. Rows stored before this stay NULL.
+    """
+    columns = _schema_columns(connection)["observations"]
+    if "evidence_origin" not in columns:
+        connection.execute(
+            "ALTER TABLE observations ADD COLUMN evidence_origin TEXT CHECK ("
+            "evidence_origin IN ('model', 'partial', 'fallback', 'none'))"
+        )
+    if "model_evidence_json" not in columns:
+        connection.execute(
+            "ALTER TABLE observations ADD COLUMN model_evidence_json TEXT"
+        )
+    connection.execute("PRAGMA user_version = 7")
+
+
 # One entry per version: _MIGRATIONS[n] turns version n-1 into version n, and
 # is responsible for setting PRAGMA user_version = n before it returns.
 _MIGRATIONS = {
     1: _migration_1_to_e8dbb3c,
     2: _migration_2_canonical_timestamps,
+    3: _migration_3_quiz_answer_times,
+    4: _migration_4_retire_advisor_top_choice,
+    5: _migration_5_consolidated_text_time,
+    6: _migration_6_notes_may_be_absent,
+    7: _migration_7_evidence_origin,
 }
 
 
@@ -700,11 +949,11 @@ class SQLiteStore(
                             status TEXT NOT NULL CHECK (
                                 status IN ('pending', 'approved', 'rejected')
                             ),
-                            advisor_top_choice INTEGER,
                             retry_flag INTEGER NOT NULL DEFAULT 0,
                             synthetic INTEGER NOT NULL DEFAULT 0,
                             client_tz TEXT,
                             local_date TEXT,
+                            text_consolidated_at TEXT,
                             FOREIGN KEY (user_id)
                                 REFERENCES users(user_id)
                                 ON DELETE CASCADE
@@ -793,6 +1042,7 @@ class SQLiteStore(
                             user_id TEXT NOT NULL,
                             question_id TEXT NOT NULL,
                             selected_answer TEXT NOT NULL,
+                            created_at TEXT,
                             FOREIGN KEY (user_id)
                                 REFERENCES users(user_id)
                                 ON DELETE CASCADE
@@ -847,7 +1097,13 @@ class SQLiteStore(
                             ),
                             evidence_json TEXT NOT NULL,
                             situational_factor_json TEXT,
-                            context_notes TEXT NOT NULL,
+                            context_notes TEXT,
+                            evidence_origin TEXT CHECK (
+                                evidence_origin IN (
+                                    'model', 'partial', 'fallback', 'none'
+                                )
+                            ),
+                            model_evidence_json TEXT,
                             source TEXT NOT NULL CHECK (
                                 source IN ('quiz', 'decision')
                             ),
@@ -970,6 +1226,7 @@ class SQLiteStore(
         user_id: str,
         decision_id: str,
         decision_text: str,
+        consolidated_at: str | None = None,
     ) -> None:
         """Replace the decision text of this user's pending session."""
         session = self._require_session(user_id, decision_id)
@@ -978,9 +1235,18 @@ class SQLiteStore(
         if not decision_text.strip():
             raise ValueError("decision_text must not be blank")
         self.connection.execute(
-            "UPDATE sessions SET decision_text = ? "
+            "UPDATE sessions SET decision_text = ?, text_consolidated_at = ? "
             "WHERE user_id = ? AND decision_id = ?",
-            (decision_text, user_id, decision_id),
+            (
+                decision_text,
+                (
+                    canonical_timestamp(consolidated_at)
+                    if consolidated_at is not None
+                    else None
+                ),
+                user_id,
+                decision_id,
+            ),
         )
         self._commit()
 
@@ -1131,7 +1397,6 @@ class SQLiteStore(
         decision_date: str,
         approval_date: str | None,
         status: str,
-        advisor_top_choice: bool | None,
         retry_flag: bool,
         synthetic: bool,
         name: str | None = None,
@@ -1183,13 +1448,12 @@ class SQLiteStore(
                 decision_date,
                 approval_date,
                 status,
-                advisor_top_choice,
                 retry_flag,
                 synthetic,
                 client_tz,
                 local_date
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 decision_id,
@@ -1206,15 +1470,6 @@ class SQLiteStore(
                 if approval_dt is not None
                 else None,
                 status,
-                (
-                    1
-                    if advisor_top_choice
-                    else (
-                        0
-                        if advisor_top_choice is False
-                        else None
-                    )
-                ),
                 1 if retry_flag else 0,
                 1 if synthetic else 0,
                 validate_time_zone(client_tz) if client_tz else None,
@@ -1252,13 +1507,9 @@ class SQLiteStore(
             prompt_version=row["prompt_version"],
             prompt_sha256=row["prompt_sha256"],
             model_version=row["model_version"],
-            advisor_top_choice=(
-                None
-                if row["advisor_top_choice"] is None
-                else bool(row["advisor_top_choice"])
-            ),
             client_tz=row["client_tz"],
             local_date=row["local_date"],
+            text_consolidated_at=row["text_consolidated_at"],
             retry_flag=bool(row["retry_flag"]),
             synthetic=bool(row["synthetic"]),
             chosen_option=row["chosen_option"],
@@ -1426,7 +1677,6 @@ class SQLiteStore(
         user_id: str,
         decision_id: str,
         retry_flag: bool | None = None,
-        advisor_top_choice: bool | None = None,
     ) -> None:
         self._require_user(user_id)
         self._require_session(
@@ -1434,23 +1684,7 @@ class SQLiteStore(
             decision_id,
         )
 
-        if retry_flag is not None and advisor_top_choice is not None:
-            self.connection.execute(
-                """
-                UPDATE sessions
-                SET retry_flag = ?,
-                    advisor_top_choice = ?
-                WHERE decision_id = ? AND user_id = ?
-                """,
-                (
-                    1 if retry_flag else 0,
-                    1 if advisor_top_choice else 0,
-                    decision_id,
-                    user_id,
-                ),
-            )
-
-        elif retry_flag is not None:
+        if retry_flag is not None:
             self.connection.execute(
                 """
                 UPDATE sessions
@@ -1459,20 +1693,6 @@ class SQLiteStore(
                 """,
                 (
                     1 if retry_flag else 0,
-                    decision_id,
-                    user_id,
-                ),
-            )
-
-        elif advisor_top_choice is not None:
-            self.connection.execute(
-                """
-                UPDATE sessions
-                SET advisor_top_choice = ?
-                WHERE decision_id = ? AND user_id = ?
-                """,
-                (
-                    1 if advisor_top_choice else 0,
                     decision_id,
                     user_id,
                 ),
@@ -1908,6 +2128,7 @@ class SQLiteStore(
         quiz_response_id: str,
         question_id: str,
         selected_answer: str,
+        created_at: str | None = None,
     ) -> None:
         self._require_user(user_id)
 
@@ -1917,15 +2138,21 @@ class SQLiteStore(
                 quiz_response_id,
                 user_id,
                 question_id,
-                selected_answer
+                selected_answer,
+                created_at
             )
-            VALUES (?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?)
             """,
             (
                 quiz_response_id,
                 user_id,
                 question_id,
                 selected_answer,
+                (
+                    canonical_timestamp(created_at)
+                    if created_at is not None
+                    else None
+                ),
             ),
         )
 
@@ -2043,9 +2270,11 @@ class SQLiteStore(
                 situational_factor_json,
                 context_notes,
                 source,
-                created_at
+                created_at,
+                evidence_origin,
+                model_evidence_json
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
@@ -2063,6 +2292,12 @@ class SQLiteStore(
                 observation.context_notes,
                 observation.source.value,
                 canonical_timestamp(created_at),
+                observation.evidence_origin,
+                (
+                    json.dumps(observation.model_evidence)
+                    if observation.model_evidence is not None
+                    else None
+                ),
             ),
         )
 
@@ -2254,9 +2489,11 @@ class SQLiteStore(
                         situational_factor_json,
                         context_notes,
                         source,
-                        created_at
+                        created_at,
+                        evidence_origin,
+                        model_evidence_json
                     )
-                    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 'decision', ?)
+                    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 'decision', ?, ?, ?)
                     """,
                     (
                         user_id,
@@ -2272,6 +2509,12 @@ class SQLiteStore(
                         ),
                         trait.context_notes,
                         stamped_at,
+                        trait.evidence_origin,
+                        (
+                            json.dumps(trait.model_evidence)
+                            if trait.model_evidence is not None
+                            else None
+                        ),
                     ),
                 )
 

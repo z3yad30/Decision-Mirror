@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 import threading
@@ -521,7 +522,10 @@ def _consolidate_decision_text(session: DecisionRecord) -> None:
             "The assistant could not prepare the decision; retry"
         ) from error
     store.update_session_decision_text(
-        session.user_id, session.decision_id, decision_text
+        session.user_id,
+        session.decision_id,
+        decision_text,
+        consolidated_at=_now().isoformat(),
     )
 
 
@@ -565,15 +569,22 @@ def submit_quiz(
     observations = score_answers(request.answers)  # validates before saving
     submission_id = f"quiz-{uuid4().hex}"
     created_at = _now().isoformat()
-    with store.transaction():  # all answers and observations, or none
-        for (question_id, option_id), observation in zip(
-            request.answers.items(), observations
-        ):
-            response_id = f"{submission_id}-{question_id}"
-            store.save_quiz_response(user_id, response_id, question_id, option_id)
-            store.append_observation(
-                user_id, None, response_id, observation, created_at
-            )
+    try:
+        with store.transaction():  # all answers and observations, or none
+            for (question_id, option_id), observation in zip(
+                request.answers.items(), observations
+            ):
+                response_id = f"{submission_id}-{question_id}"
+                store.save_quiz_response(
+                    user_id, response_id, question_id, option_id, created_at
+                )
+                store.append_observation(
+                    user_id, None, response_id, observation, created_at
+                )
+    except sqlite3.IntegrityError as error:
+        # The check above can be passed by two requests at once; the unique
+        # index is what actually settles it.
+        raise ConflictError("The quiz has already been submitted") from error
     return QuizSubmissionResponse(
         quiz_response_id=submission_id,
         observations=observations,
@@ -620,7 +631,6 @@ def open_session(
         decision_date=now.isoformat(),
         approval_date=None,
         status="pending",
-        advisor_top_choice=None,
         retry_flag=False,
         synthetic=False,
         name=request.name,

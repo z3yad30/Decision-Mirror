@@ -105,7 +105,6 @@ def _approve_reference_history(store):
             decision_date=decision["date"],
             status=SessionStatus.PENDING.value,
             approval_date=None,
-            advisor_top_choice=None,
             retry_flag=False,
             synthetic=decision["synthetic"],
         )
