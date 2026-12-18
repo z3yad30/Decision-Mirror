@@ -3,7 +3,7 @@
 ## Table of contents
 
 1. [What this repository is](#1-what-this-repository-is)
-2. [Quick start on Windows PowerShell](#2-quick-start-on-windows-powershell)
+2. [Quick start on Windows (cmd)](#2-quick-start-on-windows-cmd)
 3. [Glossary](#3-glossary)
 4. [Big-picture data flow](#4-big-picture-data-flow)
 5. [Script-by-script execution walkthrough](#5-script-by-script-execution-walkthrough)
@@ -37,11 +37,11 @@ Decision Mirror in five lines:
 
 After Task 5, `common` holds strict Pydantic models and settings, `storage` implements isolated SQLite repositories, `profiling` implements T01-T05 aggregation and T06 self-consistency, `sessions` implements lifecycle/reminders, and `quiz` provides client-safe content plus server-side scoring. `retrieval` holds the embedding search and `advisory` holds the four LLM roles (elicitation, advisor, describer) and the prompt registry.
 
-## 2. Quick start on Windows PowerShell
+## 2. Quick start on Windows (cmd)
 
 From the repository root:
 
-```powershell
+```bat
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
@@ -51,7 +51,7 @@ python -m pytest -q
 
 Activation can fail on a machine whose PowerShell execution policy blocks scripts. Do not change the machine policy just to run this project; use the venv interpreter directly instead:
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\python.exe -m pytest -q
@@ -59,13 +59,13 @@ Activation can fail on a machine whose PowerShell execution policy blocks script
 
 Evaluate the committed v2.0 development run offline (no API key or API call):
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe scripts\evaluate_run.py --run-id v2.0__openai-gpt-oss-120b__all-dev__5825600d
 ```
 
 Run a new extraction only when you intend to use the API and spend quota. Copy the example environment file, add your own `GROQ_API_KEY` to the local `.env`, then invoke the runner. Do not share or commit `.env`; its contents are intentionally not documented here. The example variable names and defaults are in [`.env.example`](../.env.example).
 
-```powershell
+```bat
 Copy-Item .env.example .env
 # Add GROQ_API_KEY to .env using your editor; never print its contents.
 .\.venv\Scripts\python.exe scripts\run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --batch-size 10
@@ -200,7 +200,89 @@ All commands below use the repository root as the working directory. `run_extrac
 
 ## 6. File-by-file inventory
 
-The “editable?” column describes intended stewardship, not filesystem permissions. Generated outputs should be regenerated rather than hand-edited; frozen inputs should not be changed in place.
+`file_structure.txt` at the repository root is the generated tree of every file; the table below is
+the same tree cut down to the files that change behaviour. One line each, no generated outputs and
+no fixtures.
+
+### Application (`src/decision_mirror/app/`)
+
+| File | What it does |
+| --- | --- |
+| `api.py` | Every route, the CORS list, and the error mapping: a typed 503 with `Retry-After`, 409 on a lost race, 429 on the sign-in limit. |
+| `services.py` | The flows: register, quiz, open a session, chat, advice, approve, profile, history, delete. Holds no SQL. |
+| `schemas.py` | The request and response models, including the `T06Profile` that carries one state per trait. |
+| `auth.py` | Password hashing, the sign-in throttle, token issue and renewal, and the store factory. |
+| `deps.py` | The bearer token dependency; passes the idle and cap windows the store needs. |
+| `context.py` | One `ServiceContext` per request: store, roles, clock, settings. |
+| `roles.py` | The four chat roles wired to the gateway, plus their fakes. |
+| `runtime.py` | Builds that context from the environment, and the fake clients the tests use. |
+
+### Core (`src/decision_mirror/`)
+
+| File | What it does |
+| --- | --- |
+| `common/models.py` | The strict domain models: traits, observations, sessions, extraction results. |
+| `common/config.py` | Every setting and its default, including the T06 and reminder thresholds. |
+| `common/gateway.py` | The one path to a model: provider order, cooldowns, JSON-mode fallback, typed failures. |
+| `common/json_reply.py` | Reads a JSON object out of a reply that may be fenced or wrapped. |
+| `common/language.py` | The English-only rule for text the person writes. |
+| `storage/sqlite_store.py` | The schema, the numbered migrations, every query, and the backup before an upgrade. |
+| `storage/timeutil.py` | The one timestamp shape, the local day, and the zone resolver that never refuses a session. |
+| `storage/interfaces.py` | The store interface the services are written against. |
+| `sessions/approval.py` | The approval pipeline: consolidate, extract, validate, store, describe. |
+| `sessions/state.py` | Pending, approved, rejected, and the reminder boundary. |
+| `profiling/aggregation.py` | T01–T05 scores and confidence from weighted observations. |
+| `profiling/self_consistency.py` | T06: one state per trait, with the tiers and the shift flag. |
+| `quiz/content.py` | The client-safe quiz content. |
+| `quiz/scoring.py` | The fixed-anchor scoring that turns answers into observations. |
+| `advisory/elicitation.py` | The interviewer: one question at a time, and when to stop. |
+| `advisory/advisor.py` | The reading, with the quote and length rules enforced. |
+| `advisory/ranker.py` | The order of the options and the reason for it. |
+| `advisory/describer.py` | The written profile paragraph. |
+| `advisory/prompt_registry.py` | Loads a prompt version and verifies its recorded SHA-256. |
+| `extraction/pipeline.py` | Runs the extraction prompt and builds the result envelope. |
+| `extraction/validation.py` | The schema and semantic checks on extraction output. |
+| `extraction/verbatim.py` | Drops any quote that is not the person's own words. |
+| `retrieval/retrieval.py` | Finds similar past decisions for the interviewer. |
+| `retrieval/embedder.py` | The embedder behind it, with a deterministic fake. |
+
+### Frontend (`frontend/src/`)
+
+| File | What it does |
+| --- | --- |
+| `App.tsx` | Routes and the journey guard: no token goes to sign-in, no reflection goes to the quiz. |
+| `api/client.ts` | The generated client, the bearer token, the plain sentence per status, and the 401 that ends a session. |
+| `api/schema.d.ts` | Generated from `docs/design/openapi.json`; never edited by hand. |
+| `lib/journey.ts` | Remembers the step the person reached. |
+| `lib/decisionDay.ts` | Groups and labels days with the API's own local date. |
+| `lib/traits.ts`, `lib/normalize.ts`, `lib/evidenceSegments.ts` | Trait names and colours, text normalisation, and the quote highlighting. |
+| `pages/` | One screen per step: `Intro`, `SignUp`, `Login`, `Quiz`, `NewSession`, `Chat`, `History`, `Dashboard`. |
+| `components/TraitTimeline.tsx` | The chart over decision days; T06 is deliberately not plotted. |
+| `components/TraitCard.tsx` | The per-trait T06 card: value, tier, usable count, shift flag. |
+| `components/AdviceCard.tsx` | The reading and the ranked options. |
+| `components/ReminderCard.tsx` | The reminder, driven by the server's own `reminder_days`. |
+| `mocks/handlers.ts` | Fixtures for `VITE_USE_MOCK=true`. |
+
+### Scripts, contracts and tests
+
+| File | What it does |
+| --- | --- |
+| `scripts/db_info.py` | Reads a database without writing to it: version, columns, counts, timestamp shapes. |
+| `scripts/export_openapi.py` | Writes `docs/design/openapi.json`, or fails with `--check` when it is stale. |
+| `scripts/check_secrets.py` | Fails when a tracked file looks like it holds a credential. |
+| `scripts/run_extraction.py` | Resumable extraction runner with the quota stop and the draft-prompt refusal. |
+| `scripts/evaluate_run.py`, `scripts/compare_runs.py`, `scripts/evaluate_supplementary.py` | Offline scoring, paired comparison, and the labelled post-hoc analyses. |
+| `scripts/generate_role_samples.py` | The F3 samples, resumable per provider limit. |
+| `scripts/build_eval_set.py`, `scripts/make_synthetic_users.py`, `scripts/build_quiz_content.py` | Rebuild the derived datasets. |
+| `scripts/update_file_structure.py` | Regenerates `file_structure.txt`. |
+| `schemas/*.json` | The frozen extraction contracts. |
+| `prompts/extraction/registry.json` | Prompt versions and their hashes. |
+| `tests/test_api_endpoints.py`, `tests/test_error_paths.py` | Every endpoint, and every failure mode per endpoint. |
+| `tests/test_storage_migration.py`, `tests/test_time_canonical.py`, `tests/test_data_integrity.py` | The data layer: schema shapes, one timestamp shape, the constraints. |
+| `tests/test_stage4_concurrency_and_login.py`, `tests/test_e2e_data_layer.py` | Two approvals at once and the sign-in limit; the whole journey on a fresh and an upgraded database. |
+| `tests/test_prompt_files_match_registries.py` | Fails when a prompt file changes without its registry entry. |
+
+The “editable?” column below describes intended stewardship, not filesystem permissions. Generated outputs should be regenerated rather than hand-edited; frozen inputs should not be changed in place.
 
 ### `data/`
 
@@ -557,7 +639,7 @@ post-freeze report addendum and per-run supplementary reports.
 
 Preview first, then run the same command again for successive pending batches. This command makes API calls when items are pending:
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe scripts\run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --batch-size 10 --dry-run
 .\.venv\Scripts\python.exe scripts\run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --batch-size 10
 ```
@@ -566,7 +648,7 @@ Repeat the second command until `RUN COMPLETE`; completed IDs are skipped.
 
 ### Check run status
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe scripts\run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split all --status
 ```
 
@@ -574,7 +656,7 @@ Repeat the second command until `RUN COMPLETE`; completed IDs are skipped.
 
 ### Evaluate a saved run
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe scripts\evaluate_run.py --run-id v2.0__openai-gpt-oss-120b__all-dev__5825600d
 ```
 
@@ -586,7 +668,7 @@ frozen emits a loud warning; evaluation still completes for historical runs.
 
 The post-hoc command reads saved runs and existing metrics without API calls:
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe scripts\evaluate_supplementary.py
 ```
 
@@ -599,7 +681,7 @@ results were seen**.
 
 First obtain saved dev runs for both versions; do not use held-out to iterate. Then compare:
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe scripts\compare_runs.py v2.0__openai-gpt-oss-120b__all-dev__5825600d v2.1__openai-gpt-oss-120b__all-dev__5825600d
 ```
 
@@ -620,7 +702,7 @@ Do not modify existing versioned gold or the frozen split. Add a separately vers
 
 The committed runs permit offline reproduction; this sequence uses no API key. Use PowerShell's venv Python directly if activation is blocked.
 
-```powershell
+```bat
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip install -e .
@@ -635,14 +717,14 @@ The report builder regenerates the report date and `TASK4_MANIFEST.json`; compar
 
 ### Run Task 5 synthetic and quiz generators
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe scripts\make_synthetic_users.py --seed 42
 .\.venv\Scripts\python.exe scripts\build_quiz_content.py
 ```
 
 ### Run the Task 5 secret scan and Gate 1 tests
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe scripts\check_secrets.py
 .\.venv\Scripts\python.exe -m pytest -q tests/test_gate1_profile_engine.py
 ```
@@ -704,7 +786,7 @@ left unchanged.
 
 This deliverable adds no dedicated pytest module; run the repository suite from PowerShell with:
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
@@ -734,7 +816,7 @@ this guide, [`README.md`](../README.md), and `requirements.txt`.
 
 Run this work package's tests from the activated project environment:
 
-```powershell
+```bat
 pytest -q tests/test_models.py tests/test_config.py
 ```
 
@@ -760,7 +842,7 @@ this guide, [`README.md`](../README.md), and `file_structure.txt`.
 
 This deliverable has no dedicated storage tests. Run the existing repository suite from PowerShell:
 
-```powershell
+```bat
 pytest -q
 ```
 
@@ -788,7 +870,7 @@ Wave 2 verification now uses the merged real SQLite storage layer:
 
 Run the narrow baseline test and repository scanner with:
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe -m pytest -q tests/test_security_baseline.py
 .\.venv\Scripts\python.exe scripts/check_secrets.py
 ```
@@ -809,7 +891,7 @@ Run the narrow baseline test and repository scanner with:
 
 Run the focused test and regenerate the assets with:
 
-```powershell
+```bat
 .\.venv\Scripts\python.exe -m pytest -q tests/test_quiz_content.py
 .\.venv\Scripts\python.exe scripts/build_quiz_content.py
 ```
@@ -835,7 +917,7 @@ this guide, and [`README.md`](../README.md).
 
 Run the WP4 policy/config checks and full suite from the activated environment:
 
-```powershell
+```bat
 pytest -q tests/test_config.py
 pytest -q
 ```
@@ -850,7 +932,7 @@ and calibration settings from `Settings`; it is not part of aggregation.
 
 Run the focused T06 tests and full suite:
 
-```powershell
+```bat
 .\\.venv\\Scripts\\python.exe -m pytest -q tests/test_self_consistency.py
 .\\.venv\\Scripts\\python.exe -m pytest -q
 ```
@@ -879,7 +961,7 @@ this guide, and [`README.md`](../README.md).
 
 Run the repository suite from PowerShell:
 
-```powershell
+```bat
 pytest -q
 ```
 
@@ -932,10 +1014,12 @@ No API or LLM call is involved.
 
 ## 17. Day 0 — Application contracts
 
-The Phase 1 API skeleton is in `src/decision_mirror/app/api.py`; every route
-below currently returns HTTP 501. Request and response models are in
-`src/decision_mirror/app/schemas.py`, and the exported contract is
-`docs/design/openapi.json`.
+The API is in `src/decision_mirror/app/api.py`. Request and response models are
+in `src/decision_mirror/app/schemas.py`, and the exported contract is
+`docs/design/openapi.json`, generated from the code and checked by
+`python scripts/export_openapi.py --check`. Every route needs a bearer token
+except `POST /auth/register` and `POST /auth/login`; the routes that call a model
+answer `503` with `Retry-After` when no client is configured.
 
 | Method | Route |
 |---|---|
@@ -943,6 +1027,7 @@ below currently returns HTTP 501. Request and response models are in
 | POST | `/auth/login` |
 | POST | `/quiz/answers` |
 | POST | `/sessions` |
+| POST | `/sessions/{session_id}/opening` |
 | POST | `/sessions/{session_id}/messages` |
 | POST | `/sessions/{session_id}/advice` |
 | POST | `/sessions/{session_id}/approve` |
@@ -960,6 +1045,7 @@ register(request: RegisterRequest) -> AuthResponse
 login(email: str, password: str) -> AuthResponse
 submit_quiz(user_id: str, request: QuizSubmissionRequest) -> QuizSubmissionResponse
 open_session(user_id: str, request: OpenSessionRequest) -> SessionDetailResponse
+open_conversation(user_id: str, session_id: str) -> SessionDetailResponse
 send_message(user_id: str, session_id: str, request: SendMessageRequest) -> ChatResponse
 get_advice(user_id: str, session_id: str) -> AdviceResponse
 approve(user_id: str, session_id: str, request: ApproveRequest) -> SessionActionResponse
@@ -971,42 +1057,44 @@ get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse
 delete_account(user_id: str, request: DeleteAccountRequest) -> DeleteAccountResponse
 ```
 
-The profile confidence field is nullable. Its draft rule is the average of
-Task 4 extraction confidence for the decisions behind each trait, to be
-confirmed by Habiba. It is null when there are no decisions behind the trait
-(for example, a quiz-only user); the UI then shows “Not enough decisions yet”.
+The profile confidence field is nullable, and it is an evidence-quantity weight,
+not a calibrated probability: `W / (W + k)` over the weights of the observations
+behind the trait, with `k = 1.0`. It is null when no observation stands behind
+the trait (for example, a quiz-only user), and the UI then says “Not enough
+decisions yet”. T06 is not one score: it is one state per trait, computed from
+the stored history as `docs/design/t06_policy.md` defines.
 
 Export or check the OpenAPI contract from the repository root:
 
-```powershell
+```bat
 python scripts/export_openapi.py
 python scripts/export_openapi.py --check
 ```
 
 Regenerate the frontend API client:
 
-```powershell
+```bat
 cd frontend
 npm run generate:api
 ```
 
 Run the frontend:
 
-```powershell
+```bat
 cd frontend
 npm run dev
 ```
 
 Build the frontend:
 
-```powershell
+```bat
 cd frontend
 npm run build
 ```
 
 Run the test suite from the repository root:
 
-```powershell
+```bat
 pytest -q
 ```
 
@@ -1250,10 +1338,272 @@ flowchart TB
 ### 18.14 Tests
 
 - `python -m pytest -q` runs the offline suite: every model is a fake and nothing reaches a network.
-  Current state: 1384 passed, 0 failed, 0 xfailed, 0 skipped.
+  Current state: 1446 passed, 0 failed, 1 skipped (the skipped one is the old-row check in `tests/test_e2e_data_layer.py`, which only applies to the upgraded database).
 - The suites worth knowing: `tests/test_api_endpoints.py` (every endpoint),
   `tests/test_error_paths.py` (nine failure modes per endpoint), `tests/test_concurrency.py` (two
   requests at once), `tests/test_stage5_choice.py` (the chosen option),
   `tests/test_prompt_files_match_registries.py` (prompt hashes),
   `tests/test_json_mode_fallback.py` (a provider without JSON mode).
-- Frontend: `npx tsc --noEmit` and `npm run build`. There is no frontend test runner.
+- Frontend: `npx tsc --noEmit` and `npm run build`. There is no frontend test runner, so a screen
+  change is checked in the browser.
+- Data layer: `tests/test_storage_migration.py` (every schema shape, the backup, the refusal),
+  `tests/test_time_canonical.py` (one timestamp shape, the local day), `tests/test_data_integrity.py`
+  (constraints, evidence origin), `tests/test_stage4_concurrency_and_login.py` (two approvals at
+  once, the sign-in limit, token lifetime) and `tests/test_e2e_data_layer.py` (the whole journey on
+  a fresh database and on the oldest shape, upgraded by opening it).
+
+### 18.15 Every flow in one picture
+
+§18.1 is the map of the whole application. The eight diagrams below take one flow each and follow
+it the same way: the screen, the route, the service, the code that does the work, and the row that
+is written.
+
+**Register and sign in**
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    S1["SignUp screen"]
+    S2["Login screen"]
+  end
+  subgraph API["API"]
+    R1["POST /auth/register"]
+    R2["POST /auth/login"]
+  end
+  subgraph CORE["Core"]
+    A1["auth.register_user: argon2 hash, first token"]
+    A2["auth.authenticate: failure window, dummy hash"]
+    A3["auth._new_session: idle 3h, cap 9h"]
+  end
+  subgraph STORE["Storage"]
+    T1[("users")]
+    T2[("login_attempts")]
+    T3[("auth_sessions")]
+  end
+  S1 --> R1 --> A1 --> T1
+  S2 --> R2 --> A2
+  A2 --> T2
+  A1 --> A3 --> T3
+  A2 --> A3
+```
+
+**The reflection quiz**
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    Q1["Quiz screen, 25 questions"]
+    Q2["Answers kept in localStorage until the end"]
+  end
+  subgraph API["API"]
+    E1["POST /quiz/answers"]
+  end
+  subgraph CORE["Core"]
+    C1["services.submit_quiz: every question answered once"]
+    C2["quiz.scoring.score_answers: fixed anchors"]
+  end
+  subgraph STORE["Storage"]
+    D1[("quiz_responses")]
+    D2[("observations, source quiz")]
+  end
+  Q1 --> Q2 --> E1 --> C1 --> C2
+  C2 --> D1
+  C2 --> D2
+```
+
+**Opening a decision**
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    N1["NewSession screen"]
+    N2["Browser sends its own IANA time zone"]
+  end
+  subgraph API["API"]
+    P1["POST /sessions"]
+  end
+  subgraph CORE["Core"]
+    O1["services.open_session"]
+    O2["timeutil.resolve_time_zone: unusable zone becomes no zone"]
+    O3["timeutil.local_date_in: the person's own day"]
+  end
+  subgraph STORE["Storage"]
+    W1[("sessions: client_tz, local_date, decision_text")]
+  end
+  N1 --> N2 --> P1 --> O1
+  O1 --> O2 --> O3 --> W1
+```
+
+**The conversation, the reading and the ranking**
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    C1["Chat screen"]
+    C2["Advice card"]
+  end
+  subgraph API["API"]
+    M1["POST /sessions/id/opening"]
+    M2["POST /sessions/id/messages"]
+    M3["POST /sessions/id/advice"]
+  end
+  subgraph CORE["Core"]
+    L1["roles.ChatElicitation: one question at a time"]
+    L2["roles.ChatAdvisor: the reading, quotes checked"]
+    L3["roles.ChatRanker: the order and the reason"]
+    L4["retrieval.RetrievalFinder: similar past decisions"]
+  end
+  subgraph STORE["Storage"]
+    B1[("chat_messages")]
+    B2[("advice_readings")]
+  end
+  C1 --> M1 --> L1
+  C1 --> M2 --> L1
+  L1 --> L4
+  L1 --> B1
+  C1 --> M3 --> L2 --> L3 --> B2
+  C2 --> M3
+```
+
+**Approval and extraction**
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    A1["Approve button, chosen option"]
+  end
+  subgraph API["API"]
+    P1["POST /sessions/id/approve"]
+  end
+  subgraph CORE["Core"]
+    S1["services.approve: compare-and-set on pending"]
+    S2["sessions.ApprovalPipeline: consolidate, extract, validate"]
+    S3["extraction.verbatim: drop a quote that is not the person's"]
+    S4["profiling.describer: the profile paragraph"]
+  end
+  subgraph STORE["Storage"]
+    T1[("sessions: approved, chosen option, text_consolidated_at")]
+    T2[("extraction_results")]
+    T3[("observations: one per trait, with evidence_origin")]
+  end
+  A1 --> P1 --> S1 --> S2 --> S3
+  S1 --> T1
+  S2 --> T2
+  S3 --> T3
+  S2 --> S4 --> T1
+```
+
+**The profile**
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    D1["Dashboard screen"]
+  end
+  subgraph API["API"]
+    G1["GET /profile"]
+  end
+  subgraph CORE["Core"]
+    P1["services.get_profile"]
+    P2["profiling.aggregation: weighted mean and confidence"]
+    P3["profiling.self_consistency: one T06 state per trait"]
+  end
+  subgraph STORE["Storage"]
+    O1[("observations")]
+    O2[("sessions: the stored paragraph")]
+  end
+  D1 --> G1 --> P1
+  P1 --> P2
+  P1 --> P3
+  P2 --> O1
+  P3 --> O1
+  P1 --> O2
+```
+
+**Trait history over time**
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    H1["Trait timeline and history screen"]
+  end
+  subgraph API["API"]
+    G1["GET /profile/history"]
+    G2["GET /sessions"]
+  end
+  subgraph CORE["Core"]
+    P1["services.get_history: the day each decision belongs to"]
+    P2["profiling.timeline: one point per decision day"]
+  end
+  subgraph STORE["Storage"]
+    T1[("sessions: local_date, decision_date")]
+    T2[("observations")]
+  end
+  H1 --> G1 --> P1 --> P2
+  P2 --> T1
+  P2 --> T2
+  H1 --> G2 --> T1
+```
+
+**Deleting an account**
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    X1["Delete account, confirmed"]
+  end
+  subgraph API["API"]
+    D1["DELETE /me"]
+  end
+  subgraph CORE["Core"]
+    S1["services.delete_account: the confirmation is required"]
+    S2["storage: one transaction, every row of that person"]
+  end
+  subgraph STORE["Storage"]
+    T1[("every table with a user_id")]
+    T2[("account_deletion_marker")]
+  end
+  X1 --> D1 --> S1 --> S2
+  S2 --> T1
+  S2 --> T2
+```
+
+### 18.16 Tools and libraries, and what each one is for
+
+**Server** (`requirements.txt`, pinned; `pyproject.toml` carries the same runtime set)
+
+| Library | What it does here |
+| --- | --- |
+| `fastapi` | The HTTP layer: routes, dependency injection for the bearer token, and the error mapping in `app/api.py`. |
+| `uvicorn` | Runs the ASGI app: `python -m uvicorn decision_mirror.app.api:app --port 8000`. |
+| `pydantic` | Every request, response and domain model, with the strict validators in `common/models.py`. |
+| `httpx` | The one client every model call goes through, in `common/gateway.py`. |
+| `groq` | The Groq SDK the gateway uses for the fallback provider. |
+| `jsonschema` | Validates extraction output against the frozen schemas in `schemas/`. |
+| `argon2-cffi` | Password hashing in `app/auth.py`. |
+| `numpy` | The aggregation and self-consistency arithmetic in `profiling/`. |
+| `sentence-transformers` | The embedder behind similar-decision retrieval; a fake stands in during tests. |
+| `python-dotenv` | Reads `.env` into the settings in `common/config.py`. |
+| `tzdata` | The time zone database `zoneinfo` needs; Windows has no system one. |
+| `pytest` | The offline test suite (`requirements.txt` only, not a runtime dependency). |
+
+**Frontend** (`frontend/package.json`)
+
+| Package | What it does here |
+| --- | --- |
+| `react`, `react-dom` | The screens. |
+| `react-router-dom` | Routes and the journey guard in `App.tsx`. |
+| `openapi-fetch` | A typed client built from the generated schema; the bearer token and the 401 handling sit in `api/client.ts`. |
+| `openapi-typescript` | Generates `api/schema.d.ts` from `docs/design/openapi.json` (`npm run generate:api`). |
+| `vite`, `@vitejs/plugin-react` | Dev server and production build. |
+| `typescript` | The type check (`npx tsc --noEmit`) and the build. |
+| `tailwindcss`, `postcss`, `autoprefixer` | The styling; the design tokens are CSS variables in `index.css`. |
+| `tailwind-merge`, `clsx`, `class-variance-authority` | Class composition for the shared UI pieces. |
+| `@radix-ui/react-slot` | The `Button` primitive used across the screens. |
+| `lucide-react` | The icons. |
+| `msw` | Fixtures for `VITE_USE_MOCK=true`, in `mocks/handlers.ts`. |
+| `shadcn` | The CLI that generated the UI primitives under `components/ui/`. |
+
+**Standard library pieces worth naming**: `sqlite3` for the store (one connection per request, WAL,
+a busy timeout), `zoneinfo` for the local day, `hashlib`/`hmac` for token hashing and the prompt
+hashes, `argparse` for every script, `unittest.mock` and `pytest` fixtures for the fakes.
