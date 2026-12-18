@@ -9,6 +9,7 @@ numpy==2.2.6
 sentence-transformers==6.3.0
 pydantic==2.14.1
 python-dotenv==1.2.4
+tzdata==2026.6
 
 # Test dependency
 pytest==9.1.1

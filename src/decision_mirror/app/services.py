@@ -20,7 +20,7 @@ from decision_mirror.common.language import require_english
 from decision_mirror.storage.timeutil import (
     decision_day,
     local_date_in,
-    validate_time_zone,
+    resolve_time_zone,
 )
 from decision_mirror.common.config import Settings
 from decision_mirror.common.gateway import last_provider
@@ -625,11 +625,10 @@ def open_session(
     for value in (request.name or "", context, *options):
         require_english(value)
 
-    client_tz = (
-        validate_time_zone(request.timezone)
-        if request.timezone is not None
-        else None
-    )
+    # A blank or unknown zone is not a reason to refuse the session: the day
+    # falls back to the UTC date, exactly as it does for rows stored before the
+    # zone was kept.
+    client_tz = resolve_time_zone(request.timezone)
     now = _now()
     session_id = f"ses-{uuid4().hex}"
     decision_id = f"dec-{uuid4().hex}"

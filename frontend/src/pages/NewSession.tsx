@@ -263,7 +263,14 @@ export function NewSession() {
       });
 
       if (error || !data) {
-        setErrorMessage("Could not create your session. Please try again.");
+        // Show the server's own sentence when it sent a usable one: it names
+        // the thing to fix, and a generic line hides it.
+        const detail = (error as { detail?: unknown } | undefined)?.detail;
+        setErrorMessage(
+          typeof detail === "string" && detail.trim()
+            ? detail
+            : "Could not create your session. Please try again.",
+        );
         return;
       }
 

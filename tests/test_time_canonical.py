@@ -591,13 +591,47 @@ def test_a_session_without_a_zone_keeps_nulls_and_falls_back_to_the_utc_day(
         store.close()
 
 
-def test_an_unknown_time_zone_is_a_plain_error(tmp_path, monkeypatch):
+def test_a_blank_time_zone_still_opens_the_session(tmp_path, monkeypatch):
+    store = SQLiteStore(str(tmp_path / "blank_zone.db"))
+    store.create_user("U001", "2026-12-01T10:00:00Z")
+    monkeypatch.setattr(services, "_service_store", lambda: store, raising=False)
+    monkeypatch.setattr(
+        services,
+        "_clock",
+        lambda: datetime(2026, 12, 17, 22, 30, tzinfo=timezone.utc),
+    )
+    try:
+        response = services.open_session(
+            "U001",
+            OpenSessionRequest(
+                context_paragraph=DECISION_TEXT,
+                options=["Take it", "Leave it"],
+                timezone="",
+            ),
+        )
+        session = store.get_session("U001", response.decision_id)
+        assert session is not None
+        assert session.client_tz is None
+        assert session.local_date is None
+        assert response.local_date is None
+    finally:
+        store.close()
+
+
+def test_an_unknown_time_zone_opens_the_session_with_a_warning(
+    tmp_path, monkeypatch, caplog
+):
     store = SQLiteStore(str(tmp_path / "bad_zone.db"))
     store.create_user("U001", "2026-12-01T10:00:00Z")
     monkeypatch.setattr(services, "_service_store", lambda: store, raising=False)
+    monkeypatch.setattr(
+        services,
+        "_clock",
+        lambda: datetime(2026, 12, 17, 22, 30, tzinfo=timezone.utc),
+    )
     try:
-        with pytest.raises(ValueError, match="not a known time zone"):
-            services.open_session(
+        with caplog.at_level("WARNING"):
+            response = services.open_session(
                 "U001",
                 OpenSessionRequest(
                     context_paragraph=DECISION_TEXT,
@@ -605,5 +639,27 @@ def test_an_unknown_time_zone_is_a_plain_error(tmp_path, monkeypatch):
                     timezone="Cairo/Egypt",
                 ),
             )
+        session = store.get_session("U001", response.decision_id)
+        assert session is not None
+        # The zone is not usable here, so the day falls back to the UTC date.
+        assert session.client_tz is None
+        assert session.local_date is None
+        assert any(
+            "Cairo/Egypt" in record.getMessage() for record in caplog.records
+        )
+        entries = []
+        store.update_session_status(
+            "U001",
+            response.decision_id,
+            "approved",
+            canonical_timestamp("2026-12-17T23:00:00Z"),
+        )
+        _add_observation(
+            store,
+            response.decision_id,
+            datetime(2026, 12, 17, 23, 0, tzinfo=timezone.utc),
+        )
+        entries = services.get_history("U001", "all").entries
+        assert {entry.observed_local_date for entry in entries} == {"2026-12-17"}
     finally:
         store.close()

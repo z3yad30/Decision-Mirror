@@ -12,6 +12,8 @@ dependencies = [
     "argon2-cffi==23.1.0",
     "numpy==2.2.6",
     "sentence-transformers==6.3.0",
+    # zoneinfo needs a time zone database; Windows has no system one.
+    "tzdata==2026.6",
 ]
 
 [tool.setuptools]

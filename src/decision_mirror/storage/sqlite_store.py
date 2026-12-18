@@ -24,7 +24,7 @@ from .timeutil import (
     canonical_timestamp,
     decision_day,
     parse_timestamp,
-    validate_time_zone,
+    resolve_time_zone,
 )
 
 from .interfaces import (
@@ -1622,7 +1622,7 @@ class SQLiteStore(
                 status,
                 1 if retry_flag else 0,
                 1 if synthetic else 0,
-                validate_time_zone(client_tz) if client_tz else None,
+                resolve_time_zone(client_tz),
                 local_date,
             ),
         )

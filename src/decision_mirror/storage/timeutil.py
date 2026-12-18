@@ -13,8 +13,11 @@ UTC date as the fallback for rows that were stored before the zone was known.
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "CANONICAL_FORMAT",
@@ -22,6 +25,7 @@ __all__ = [
     "decision_day",
     "local_date_in",
     "parse_timestamp",
+    "resolve_time_zone",
     "validate_time_zone",
 ]
 
@@ -78,6 +82,30 @@ def validate_time_zone(name: str) -> str:
             f"{name!r} is not a known time zone; use an IANA name such as "
             "Africa/Cairo"
         ) from error
+    return candidate
+
+
+def resolve_time_zone(name: str | None) -> str | None:
+    """The zone to use, or None when there is nothing usable to use.
+
+    A blank zone, and a name this machine cannot resolve, are both "no zone":
+    the day then falls back to the UTC date, which is what a session stored
+    before the zone was kept does too. A session is never refused over it.
+    """
+    if name is None:
+        return None
+    candidate = name.strip()
+    if not candidate:
+        return None
+    try:
+        ZoneInfo(candidate)
+    except (ZoneInfoNotFoundError, ValueError):
+        logger.warning(
+            "time zone %r is not known on this machine; the decision day will "
+            "fall back to the UTC date",
+            name,
+        )
+        return None
     return candidate
 
 
