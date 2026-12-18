@@ -12,6 +12,14 @@ class Settings(BaseModel):
     t06_min_usable: int = Field(default=4, ge=0)
     # PROPOSED: T06 count at which the result is strong.
     t06_strong_at: int = Field(default=8, ge=0)
+    # Sign-in throttling: failures per key inside a sliding window.
+    login_max_failures_per_email: int = Field(default=5, ge=1)
+    login_max_failures_per_ip: int = Field(default=20, ge=1)
+    login_window_minutes: int = Field(default=15, ge=1)
+    # A sign-in ends after this many hours without a request, and never lasts
+    # longer than the cap after the login itself.
+    auth_token_hours: int = Field(default=3, ge=1)
+    auth_token_max_hours: int = Field(default=9, ge=1)
     # PROPOSED: pending decision reminder interval in days.
     reminder_days: int = Field(default=7, ge=0)
     # PROPOSED: weight multiplier for observations with a situational factor.

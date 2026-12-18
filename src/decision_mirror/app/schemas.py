@@ -217,6 +217,13 @@ class SessionSummary(BaseModel):
     )
     status: SessionStatus
     reminder_due: bool
+    reminder_days: int = Field(
+        description=(
+            "How many days a pending decision waits before it is due, from the "
+            "server's settings. The screen shows this number and never keeps "
+            "its own copy of the rule."
+        ),
+    )
     needs_retry: bool = False
     chosen_option: str | None = None
     chosen_rank: int | None = None

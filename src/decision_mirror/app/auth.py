@@ -18,7 +18,13 @@ from decision_mirror.app.schemas import AuthResponse
 from decision_mirror.storage.sqlite_store import SQLiteStore
 
 _passwords = PasswordHasher()
-_TOKEN_LIFETIME = timedelta(days=365)
+_DUMMY_HASH = _passwords.hash("not-a-real-password")
+
+def get_settings():
+    """The settings in force for this call (see common/config)."""
+    from decision_mirror.common.config import Settings
+
+    return Settings()
 
 # The database belongs with the project's other data, not in the repository
 # root: data/database/ is ignored by git, so a local database never shows up as
@@ -61,8 +67,16 @@ def clear_store_cache() -> None:
 
 def _new_session(store: SQLiteStore, user_id: str) -> AuthResponse:
     token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + _TOKEN_LIFETIME
-    store.save_auth_session(token, user_id, expires_at.isoformat())
+    now = datetime.now(timezone.utc)
+    settings = get_settings()
+    idle = timedelta(hours=settings.auth_token_hours)
+    cap = timedelta(hours=settings.auth_token_max_hours)
+    expires_at = min(now + idle, now + cap)
+    store.save_auth_session(
+        token, user_id, expires_at.isoformat(), now.isoformat()
+    )
+    # Opportunistic housekeeping: nothing outlives its own expiry.
+    store.purge_expired_auth_sessions(now.isoformat())
     return AuthResponse(user_id=user_id, access_token=token)
 
 
@@ -88,10 +102,67 @@ def register_user(
     return _new_session(store, user_id)
 
 
-def authenticate(email: str, password: str) -> AuthResponse:
+class RateLimitedError(Exception):
+    """Too many failed sign-ins inside the window; the caller may retry later."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("Too many sign-in attempts; try again later")
+        self.retry_after_seconds = retry_after_seconds
+
+
+def authenticate(
+    email: str,
+    password: str,
+    client_ip: str | None = None,
+    now: datetime | None = None,
+) -> AuthResponse:
+    """Check the password, inside a limit on repeated failures.
+
+    Failures are counted per email address and per client address in a sliding
+    window kept in the database, so the limit holds across processes. An
+    unknown address is counted exactly like a known one: the answer never says
+    which addresses exist.
+    """
+    settings = get_settings()
     store = get_store()
+    moment = now or datetime.now(timezone.utc)
+    since = moment - timedelta(minutes=settings.login_window_minutes)
+    email_key = f"email:{email.strip().casefold()}"
+    ip_key = f"ip:{client_ip}" if client_ip else None
+
+    if store.count_login_attempts(email_key, since.isoformat()) >= (
+        settings.login_max_failures_per_email
+    ):
+        raise RateLimitedError(int((since + timedelta(minutes=settings.login_window_minutes) - moment).total_seconds()) or 1)
+    if ip_key is not None and store.count_login_attempts(
+        ip_key, since.isoformat()
+    ) >= settings.login_max_failures_per_ip:
+        raise RateLimitedError(int((since + timedelta(minutes=settings.login_window_minutes) - moment).total_seconds()) or 1)
+
+    try:
+        response = _authenticate_without_limit(email, password, store)
+    except PermissionError:
+        store.record_login_attempt(email_key, moment.isoformat())
+        if ip_key is not None:
+            store.record_login_attempt(ip_key, moment.isoformat())
+        store.purge_login_attempts(since.isoformat())
+        raise
+    # A success clears that address's failures: one person mistyping a few
+    # times must not lock themselves out.
+    store.clear_login_attempts(email_key)
+    store.purge_login_attempts(since.isoformat())
+    return response
+
+
+def _authenticate_without_limit(email: str, password: str, store) -> AuthResponse:
     account = store.get_account_by_email(email)
     if account is None:
+        # Verify against a dummy hash anyway: an unknown address must cost the
+        # same as a wrong password, or the timing says which accounts exist.
+        try:
+            _passwords.verify(_DUMMY_HASH, password)
+        except (VerifyMismatchError, VerificationError, InvalidHashError):
+            pass
         raise PermissionError("Invalid email or password")
     password_hash = store.get_password_hash(account["user_id"])
     if not password_hash:

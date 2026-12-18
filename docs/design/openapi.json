@@ -900,6 +900,11 @@
             "title": "Readings",
             "type": "array"
           },
+          "reminder_days": {
+            "description": "How many days a pending decision waits before it is due, from the server's settings. The screen shows this number and never keeps its own copy of the rule.",
+            "title": "Reminder Days",
+            "type": "integer"
+          },
           "reminder_due": {
             "title": "Reminder Due",
             "type": "boolean"
@@ -926,6 +931,7 @@
           "decision_date",
           "status",
           "reminder_due",
+          "reminder_days",
           "saved_chat"
         ],
         "title": "SessionDetailResponse",
@@ -1121,6 +1127,11 @@
             ],
             "title": "Options"
           },
+          "reminder_days": {
+            "description": "How many days a pending decision waits before it is due, from the server's settings. The screen shows this number and never keeps its own copy of the rule.",
+            "title": "Reminder Days",
+            "type": "integer"
+          },
           "reminder_due": {
             "title": "Reminder Due",
             "type": "boolean"
@@ -1139,7 +1150,8 @@
           "decision_text",
           "decision_date",
           "status",
-          "reminder_due"
+          "reminder_due",
+          "reminder_days"
         ],
         "title": "SessionSummary",
         "type": "object"

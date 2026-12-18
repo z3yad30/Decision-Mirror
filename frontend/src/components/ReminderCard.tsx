@@ -3,22 +3,17 @@ import { Button } from "./ui/button";
 
 export type SessionSummary = components["schemas"]["SessionSummary"];
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-
 export function getPendingAgeDays(decisionDate: string): number {
   const parsed = Date.parse(decisionDate);
   if (Number.isNaN(parsed)) return 0;
   return Math.floor((Date.now() - parsed) / (24 * 60 * 60 * 1000));
 }
 
+/** The server owns the rule; the screen only shows its answer. */
 export function isReminderDue(
-  session: Pick<SessionSummary, "status" | "decision_date" | "reminder_due">,
+  session: Pick<SessionSummary, "status" | "reminder_due">,
 ): boolean {
-  if (session.status !== "pending") return false;
-  if (session.reminder_due) return true;
-  const parsed = Date.parse(session.decision_date);
-  if (Number.isNaN(parsed)) return false;
-  return Date.now() - parsed > SEVEN_DAYS_MS;
+  return session.status === "pending" && session.reminder_due;
 }
 
 interface ReminderCardProps {
@@ -45,8 +40,8 @@ export function ReminderCard({ sessions, onSelectSession }: ReminderCardProps) {
           </h2>
           <p className="mt-1 text-sm text-amber-800 dark:text-amber-200">
             {overdueSessions.length === 1
-              ? `"${overdueSessions[0].name || "Untitled decision"}" has been pending for over 7 days (${getPendingAgeDays(overdueSessions[0].decision_date)} days). Review and approve it to update your profile.`
-              : `You have ${overdueSessions.length} decisions pending for more than 7 days. Review and approve them to keep your profile up to date.`}
+              ? `"${overdueSessions[0].name || "Untitled decision"}" has been pending for at least ${overdueSessions[0].reminder_days} days (${getPendingAgeDays(overdueSessions[0].decision_date)} days). Review and approve it to update your profile.`
+              : `You have ${overdueSessions.length} decisions pending for at least ${overdueSessions[0].reminder_days} days. Review and approve them to keep your profile up to date.`}
           </p>
         </div>
 

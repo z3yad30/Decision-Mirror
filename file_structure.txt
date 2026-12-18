@@ -514,6 +514,7 @@ Decision-Mirror/
 |   |-- test_source_labels.py
 |   |-- test_split.py
 |   |-- test_sql_construction_static.py
+|   |-- test_stage4_concurrency_and_login.py
 |   |-- test_stage5_choice.py
 |   |-- test_storage_contract.py
 |   |-- test_storage_migration.py

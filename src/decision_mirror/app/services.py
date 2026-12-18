@@ -66,6 +66,7 @@ from decision_mirror.profiling.aggregation import (
     compute_profile as _compute_profile,
 )
 from decision_mirror.profiling.self_consistency import compute_t06
+from decision_mirror.app.auth import RateLimitedError
 from decision_mirror.app.auth import authenticate, register_user
 from decision_mirror.app.roles import (
     Advisor,
@@ -116,6 +117,9 @@ def _configured_store() -> _ProfileStore:
         )
     return _profile_store
 
+
+# Re-exported so the API maps one name, wherever the limit is enforced.
+RateLimitedError = RateLimitedError
 
 class NotFoundError(LookupError):
     """The user, session or resource does not exist for this user."""
@@ -454,6 +458,7 @@ def _summary_fields(session: DecisionRecord, now: datetime) -> dict[str, Any]:
         "decision_date": session.decision_date,
         "status": session.status,
         "reminder_due": is_reminder_due(session, now, _current_settings()),
+        "reminder_days": _current_settings().reminder_days,
         "needs_retry": session.retry_flag,
         "chosen_option": session.chosen_option,
         "chosen_rank": session.chosen_rank,
@@ -550,9 +555,13 @@ def register(
     return register_user(email, password, accepted_privacy_notice)
 
 
-def login(email: str, password: str) -> AuthResponse:
-    """Authenticate a user and return an authentication session."""
-    return authenticate(email, password)
+def login(
+    email: str,
+    password: str,
+    client_ip: str | None = None,
+) -> AuthResponse:
+    """Authenticate a user, with the sign-in limit in front of it."""
+    return authenticate(email, password, client_ip=client_ip)
 
 
 def submit_quiz(

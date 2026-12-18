@@ -3,7 +3,7 @@ import hashlib
 import sqlite3
 from pathlib import Path
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy
 
@@ -54,7 +54,13 @@ from .interfaces import (
 # 6 = observations.context_notes may be absent; a quiz answer has no notes.
 # 7 = observations.evidence_origin and model_evidence_json record where a
 #     trait's evidence came from.
-SCHEMA_VERSION = 7
+# 8 = login_attempts holds failed sign-ins for the throttle.
+# 9 = auth_sessions.issued_at, so a token has an idle timeout and a hard cap.
+SCHEMA_VERSION = 9
+
+# A renewal is written only when it moves the expiry by more than this, so an
+# active session does not write to the database on every request.
+_RENEWAL_WRITE_INTERVAL = timedelta(minutes=5)
 
 
 class SchemaTooNewError(RuntimeError):
@@ -709,6 +715,45 @@ def _migration_7_evidence_origin(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA user_version = 7")
 
 
+def _migration_8_login_attempts(connection: sqlite3.Connection) -> None:
+    """One row per failed sign-in, so the limit works across processes."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS login_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            key TEXT NOT NULL,
+            attempted_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS login_attempts_by_key
+            ON login_attempts(key, attempted_at)
+        """
+    )
+    connection.execute("PRAGMA user_version = 8")
+
+
+def _migration_9_token_lifetime(connection: sqlite3.Connection) -> None:
+    """Give every stored token a login time, and cap what it can outlive.
+
+    Existing rows get the migration time as their login time: the real one is
+    unknown and is not guessed backwards. Their expiry is then capped so an old
+    year-long token cannot outlive the new rule.
+    """
+    columns = _schema_columns(connection)["auth_sessions"]
+    if "issued_at" not in columns:
+        connection.execute("ALTER TABLE auth_sessions ADD COLUMN issued_at TEXT")
+
+    now = datetime.now(timezone.utc)
+    connection.execute(
+        "UPDATE auth_sessions SET issued_at = ? WHERE issued_at IS NULL",
+        (canonical_timestamp(now),),
+    )
+    connection.execute("PRAGMA user_version = 9")
+
+
 # One entry per version: _MIGRATIONS[n] turns version n-1 into version n, and
 # is responsible for setting PRAGMA user_version = n before it returns.
 _MIGRATIONS = {
@@ -719,6 +764,8 @@ _MIGRATIONS = {
     5: _migration_5_consolidated_text_time,
     6: _migration_6_notes_may_be_absent,
     7: _migration_7_evidence_origin,
+    8: _migration_8_login_attempts,
+    9: _migration_9_token_lifetime,
 }
 
 
@@ -913,7 +960,8 @@ class SQLiteStore(
             CREATE TABLE IF NOT EXISTS auth_sessions (
                             token_hash TEXT PRIMARY KEY,
                             user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-                            expires_at TEXT NOT NULL
+                            expires_at TEXT NOT NULL,
+                            issued_at TEXT
                         )
             """
         )
@@ -1379,14 +1427,116 @@ class SQLiteStore(
         row = self.connection.execute("SELECT user_id FROM users WHERE email = ? COLLATE NOCASE", (email.strip().casefold(),)).fetchone()
         return dict(row) if row else None
 
-    def save_auth_session(self, token: str, user_id: str, expires_at: str) -> None:
+    def save_auth_session(
+        self,
+        token: str,
+        user_id: str,
+        expires_at: str,
+        issued_at: str | None = None,
+    ) -> None:
         self._require_user(user_id)
-        self.connection.execute("INSERT INTO auth_sessions(token_hash, user_id, expires_at) VALUES (?, ?, ?)", (self._auth_token_hash(token), user_id, canonical_timestamp(expires_at)))
+        self.connection.execute(
+            "INSERT INTO auth_sessions(token_hash, user_id, expires_at, issued_at) "
+            "VALUES (?, ?, ?, ?)",
+            (
+                self._auth_token_hash(token),
+                user_id,
+                canonical_timestamp(expires_at),
+                canonical_timestamp(issued_at) if issued_at else None,
+            ),
+        )
         self._commit()
 
-    def get_auth_session_user(self, token: str, now: str) -> str | None:
-        row = self.connection.execute("SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?", (self._auth_token_hash(token), canonical_timestamp(now))).fetchone()
-        return row["user_id"] if row else None
+    def get_auth_session_user(
+        self,
+        token: str,
+        now: str,
+        idle_seconds: int | None = None,
+        cap_seconds: int | None = None,
+    ) -> str | None:
+        """The token's user, renewing the token on the way.
+
+        A token ends after ``idle_seconds`` without a request and can never
+        outlive ``cap_seconds`` from its login. Renewal writes only when it
+        would move the expiry by more than five minutes, so an active session
+        does not make the database write on every request.
+        """
+        moment = parse_timestamp(now)
+        row = self.connection.execute(
+            "SELECT user_id, expires_at, issued_at FROM auth_sessions "
+            "WHERE token_hash = ?",
+            (self._auth_token_hash(token),),
+        ).fetchone()
+        if row is None:
+            return None
+
+        expires = parse_timestamp(row["expires_at"])
+        issued = (
+            parse_timestamp(row["issued_at"])
+            if row["issued_at"] is not None
+            else None
+        )
+        # An expired token is never revived, whatever this request could do.
+        if moment >= expires:
+            return None
+        if issued is not None and cap_seconds is not None:
+            if moment >= issued + timedelta(seconds=cap_seconds):
+                return None
+
+        if idle_seconds is not None:
+            renewed = moment + timedelta(seconds=idle_seconds)
+            if issued is not None and cap_seconds is not None:
+                renewed = min(
+                    renewed, issued + timedelta(seconds=cap_seconds)
+                )
+            if renewed >= expires + _RENEWAL_WRITE_INTERVAL:
+                self.connection.execute(
+                    "UPDATE auth_sessions SET expires_at = ? "
+                    "WHERE token_hash = ?",
+                    (canonical_timestamp(renewed), self._auth_token_hash(token)),
+                )
+                self._commit()
+        return row["user_id"]
+
+    def purge_expired_auth_sessions(self, now: str) -> int:
+        """Drop the tokens that have already ended."""
+        cursor = self.connection.execute(
+            "DELETE FROM auth_sessions WHERE expires_at <= ?",
+            (canonical_timestamp(now),),
+        )
+        self._commit()
+        return cursor.rowcount
+
+    # ---- sign-in attempts, for the throttle
+
+    def record_login_attempt(self, key: str, at: str) -> None:
+        self.connection.execute(
+            "INSERT INTO login_attempts(key, attempted_at) VALUES (?, ?)",
+            (key, canonical_timestamp(at)),
+        )
+        self._commit()
+
+    def count_login_attempts(self, key: str, since: str) -> int:
+        row = self.connection.execute(
+            "SELECT count(*) FROM login_attempts "
+            "WHERE key = ? AND attempted_at >= ?",
+            (key, canonical_timestamp(since)),
+        ).fetchone()
+        return int(row[0])
+
+    def clear_login_attempts(self, key: str) -> None:
+        self.connection.execute(
+            "DELETE FROM login_attempts WHERE key = ?", (key,)
+        )
+        self._commit()
+
+    def purge_login_attempts(self, before: str) -> int:
+        cursor = self.connection.execute(
+            "DELETE FROM login_attempts WHERE attempted_at < ?",
+            (canonical_timestamp(before),),
+        )
+        self._commit()
+        return cursor.rowcount
 
     def create_session(
         self,
@@ -1671,6 +1821,29 @@ class SQLiteStore(
         )
 
         self._commit()
+
+    def approve_session_if_pending(
+        self,
+        user_id: str,
+        decision_id: str,
+        approval_date: str,
+    ) -> bool:
+        """Approve only if this row is still pending; say whether this call won.
+
+        Two processes can pass the pending check at the same time. The
+        transition is what settles it: the winner's UPDATE matches one row, the
+        loser's matches none and carries on as an idempotent approve.
+        """
+        cursor = self.connection.execute(
+            """
+            UPDATE sessions
+            SET status = 'approved', approval_date = ?
+            WHERE user_id = ? AND decision_id = ? AND status = 'pending'
+            """,
+            (canonical_timestamp(approval_date), user_id, decision_id),
+        )
+        self._commit()
+        return cursor.rowcount == 1
 
     def update_session_flags(
         self,
@@ -2401,6 +2574,28 @@ class SQLiteStore(
         ]
 
     def save_extraction_result(
+        self,
+        user_id: str,
+        decision_id: str,
+        result: ExtractionResult,
+        provider: str | None = None,
+        created_at: str | None = None,
+    ) -> None:
+        """Store one extraction and its observations, all of them or none.
+
+        A second process that stores the same decision first makes this raise
+        IntegrityError; the rows written so far are rolled back so nothing
+        half-written is left behind.
+        """
+        try:
+            self._save_extraction_result(
+                user_id, decision_id, result, provider, created_at
+            )
+        except sqlite3.IntegrityError:
+            self.connection.rollback()
+            raise
+
+    def _save_extraction_result(
         self,
         user_id: str,
         decision_id: str,

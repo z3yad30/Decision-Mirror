@@ -30,7 +30,8 @@ def test_service_signatures_are_user_scoped_except_documented_registration():
         if name == "register":
             assert "user identifier is generated" in (function.__doc__ or "")
         elif name == "login":
-            assert parameters == ["email", "password"]
+            # The client address is the throttle's second key, not a user scope.
+            assert parameters == ["email", "password", "client_ip"]
         elif name == "configure_store":
             assert parameters == ["store"]
         elif name == "configure_services":

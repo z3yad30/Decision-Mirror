@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,6 +66,13 @@ class ApprovalStore(Protocol):
         user_id: str,
         decision_id: str,
     ) -> ExtractionResult | None: ...
+
+    def approve_session_if_pending(
+        self,
+        user_id: str,
+        decision_id: str,
+        approval_date: str,
+    ) -> bool: ...
 
     def save_extraction_result(
         self,
@@ -133,10 +141,12 @@ class ApprovalPipeline:
         now = self.clock()
         if session.status != SessionStatus.APPROVED:
             approved_session = apply_event(session, "approve", now)
-            self.store.update_session_status(
+            # Compare-and-set: if another process approved it in the meantime,
+            # this call did not win and simply carries on as an idempotent
+            # approve of the row that is already approved.
+            self.store.approve_session_if_pending(
                 user_id,
                 decision_id,
-                approved_session.status.value,
                 canonical_timestamp(approved_session.approval_date),
             )
 
@@ -286,13 +296,23 @@ class ApprovalPipeline:
                 )
             }
         )
-        self.store.save_extraction_result(
-            session.user_id,
-            session.decision_id,
-            result,
-            provider=last_provider(),
-            created_at=now.isoformat(),
-        )
+        try:
+            self.store.save_extraction_result(
+                session.user_id,
+                session.decision_id,
+                result,
+                provider=last_provider(),
+                created_at=now.isoformat(),
+            )
+        except sqlite3.IntegrityError:
+            # Another process stored this decision's extraction first. Its row
+            # stands, ours is discarded, and no second set of observations is
+            # written: the caller re-reads the stored one.
+            logger.info(
+                "extraction for decision_id=%s was stored by another process",
+                session.decision_id,
+            )
+            return True
         self.store.update_session_flags(
             session.user_id,
             session.decision_id,

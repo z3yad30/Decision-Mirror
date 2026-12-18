@@ -569,6 +569,11 @@ export interface components {
             options?: string[] | null;
             /** Readings */
             readings?: components["schemas"]["SessionReading"][];
+            /**
+             * Reminder Days
+             * @description How many days a pending decision waits before it is due, from the server's settings. The screen shows this number and never keeps its own copy of the rule.
+             */
+            reminder_days: number;
             /** Reminder Due */
             reminder_due: boolean;
             /** Saved Chat */
@@ -644,6 +649,11 @@ export interface components {
             needs_retry: boolean;
             /** Options */
             options?: string[] | null;
+            /**
+             * Reminder Days
+             * @description How many days a pending decision waits before it is due, from the server's settings. The screen shows this number and never keeps its own copy of the rule.
+             */
+            reminder_days: number;
             /** Reminder Due */
             reminder_due: boolean;
             /** Session Id */

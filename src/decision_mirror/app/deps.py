@@ -7,6 +7,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from decision_mirror.app.auth import get_store
+from decision_mirror.common.config import Settings
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -22,9 +23,12 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    settings = Settings()
     user_id = get_store().get_auth_session_user(
         credentials.credentials,
         datetime.now(timezone.utc).isoformat(),
+        idle_seconds=settings.auth_token_hours * 3600,
+        cap_seconds=settings.auth_token_max_hours * 3600,
     )
     if user_id is None:
         raise HTTPException(

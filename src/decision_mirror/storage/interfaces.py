@@ -262,9 +262,21 @@ class AuthRepository(PasswordRepository):
         pass
 
     @abstractmethod
-    def save_auth_session(self, token: str, user_id: str, expires_at: str) -> None:
+    def save_auth_session(
+        self,
+        token: str,
+        user_id: str,
+        expires_at: str,
+        issued_at: str | None = None,
+    ) -> None:
         pass
 
     @abstractmethod
-    def get_auth_session_user(self, token: str, now: str) -> str | None:
+    def get_auth_session_user(
+        self,
+        token: str,
+        now: str,
+        idle_seconds: int | None = None,
+        cap_seconds: int | None = None,
+    ) -> str | None:
         pass
