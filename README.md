@@ -84,10 +84,10 @@ python -m uvicorn decision_mirror.app.api:app --port 8000
 ```
 
 There is **no separate migrate step**. The SQLite store creates the schema on first open and
-applies its own migrations to an existing database (`src/decision_mirror/storage/sqlite_store.py`,
-`_create_schema` and `_migrate_schema`). The database lives in
-`data/database/decision_mirror.sqlite3`; set `DM_DATABASE_PATH` to put it elsewhere. Deleting that
-file gives a clean slate.
+applies its own migrations to an existing database (`src/decision_mirror/storage/sqlite_store.py`).
+The database lives in `data/database/decision_mirror.sqlite3`; set `DM_DATABASE_PATH` to put it
+elsewhere. Deleting that file gives a clean slate. The next section explains the schema versions
+and the backup the app takes before it upgrades a file.
 
 Then the frontend, in a second window:
 
@@ -152,6 +152,37 @@ The app keeps its SQLite database in `data/database/decision_mirror.sqlite3`.
 The folder is created on first use and `data/database/.gitignore` keeps the
 database files out of git, so a local database never shows up as an untracked
 file. Point `DM_DATABASE_PATH` somewhere else to use a different file.
+
+### Database versions, backups and `db_info.py`
+
+The database carries its own schema version in its header (`PRAGMA user_version`), so a file can
+say which build wrote it. This build writes version **1**.
+
+- **A newer file is never touched.** Opening a database whose version is higher than this build
+  knows stops with "this database was written by a newer version of Decision Mirror" and changes
+  nothing. Use the newer build, or point `DM_DATABASE_PATH` at another file.
+- **A backup is taken before the first upgrade.** The first time this build opens an older file it
+  copies it once to `<name>.bak-v<old version>` next to the database (for example
+  `decision_mirror.sqlite3.bak-v0`) and then upgrades the file. An existing backup is never
+  overwritten, so the oldest copy stays the safest one.
+- **One transaction per upgrade.** The schema changes and the version bump are saved together, so a
+  migration that fails leaves the file exactly as it was.
+- **Look before you upgrade.** `scripts\db_info.py` reads a database without writing to it and
+  prints the version in the file, every table's columns, how many rows each table holds, and which
+  timestamp shapes each timestamp column contains. It prints no text the person wrote.
+
+Inspect your own database before and after an upgrade (Windows `cmd`):
+
+```bat
+.venv\Scripts\activate.bat
+python scripts\db_info.py data\database\decision_mirror.sqlite3
+```
+
+Copy the file first if you want your own copy as well:
+
+```bat
+copy data\database\decision_mirror.sqlite3 data\database\decision_mirror.copy.sqlite3
+```
 
 ## Repository layout
 

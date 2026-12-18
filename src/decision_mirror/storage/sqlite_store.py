@@ -32,6 +32,273 @@ from .interfaces import (
 )
 
 
+# The schema version this build writes. It lives in the SQLite header
+# (PRAGMA user_version), so it travels with the data instead of in a side file,
+# and an older build can tell that a file is newer than it understands.
+#
+# 1 = the schema of main at e8dbb3c: every column, index and trigger the store
+#     had accumulated by then.
+SCHEMA_VERSION = 1
+
+
+class SchemaTooNewError(RuntimeError):
+    """The database was written by a newer build; it is left untouched."""
+
+
+class MigrationError(RuntimeError):
+    """A migration refused to run, and was rolled back, because of the data."""
+
+
+def _schema_columns(connection: sqlite3.Connection) -> dict[str, set[str]]:
+    """Every table's columns, one literal PRAGMA per table.
+
+    A table that does not exist yet comes back with no columns, which is what
+    the migrations below test against.
+    """
+    return {
+        "users": {
+            row[1] for row in connection.execute("PRAGMA table_info(users)")
+        },
+        "sessions": {
+            row[1] for row in connection.execute("PRAGMA table_info(sessions)")
+        },
+        "chat_messages": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(chat_messages)")
+        },
+        "advice_readings": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(advice_readings)")
+        },
+        "extraction_results": {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(extraction_results)"
+            )
+        },
+    }
+
+
+def _rows_listing(rows: list[sqlite3.Row] | list[tuple]) -> str:
+    """Name the offending rows of a duplicate check, without quoting data."""
+    return "; ".join(
+        f"{row[0]!r} appears {row[1]} times (rowids {row[2]})" for row in rows
+    )
+
+
+def _rename_advisor_top_choice(connection: sqlite3.Connection) -> None:
+    """The old boolean column became ``advisor_top_choice``."""
+    columns = _schema_columns(connection)["sessions"]
+    if "advisor_top_choice_approved" not in columns:
+        return
+    if "advisor_top_choice" in columns:
+        raise MigrationError(
+            "sessions holds both advisor_top_choice_approved and "
+            "advisor_top_choice, so the old column cannot be folded in "
+            "without guessing which values are right. Nothing was changed. "
+            "Merge the two columns by hand, then open the app again."
+        )
+    if sqlite3.sqlite_version_info < (3, 25, 0):
+        raise MigrationError(
+            "SQLite 3.25.0 or newer is needed to rename "
+            "sessions.advisor_top_choice_approved; this Python has SQLite "
+            f"{sqlite3.sqlite_version}"
+        )
+    connection.execute(
+        "ALTER TABLE sessions RENAME COLUMN "
+        "advisor_top_choice_approved TO advisor_top_choice"
+    )
+
+
+def _create_indexes_and_triggers(connection: sqlite3.Connection) -> None:
+    """Every index and trigger of the current schema, created if missing.
+
+    A unique index cannot be created over rows that break it, so each one is
+    preceded by a check that names the offending rows and changes nothing.
+    """
+    duplicate_emails = connection.execute(
+        """
+        SELECT lower(email) AS value, count(*) AS n, group_concat(rowid) AS rows
+        FROM users
+        WHERE email IS NOT NULL
+        GROUP BY lower(email)
+        HAVING count(*) > 1
+        """
+    ).fetchall()
+    if duplicate_emails:
+        raise MigrationError(
+            "users holds more than one account for the same email address "
+            "(ignoring case), so the unique email index cannot be created: "
+            + _rows_listing(duplicate_emails)
+            + ". Nothing was changed. Merge or remove those accounts by hand, "
+            "then open the app again."
+        )
+
+    duplicate_decision_observations = connection.execute(
+        """
+        SELECT extraction_result_id || '|' || trait_id AS value,
+               count(*) AS n,
+               group_concat(rowid) AS rows
+        FROM observations
+        WHERE extraction_result_id IS NOT NULL
+        GROUP BY extraction_result_id, trait_id
+        HAVING count(*) > 1
+        """
+    ).fetchall()
+    if duplicate_decision_observations:
+        raise MigrationError(
+            "observations holds more than one score for the same trait of the "
+            "same extraction, so the unique index cannot be created: "
+            + _rows_listing(duplicate_decision_observations)
+            + ". Nothing was changed. Remove the duplicates by hand, then open "
+            "the app again."
+        )
+
+    duplicate_quiz_observations = connection.execute(
+        """
+        SELECT quiz_response_id || '|' || trait_id AS value,
+               count(*) AS n,
+               group_concat(rowid) AS rows
+        FROM observations
+        WHERE quiz_response_id IS NOT NULL
+        GROUP BY quiz_response_id, trait_id
+        HAVING count(*) > 1
+        """
+    ).fetchall()
+    if duplicate_quiz_observations:
+        raise MigrationError(
+            "observations holds more than one score for the same trait of the "
+            "same quiz answer, so the unique index cannot be created: "
+            + _rows_listing(duplicate_quiz_observations)
+            + ". Nothing was changed. Remove the duplicates by hand, then open "
+            "the app again."
+        )
+
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique "
+        "ON users(email COLLATE NOCASE) WHERE email IS NOT NULL"
+    )
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_decision_observation
+            ON observations(extraction_result_id, trait_id)
+            WHERE extraction_result_id IS NOT NULL
+        """
+    )
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_observation
+            ON observations(quiz_response_id, trait_id)
+            WHERE quiz_response_id IS NOT NULL
+        """
+    )
+    connection.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS observations_no_update
+        BEFORE UPDATE ON observations
+        BEGIN
+            SELECT RAISE(
+                ABORT,
+                'observations are append-only'
+            );
+        END
+        """
+    )
+    connection.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS observations_no_delete
+        BEFORE DELETE ON observations
+        WHEN NOT EXISTS (
+            SELECT 1
+            FROM account_deletion_marker
+            WHERE user_id = OLD.user_id
+        )
+        BEGIN
+            SELECT RAISE(
+                ABORT,
+                'observations are append-only'
+            );
+        END
+        """
+    )
+
+
+def _migration_1_to_e8dbb3c(connection: sqlite3.Connection) -> None:
+    """Bring any earlier database to the schema of main at e8dbb3c.
+
+    The steps are the ones the store used to run one by one at open time, in
+    the order they were added, each guarded by a check so this runs unchanged
+    on a database that is already current. The version is bumped last, by a
+    literal statement, so it moves with the rest of the migration.
+    """
+    _rename_advisor_top_choice(connection)
+    columns = _schema_columns(connection)
+
+    if "password_hash" not in columns["users"]:
+        connection.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+    if "email" not in columns["users"]:
+        connection.execute("ALTER TABLE users ADD COLUMN email TEXT")
+
+    if "retry_flag" not in columns["sessions"]:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN "
+            "retry_flag INTEGER NOT NULL DEFAULT 0"
+        )
+    if "chosen_option" not in columns["sessions"]:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN chosen_option TEXT"
+        )
+    if "chosen_rank" not in columns["sessions"]:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN chosen_rank INTEGER"
+        )
+    if "chosen_is_top" not in columns["sessions"]:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN chosen_is_top INTEGER"
+        )
+
+    if "prompt_version" not in columns["chat_messages"]:
+        connection.execute(
+            "ALTER TABLE chat_messages ADD COLUMN prompt_version TEXT"
+        )
+    if "prompt_sha256" not in columns["chat_messages"]:
+        connection.execute(
+            "ALTER TABLE chat_messages ADD COLUMN prompt_sha256 TEXT"
+        )
+    if "model_version" not in columns["chat_messages"]:
+        connection.execute(
+            "ALTER TABLE chat_messages ADD COLUMN model_version TEXT"
+        )
+    if "provider" not in columns["chat_messages"]:
+        connection.execute(
+            "ALTER TABLE chat_messages ADD COLUMN provider TEXT"
+        )
+
+    if "provider" not in columns["advice_readings"]:
+        connection.execute(
+            "ALTER TABLE advice_readings ADD COLUMN provider TEXT"
+        )
+    if "ranker_provider" not in columns["advice_readings"]:
+        connection.execute(
+            "ALTER TABLE advice_readings ADD COLUMN ranker_provider TEXT"
+        )
+
+    if "provider" not in columns["extraction_results"]:
+        connection.execute(
+            "ALTER TABLE extraction_results ADD COLUMN provider TEXT"
+        )
+
+    _create_indexes_and_triggers(connection)
+    connection.execute("PRAGMA user_version = 1")
+
+
+# One entry per version: _MIGRATIONS[n] turns version n-1 into version n, and
+# is responsible for setting PRAGMA user_version = n before it returns.
+_MIGRATIONS = {
+    1: _migration_1_to_e8dbb3c,
+}
+
+
 class SQLiteStore(
     UserRepository,
     SessionRepository,
@@ -57,166 +324,89 @@ class SQLiteStore(
         self._transaction_depth = 0
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        # One connection per request means two requests can write at once. WAL
-        # lets a reader and a writer work at the same time, and the busy timeout
-        # makes a second writer wait its turn instead of failing outright.
-        if database != ":memory:":
-            self.connection.execute("PRAGMA journal_mode = WAL")
+        # One connection per request means two requests can write at once, so a
+        # second writer waits its turn instead of failing outright.
         self.connection.execute("PRAGMA busy_timeout = 5000")
+        # The version is read before anything is written: a file from a newer
+        # build is closed untouched, and an older one is backed up before its
+        # first migration.
+        self._upgrade_schema(database)
+        if database != ":memory:":
+            # WAL lets a reader and a writer work at the same time.
+            self.connection.execute("PRAGMA journal_mode = WAL")
         self.connection.execute("PRAGMA synchronous = NORMAL")
-        self._create_schema()
-        self._migrate_schema()
 
-        user_columns = self.connection.execute(
-            "PRAGMA table_info(users)"
-        ).fetchall()
+    def schema_version(self) -> int:
+        """The schema version the database itself carries."""
+        return int(self.connection.execute("PRAGMA user_version").fetchone()[0])
 
-        if not any(column["name"] == "password_hash" for column in user_columns):
-            self.connection.execute(
-                "ALTER TABLE users ADD COLUMN password_hash TEXT"
+    def _upgrade_schema(self, database: str) -> None:
+        version = self.schema_version()
+        if version > SCHEMA_VERSION:
+            self.connection.close()
+            raise SchemaTooNewError(
+                "this database was written by a newer version of Decision "
+                f"Mirror (schema version {version}; this build understands "
+                f"{SCHEMA_VERSION}). It was not touched. Use the newer build, "
+                "or point DM_DATABASE_PATH at another file."
             )
-            self._commit()
-        user_columns = {column["name"] for column in self.connection.execute("PRAGMA table_info(users)").fetchall()}
-        if "email" not in user_columns:
-            self.connection.execute("ALTER TABLE users ADD COLUMN email TEXT")
-        self.connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email COLLATE NOCASE) WHERE email IS NOT NULL")
-        self._commit()
+        if version == SCHEMA_VERSION:
+            return
+        if database != ":memory:" and self._has_tables():
+            self._back_up_before_migration(database, version)
+        self._run_migrations(version)
 
-    def _migrate_schema(self) -> None:
-        session_columns = {
-            column["name"]
-            for column in self.connection.execute(
-                "PRAGMA table_info(sessions)"
-            ).fetchall()
-        }
+    def _has_tables(self) -> bool:
+        row = self.connection.execute(
+            "SELECT count(*) FROM sqlite_master "
+            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchone()
+        return int(row[0]) > 0
 
-        if (
-            "advisor_top_choice_approved" in session_columns
-            and "advisor_top_choice" not in session_columns
-        ):
-            if sqlite3.sqlite_version_info < (3, 25, 0):
-                raise RuntimeError(
-                    "SQLite >= 3.25.0 is required to rename "
-                    "sessions.advisor_top_choice_approved"
-                )
+    def _back_up_before_migration(self, database: str, version: int) -> None:
+        """Copy the file once, before the first migration that changes it.
 
-            self.connection.execute(
-                "ALTER TABLE sessions RENAME COLUMN "
-                "advisor_top_choice_approved TO advisor_top_choice"
-            )
-            session_columns.remove("advisor_top_choice_approved")
-            session_columns.add("advisor_top_choice")
+        SQLite's own backup API is used rather than a file copy, so a database
+        still in WAL mode is copied with everything committed in it. An
+        existing backup is never overwritten: the oldest copy is the safest.
+        """
+        path = Path(database).expanduser()
+        backup = path.with_name(f"{path.name}.bak-v{version}")
+        if backup.exists():
+            return
+        destination = sqlite3.connect(str(backup))
+        try:
+            self.connection.backup(destination)
+        finally:
+            destination.close()
 
-        if "retry_flag" not in session_columns:
-            self.connection.execute(
-                "ALTER TABLE sessions ADD COLUMN "
-                "retry_flag INTEGER NOT NULL DEFAULT 0"
-            )
+    def _run_migrations(self, from_version: int) -> None:
+        """Run every pending migration and move the version with it.
 
-        # One reading with the evidence it was built from (Stage 4.4). The
-        # ranking lives here too, so a reading whose ranking failed is kept and
-        # the ranking can be asked for again from the same stored payload.
-        self.connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS advice_readings (
-                reading_id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                session_id TEXT NOT NULL,
-                chat_message_id TEXT NOT NULL,
-                pattern TEXT NOT NULL,
-                tension TEXT NOT NULL,
-                ranking_json TEXT NOT NULL,
-                ranking_status TEXT NOT NULL CHECK (
-                    ranking_status IN ('ranked', 'failed')
-                ),
-                basis_json TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                advisor_prompt_version TEXT,
-                advisor_prompt_sha256 TEXT,
-                ranker_prompt_version TEXT,
-                ranker_prompt_sha256 TEXT,
-                model_version TEXT,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (chat_message_id)
-                    REFERENCES chat_messages(message_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (session_id)
-                    REFERENCES sessions(session_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            )
-            """
-        )
-
-        chat_columns = {
-            column["name"]
-            for column in self.connection.execute(
-                "PRAGMA table_info(chat_messages)"
-            ).fetchall()
-        }
-        # NFR-07: every model-written message records the prompt that wrote it.
-        if "prompt_version" not in chat_columns:
-            self.connection.execute(
-                "ALTER TABLE chat_messages ADD COLUMN prompt_version TEXT"
-            )
-        if "prompt_sha256" not in chat_columns:
-            self.connection.execute(
-                "ALTER TABLE chat_messages ADD COLUMN prompt_sha256 TEXT"
-            )
-        if "model_version" not in chat_columns:
-            self.connection.execute(
-                "ALTER TABLE chat_messages ADD COLUMN model_version TEXT"
-            )
-        # Stage 5: the chosen option and how it stood against the ranking.
-        # Written out one by one so no statement is built from a value.
-        if "chosen_option" not in session_columns:
-            self.connection.execute(
-                "ALTER TABLE sessions ADD COLUMN chosen_option TEXT"
-            )
-        if "chosen_rank" not in session_columns:
-            self.connection.execute(
-                "ALTER TABLE sessions ADD COLUMN chosen_rank INTEGER"
-            )
-        if "chosen_is_top" not in session_columns:
-            self.connection.execute(
-                "ALTER TABLE sessions ADD COLUMN chosen_is_top INTEGER"
-            )
-
-        # The provider that actually answered, next to the model it ran.
-        if "provider" not in chat_columns:
-            self.connection.execute(
-                "ALTER TABLE chat_messages ADD COLUMN provider TEXT"
-            )
-
-        reading_columns = {
-            column["name"]
-            for column in self.connection.execute(
-                "PRAGMA table_info(advice_readings)"
-            ).fetchall()
-        }
-        if "provider" not in reading_columns:
-            self.connection.execute(
-                "ALTER TABLE advice_readings ADD COLUMN provider TEXT"
-            )
-        if "ranker_provider" not in reading_columns:
-            self.connection.execute(
-                "ALTER TABLE advice_readings ADD COLUMN ranker_provider TEXT"
-            )
-
-        extraction_columns = {
-            column["name"]
-            for column in self.connection.execute(
-                "PRAGMA table_info(extraction_results)"
-            ).fetchall()
-        }
-        if "provider" not in extraction_columns:
-            self.connection.execute(
-                "ALTER TABLE extraction_results ADD COLUMN provider TEXT"
-            )
-
-        self._commit()
+        The whole upgrade is one transaction, the version bump included, so a
+        migration that fails leaves the file exactly as it was.
+        """
+        self.connection.execute("BEGIN")
+        try:
+            self._create_schema()
+            for target in range(from_version + 1, SCHEMA_VERSION + 1):
+                _MIGRATIONS[target](self.connection)
+                if self.schema_version() != target:
+                    raise MigrationError(
+                        f"migration {target} did not set the schema version to "
+                        f"{target}; the database was left unchanged"
+                    )
+            self.connection.commit()
+        except MigrationError:
+            self.connection.rollback()
+            raise
+        except Exception as error:  # noqa: BLE001 - the message is the report
+            self.connection.rollback()
+            raise MigrationError(
+                "the database could not be upgraded from schema version "
+                f"{from_version} to {SCHEMA_VERSION} and was left unchanged: "
+                f"{type(error).__name__}: {error}"
+            ) from error
 
     @staticmethod
     def _iso_utc(value: str | date | datetime) -> str:
@@ -318,203 +508,241 @@ class SQLiteStore(
         self._commit()
 
     def _create_schema(self) -> None:
-        self.connection.executescript(
+        """Create the tables a database needs, all of them, if they are absent.
+
+        One literal statement per table, executed one by one inside the
+        migration transaction: executescript() commits the open transaction
+        first, which would let these tables outlive a migration that fails and
+        is rolled back. Indexes, triggers and the columns added over time
+        belong to the migrations, so a database created here and one upgraded
+        from an older build end up identical.
+        """
+        self.connection.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
-                user_id TEXT PRIMARY KEY,
-                created_at TEXT NOT NULL,
-                password_hash TEXT,
-                email TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS auth_sessions (
-                token_hash TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-                expires_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS profile_descriptions (
-                user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
-                description TEXT NOT NULL,
-                prompt_version TEXT,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS account_deletion_marker (
-                user_id TEXT PRIMARY KEY
-            );
-
-            CREATE TABLE IF NOT EXISTS sessions (
-                decision_id TEXT PRIMARY KEY,
-                session_id TEXT NOT NULL UNIQUE,
-                user_id TEXT NOT NULL,
-                name TEXT,
-                context_paragraph TEXT,
-                decision_text TEXT NOT NULL,
-                options_json TEXT,
-                decision_date TEXT NOT NULL,
-                approval_date TEXT,
-                status TEXT NOT NULL CHECK (
-                    status IN ('pending', 'approved', 'rejected')
-                ),
-                advisor_top_choice INTEGER,
-                retry_flag INTEGER NOT NULL DEFAULT 0,
-                synthetic INTEGER NOT NULL DEFAULT 0,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS decision_embeddings (
-                decision_id TEXT NOT NULL,
-                model_version TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                dim INTEGER NOT NULL,
-                vector BLOB NOT NULL,
-                source_text_sha256 TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                PRIMARY KEY (decision_id, model_version),
-                FOREIGN KEY (decision_id)
-                    REFERENCES sessions(decision_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS chat_messages (
-                message_id TEXT PRIMARY KEY,
-                session_id TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                role TEXT NOT NULL CHECK (
-                    role IN ('user', 'system')
-                ),
-                text TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (session_id)
-                    REFERENCES sessions(session_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS quiz_responses (
-                quiz_response_id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                question_id TEXT NOT NULL,
-                selected_answer TEXT NOT NULL,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS extraction_results (
-                decision_id TEXT PRIMARY KEY,
-                session_id TEXT NOT NULL UNIQUE,
-                user_id TEXT NOT NULL,
-                extraction_status TEXT NOT NULL CHECK (
-                    extraction_status IN (
-                        'success',
-                        'insufficient_evidence',
-                        'error'
-                    )
-                ),
-                prompt_version TEXT NOT NULL,
-                prompt_sha256 TEXT NOT NULL,
-                model_version TEXT NOT NULL,
-                error_type TEXT,
-                error_message TEXT,
-                schema_valid INTEGER,
-                semantic_valid INTEGER,
-                warnings_json TEXT,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (decision_id)
-                    REFERENCES sessions(decision_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (session_id)
-                    REFERENCES sessions(session_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS observations (
-                observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id TEXT NOT NULL,
-                extraction_result_id TEXT,
-                quiz_response_id TEXT,
-                trait_id TEXT NOT NULL,
-                score REAL,
-                confidence REAL NOT NULL CHECK (
-                    confidence >= 0.0 AND confidence <= 1.0
-                ),
-                evidence_json TEXT NOT NULL,
-                situational_factor_json TEXT,
-                context_notes TEXT NOT NULL,
-                source TEXT NOT NULL CHECK (
-                    source IN ('quiz', 'decision')
-                ),
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (extraction_result_id)
-                    REFERENCES extraction_results(decision_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (quiz_response_id)
-                    REFERENCES quiz_responses(quiz_response_id)
-                    ON DELETE CASCADE,
-                CHECK (
-                    (
-                        source = 'decision'
-                        AND extraction_result_id IS NOT NULL
-                        AND quiz_response_id IS NULL
-                    )
-                    OR
-                    (
-                        source = 'quiz'
-                        AND quiz_response_id IS NOT NULL
-                        AND extraction_result_id IS NULL
-                    )
-                )
-            );
-
-            CREATE UNIQUE INDEX IF NOT EXISTS uq_decision_observation
-                ON observations(extraction_result_id, trait_id)
-                WHERE extraction_result_id IS NOT NULL;
-
-            CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_observation
-                ON observations(quiz_response_id, trait_id)
-                WHERE quiz_response_id IS NOT NULL;
-
-            CREATE TRIGGER IF NOT EXISTS observations_no_update
-            BEFORE UPDATE ON observations
-            BEGIN
-                SELECT RAISE(
-                    ABORT,
-                    'observations are append-only'
-                );
-            END;
-
-            CREATE TRIGGER IF NOT EXISTS observations_no_delete
-            BEFORE DELETE ON observations
-            WHEN NOT EXISTS (
-                SELECT 1
-                FROM account_deletion_marker
-                WHERE user_id = OLD.user_id
-            )
-            BEGIN
-                SELECT RAISE(
-                    ABORT,
-                    'observations are append-only'
-                );
-            END;
+                            user_id TEXT PRIMARY KEY,
+                            created_at TEXT NOT NULL,
+                            password_hash TEXT,
+                            email TEXT
+                        )
             """
         )
-
-        self._commit()
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                            token_hash TEXT PRIMARY KEY,
+                            user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                            expires_at TEXT NOT NULL
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS profile_descriptions (
+                            user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+                            description TEXT NOT NULL,
+                            prompt_version TEXT,
+                            created_at TEXT NOT NULL
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS account_deletion_marker (
+                            user_id TEXT PRIMARY KEY
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                            decision_id TEXT PRIMARY KEY,
+                            session_id TEXT NOT NULL UNIQUE,
+                            user_id TEXT NOT NULL,
+                            name TEXT,
+                            context_paragraph TEXT,
+                            decision_text TEXT NOT NULL,
+                            options_json TEXT,
+                            decision_date TEXT NOT NULL,
+                            approval_date TEXT,
+                            status TEXT NOT NULL CHECK (
+                                status IN ('pending', 'approved', 'rejected')
+                            ),
+                            advisor_top_choice INTEGER,
+                            retry_flag INTEGER NOT NULL DEFAULT 0,
+                            synthetic INTEGER NOT NULL DEFAULT 0,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS decision_embeddings (
+                            decision_id TEXT NOT NULL,
+                            model_version TEXT NOT NULL,
+                            user_id TEXT NOT NULL,
+                            dim INTEGER NOT NULL,
+                            vector BLOB NOT NULL,
+                            source_text_sha256 TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            PRIMARY KEY (decision_id, model_version),
+                            FOREIGN KEY (decision_id)
+                                REFERENCES sessions(decision_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                            message_id TEXT PRIMARY KEY,
+                            session_id TEXT NOT NULL,
+                            user_id TEXT NOT NULL,
+                            role TEXT NOT NULL CHECK (
+                                role IN ('user', 'system')
+                            ),
+                            text TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            FOREIGN KEY (session_id)
+                                REFERENCES sessions(session_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS advice_readings (
+                            reading_id TEXT PRIMARY KEY,
+                            user_id TEXT NOT NULL,
+                            session_id TEXT NOT NULL,
+                            chat_message_id TEXT NOT NULL,
+                            pattern TEXT NOT NULL,
+                            tension TEXT NOT NULL,
+                            ranking_json TEXT NOT NULL,
+                            ranking_status TEXT NOT NULL CHECK (
+                                ranking_status IN ('ranked', 'failed')
+                            ),
+                            basis_json TEXT NOT NULL,
+                            payload_json TEXT NOT NULL,
+                            advisor_prompt_version TEXT,
+                            advisor_prompt_sha256 TEXT,
+                            ranker_prompt_version TEXT,
+                            ranker_prompt_sha256 TEXT,
+                            model_version TEXT,
+                            created_at TEXT NOT NULL,
+                            provider TEXT,
+                            ranker_provider TEXT,
+                            FOREIGN KEY (chat_message_id)
+                                REFERENCES chat_messages(message_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (session_id)
+                                REFERENCES sessions(session_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS quiz_responses (
+                            quiz_response_id TEXT PRIMARY KEY,
+                            user_id TEXT NOT NULL,
+                            question_id TEXT NOT NULL,
+                            selected_answer TEXT NOT NULL,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS extraction_results (
+                            decision_id TEXT PRIMARY KEY,
+                            session_id TEXT NOT NULL UNIQUE,
+                            user_id TEXT NOT NULL,
+                            extraction_status TEXT NOT NULL CHECK (
+                                extraction_status IN (
+                                    'success',
+                                    'insufficient_evidence',
+                                    'error'
+                                )
+                            ),
+                            prompt_version TEXT NOT NULL,
+                            prompt_sha256 TEXT NOT NULL,
+                            model_version TEXT NOT NULL,
+                            error_type TEXT,
+                            error_message TEXT,
+                            schema_valid INTEGER,
+                            semantic_valid INTEGER,
+                            warnings_json TEXT,
+                            created_at TEXT NOT NULL,
+                            FOREIGN KEY (decision_id)
+                                REFERENCES sessions(decision_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (session_id)
+                                REFERENCES sessions(session_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS observations (
+                            observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            user_id TEXT NOT NULL,
+                            extraction_result_id TEXT,
+                            quiz_response_id TEXT,
+                            trait_id TEXT NOT NULL,
+                            score REAL,
+                            confidence REAL NOT NULL CHECK (
+                                confidence >= 0.0 AND confidence <= 1.0
+                            ),
+                            evidence_json TEXT NOT NULL,
+                            situational_factor_json TEXT,
+                            context_notes TEXT NOT NULL,
+                            source TEXT NOT NULL CHECK (
+                                source IN ('quiz', 'decision')
+                            ),
+                            created_at TEXT NOT NULL,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (extraction_result_id)
+                                REFERENCES extraction_results(decision_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (quiz_response_id)
+                                REFERENCES quiz_responses(quiz_response_id)
+                                ON DELETE CASCADE,
+                            CHECK (
+                                (
+                                    source = 'decision'
+                                    AND extraction_result_id IS NOT NULL
+                                    AND quiz_response_id IS NULL
+                                )
+                                OR
+                                (
+                                    source = 'quiz'
+                                    AND quiz_response_id IS NOT NULL
+                                    AND extraction_result_id IS NULL
+                                )
+                            )
+                        )
+            """
+        )
 
     def _require_user(self, user_id: str) -> None:
         if not self.user_exists(user_id):
