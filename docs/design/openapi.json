@@ -256,6 +256,11 @@
             "title": "Observed At",
             "type": "string"
           },
+          "observed_local_date": {
+            "description": "The calendar day this observation belongs to, in the person's own time zone (YYYY-MM-DD), falling back to the UTC date for rows stored before the zone was kept. Group and label days with this value; plot positions with observed_at.",
+            "title": "Observed Local Date",
+            "type": "string"
+          },
           "score": {
             "anyOf": [
               {
@@ -275,6 +280,7 @@
         },
         "required": [
           "observed_at",
+          "observed_local_date",
           "trait_id",
           "confidence"
         ],
@@ -354,6 +360,18 @@
             },
             "title": "Options",
             "type": "array"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person's IANA time zone, such as Africa/Cairo, used to record which calendar day the decision belongs to. Omitted: the day falls back to the UTC date.",
+            "title": "Timezone"
           }
         },
         "required": [
@@ -833,6 +851,18 @@
             "title": "Decision Text",
             "type": "string"
           },
+          "local_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calendar day the decision belongs to in the person's own time zone (YYYY-MM-DD). Null for decisions stored before the zone was kept; use it, never the UTC date, to group or label a day.",
+            "title": "Local Date"
+          },
           "name": {
             "anyOf": [
               {
@@ -870,6 +900,11 @@
             "title": "Readings",
             "type": "array"
           },
+          "reminder_days": {
+            "description": "How many days a pending decision waits before it is due, from the server's settings. The screen shows this number and never keeps its own copy of the rule.",
+            "title": "Reminder Days",
+            "type": "integer"
+          },
           "reminder_due": {
             "title": "Reminder Due",
             "type": "boolean"
@@ -896,6 +931,7 @@
           "decision_date",
           "status",
           "reminder_due",
+          "reminder_days",
           "saved_chat"
         ],
         "title": "SessionDetailResponse",
@@ -1049,6 +1085,18 @@
             "title": "Decision Text",
             "type": "string"
           },
+          "local_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The calendar day the decision belongs to in the person's own time zone (YYYY-MM-DD). Null for decisions stored before the zone was kept; use it, never the UTC date, to group or label a day.",
+            "title": "Local Date"
+          },
           "name": {
             "anyOf": [
               {
@@ -1079,6 +1127,11 @@
             ],
             "title": "Options"
           },
+          "reminder_days": {
+            "description": "How many days a pending decision waits before it is due, from the server's settings. The screen shows this number and never keeps its own copy of the rule.",
+            "title": "Reminder Days",
+            "type": "integer"
+          },
           "reminder_due": {
             "title": "Reminder Due",
             "type": "boolean"
@@ -1097,7 +1150,8 @@
           "decision_text",
           "decision_date",
           "status",
-          "reminder_due"
+          "reminder_due",
+          "reminder_days"
         ],
         "title": "SessionSummary",
         "type": "object"
@@ -1243,8 +1297,15 @@
             "type": "number"
           },
           "context_notes": {
-            "title": "Context Notes",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Notes"
           },
           "evidence": {
             "items": {
@@ -1252,6 +1313,31 @@
             },
             "title": "Evidence",
             "type": "array"
+          },
+          "evidence_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Origin"
+          },
+          "model_evidence": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Evidence"
           },
           "score": {
             "anyOf": [
@@ -1287,7 +1373,6 @@
           "trait_id",
           "confidence",
           "evidence",
-          "context_notes",
           "source"
         ],
         "title": "TraitObservation",

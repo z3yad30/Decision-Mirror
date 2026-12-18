@@ -25,7 +25,6 @@ def store(tmp_path):
         decision_date="2026-12-01T10:00:00Z",
         approval_date=None,
         status="pending",
-        advisor_top_choice=None,
         retry_flag=False,
         synthetic=False,
         name="Two offers",
@@ -98,13 +97,14 @@ def test_the_migration_adds_the_columns_to_an_existing_database(tmp_path):
     old.create_session(
         user_id="U1", decision_id="D1", session_id="S1",
         decision_text="An old row.", decision_date="2026-12-01T10:00:00Z",
-        approval_date="2026-12-02T10:00:00Z", status="approved",
-        advisor_top_choice=None, retry_flag=False, synthetic=False,
+        approval_date="2026-12-02T10:00:00Z", status="approved", retry_flag=False, synthetic=False,
         name="Old", context_paragraph=None, options=OPTIONS,
     )
-    # Put the database back to the schema before this stage.
+    # Put the database back to the schema before this stage: the columns gone
+    # and the schema version back to the one that build wrote.
     for column in ("chosen_option", "chosen_rank", "chosen_is_top"):
         old.connection.execute(f"ALTER TABLE sessions DROP COLUMN {column}")
+    old.connection.execute("PRAGMA user_version = 0")
     old.connection.commit()
     old.close()
 

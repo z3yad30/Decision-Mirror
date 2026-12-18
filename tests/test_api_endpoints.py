@@ -624,7 +624,6 @@ def persist_synthetic_decisions(store, user_id, synthetic_user):
             decision_date=decision["date"],
             approval_date=decision["date"] if decision["status"] == "approved" else None,
             status=decision["status"],
-            advisor_top_choice=None,
             retry_flag=False,
             synthetic=decision["synthetic"],
         )

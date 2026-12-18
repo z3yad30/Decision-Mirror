@@ -198,26 +198,73 @@ export function Dashboard() {
               }
               type="button"
             >
-              <TraitRing
-                color={color}
-                delay={0.08 * index}
-                size={58}
-                stroke={5}
-                value={isT06(trait) ? null : scoreOf(trait)}
-              />
+              {isT06(trait) ? (
+                // Self-consistency has no single score: it is one state per
+                // trait, so the row shows all five instead of an empty ring.
+                <span className="flex w-full flex-col gap-1.5">
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <span className="text-sm font-semibold text-[var(--dm-ink)]">
+                      {traitName(trait.trait_id)}
+                    </span>
+                    <span className="text-[11px] text-[var(--dm-ink-2)]">
+                      {(() => {
+                        const counted = trait.states.filter(
+                          (state) => typeof state.value === "number",
+                        ).length;
+                        if (counted === 0) {
+                          return `none of ${trait.states.length} traits has enough decisions yet`;
+                        }
+                        return `${counted} of ${trait.states.length} traits have a value`;
+                      })()}
+                    </span>
+                  </span>
 
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold text-[var(--dm-ink)]">
-                  {traitName(trait.trait_id)}
+                  <span className="grid grid-cols-5 gap-1">
+                    {trait.states.map((state) => (
+                      <span
+                        className="flex min-w-0 flex-col items-center rounded-lg bg-[var(--dm-surface-2)] px-1 py-1"
+                        key={state.trait_id}
+                        title={`${traitName(state.trait_id)}: ${
+                          typeof state.value === "number"
+                            ? `${state.value.toFixed(2)} (${state.tier}, ${state.usable_count} usable)`
+                            : "not enough decisions yet"
+                        }`}
+                      >
+                        <span className="text-[9px] leading-none text-[var(--dm-ink-2)]">
+                          {state.trait_id}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold leading-tight tabular-nums ${
+                            typeof state.value === "number"
+                              ? "text-[var(--dm-ink)]"
+                              : "text-[var(--dm-ink-2)]"
+                          }`}
+                        >
+                          {typeof state.value === "number"
+                            ? state.value.toFixed(2)
+                            : "—"}
+                        </span>
+                      </span>
+                    ))}
+                  </span>
                 </span>
-                <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[var(--dm-ink-2)]">
-                  {/* How many approved decisions stand behind this trait, then
-                      how much evidence there is in total. The score itself is
-                      the ring, so it is not repeated here. */}
-                  <span className="font-semibold text-[var(--dm-ink)]">
-                    {isT06(trait)
-                      ? `${trait.states.length} traits compared`
-                      : (() => {
+              ) : (
+                <>
+                  <TraitRing
+                    color={color}
+                    delay={0.08 * index}
+                    size={58}
+                    stroke={5}
+                    value={scoreOf(trait)}
+                  />
+
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-[var(--dm-ink)]">
+                      {traitName(trait.trait_id)}
+                    </span>
+                    <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-[var(--dm-ink-2)]">
+                      <span className="font-semibold text-[var(--dm-ink)]">
+                        {(() => {
                           const count = decisionsByTrait[trait.trait_id] ?? 0;
 
                           // What this measures is decision evidence with a
@@ -227,13 +274,15 @@ export function Dashboard() {
                           if (count === 0) return "no decision evidence yet";
                           return `${count} ${count === 1 ? "decision" : "decisions"}`;
                         })()}
-                  </span>
+                      </span>
 
-                  {!isT06(trait) && confidenceOf(trait) !== null && (
-                    <span>{percent(confidenceOf(trait))} confidence</span>
-                  )}
-                </span>
-              </span>
+                      {confidenceOf(trait) !== null && (
+                        <span>{percent(confidenceOf(trait))} confidence</span>
+                      )}
+                    </span>
+                  </span>
+                </>
+              )}
             </button>
           </li>
         );

@@ -4,7 +4,9 @@ import logging
 import os
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+import sqlite3
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from decision_mirror.app import context as service_context
@@ -140,6 +142,12 @@ def _run_service(function, *args):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
         except InvalidTransition as error:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        except services.RateLimitedError as error:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=str(error),
+                headers={"Retry-After": str(error.retry_after_seconds)},
+            ) from error
         except services.ChoiceNotAllowedError as error:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -159,6 +167,31 @@ def _run_service(function, *args):
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=str(error),
+                headers={"Retry-After": RETRY_AFTER_SECONDS},
+            ) from error
+        except sqlite3.IntegrityError as error:
+            # A unique or primary-key rule settled a race between two requests.
+            # The constraint name is logged; no row content ever is.
+            _logger.warning(
+                "409 on %s: integrity error (%s)",
+                getattr(function, "__name__", function),
+                getattr(error, "sqlite_errorname", type(error).__name__),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This changed while you were working. Reload and check.",
+            ) from error
+        except sqlite3.OperationalError as error:
+            if "locked" not in str(error).lower() and "busy" not in str(error).lower():
+                raise
+            # The writer waited the full busy timeout: retrying works.
+            _logger.warning(
+                "503 on %s: the database is busy",
+                getattr(function, "__name__", function),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="The app is busy saving another change; retry",
                 headers={"Retry-After": RETRY_AFTER_SECONDS},
             ) from error
         except services.NotConfiguredError as error:
@@ -191,14 +224,26 @@ def register(request: schemas.RegisterRequest) -> schemas.AuthResponse:
     responses=_LOGIN_ERRORS,
     response_model=schemas.AuthResponse,
 )
-def login(request: schemas.LoginRequest) -> schemas.AuthResponse:
+def login(
+    request: schemas.LoginRequest,
+    http_request: Request,
+) -> schemas.AuthResponse:
     try:
         return services.login(
             request.email,
             request.password.get_secret_value(),
+            client_ip=(
+                http_request.client.host if http_request.client else None
+            ),
         )
     except PermissionError as error:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password") from error
+    except services.RateLimitedError as error:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(error),
+            headers={"Retry-After": str(error.retry_after_seconds)},
+        ) from error
 
 
 @app.post(

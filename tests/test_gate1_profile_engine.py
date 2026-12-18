@@ -64,7 +64,6 @@ def _store_omar(database: str) -> SQLiteStore:
             decision_date=decision["date"],
             approval_date=decision["date"],
             status=decision["status"],
-            advisor_top_choice=True,
             retry_flag=False,
             synthetic=True,
         )

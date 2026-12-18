@@ -23,7 +23,10 @@ INVALID_DIR = ROOT / "schemas" / "examples" / "invalid"
 def test_valid_fixture_round_trips(fixture_path):
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
     model = ExtractionOutput.model_validate(fixture["response"])
-    assert model.model_dump(mode="json") == fixture["response"]
+    # The evidence-origin fields are optional and filled after the verbatim
+    # rule runs, so a fixture that does not mention them must round-trip
+    # without them.
+    assert model.model_dump(mode="json", exclude_unset=True) == fixture["response"]
 
 
 @pytest.mark.parametrize("fixture_path", sorted(INVALID_DIR.glob("*.json")))

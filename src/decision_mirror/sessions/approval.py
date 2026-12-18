@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -8,6 +9,7 @@ from typing import Callable, Protocol
 
 from decision_mirror.common.config import Settings
 from decision_mirror.common.gateway import last_provider
+from decision_mirror.storage.timeutil import canonical_timestamp
 from decision_mirror.common.models import (
     DecisionEmbedding,
     DecisionRecord,
@@ -22,7 +24,7 @@ from decision_mirror.extraction.validation import (
     classify_api_error,
     classify_response,
 )
-from decision_mirror.extraction.verbatim import enforce_verbatim
+from decision_mirror.extraction.verbatim import enforce_verbatim_with_origin
 from decision_mirror.profiling.aggregation import (
     TraitState,
     compute_profile,
@@ -57,7 +59,6 @@ class ApprovalStore(Protocol):
         user_id: str,
         decision_id: str,
         retry_flag: bool | None = None,
-        advisor_top_choice: bool | None = None,
     ) -> None: ...
 
     def get_extraction_result(
@@ -66,12 +67,20 @@ class ApprovalStore(Protocol):
         decision_id: str,
     ) -> ExtractionResult | None: ...
 
+    def approve_session_if_pending(
+        self,
+        user_id: str,
+        decision_id: str,
+        approval_date: str,
+    ) -> bool: ...
+
     def save_extraction_result(
         self,
         user_id: str,
         decision_id: str,
         result: ExtractionResult,
         provider: str | None = None,
+        created_at: str | None = None,
     ) -> None: ...
 
     def save_embedding(self, embedding: DecisionEmbedding) -> None: ...
@@ -122,7 +131,6 @@ class ApprovalPipeline:
         self,
         user_id: str,
         decision_id: str,
-        advisor_top_choice: bool | None = None,
     ) -> ApprovalOutcome:
         session = self.store.get_session(user_id, decision_id)
         if session is None:
@@ -133,18 +141,13 @@ class ApprovalPipeline:
         now = self.clock()
         if session.status != SessionStatus.APPROVED:
             approved_session = apply_event(session, "approve", now)
-            self.store.update_session_status(
+            # Compare-and-set: if another process approved it in the meantime,
+            # this call did not win and simply carries on as an idempotent
+            # approve of the row that is already approved.
+            self.store.approve_session_if_pending(
                 user_id,
                 decision_id,
-                approved_session.status.value,
-                approved_session.approval_date.isoformat(),
-            )
-
-        if advisor_top_choice is not None:
-            self.store.update_session_flags(
-                user_id,
-                decision_id,
-                advisor_top_choice=advisor_top_choice,
+                canonical_timestamp(approved_session.approval_date),
             )
 
         session = self.store.get_session(user_id, decision_id)
@@ -168,7 +171,7 @@ class ApprovalPipeline:
                     retry_flag=False,
                 )
         else:
-            extraction_ok = self._extract(session)
+            extraction_ok = self._extract(session, now)
 
         final_session = self.store.get_session(user_id, decision_id)
         if final_session is None:
@@ -232,7 +235,7 @@ class ApprovalPipeline:
             )
             return False
 
-    def _extract(self, session: DecisionRecord) -> bool:
+    def _extract(self, session: DecisionRecord, now: datetime) -> bool:
         payload = {
             "decision_id": session.decision_id,
             "user_id": session.user_id,
@@ -288,17 +291,28 @@ class ApprovalPipeline:
         # decision text does not contain never reaches the store.
         result = result.model_copy(
             update={
-                "traits": enforce_verbatim(
+                "traits": enforce_verbatim_with_origin(
                     session.decision_text, result.traits or []
                 )
             }
         )
-        self.store.save_extraction_result(
-            session.user_id,
-            session.decision_id,
-            result,
-            provider=last_provider(),
-        )
+        try:
+            self.store.save_extraction_result(
+                session.user_id,
+                session.decision_id,
+                result,
+                provider=last_provider(),
+                created_at=now.isoformat(),
+            )
+        except sqlite3.IntegrityError:
+            # Another process stored this decision's extraction first. Its row
+            # stands, ours is discarded, and no second set of observations is
+            # written: the caller re-reads the stored one.
+            logger.info(
+                "extraction for decision_id=%s was stored by another process",
+                session.decision_id,
+            )
+            return True
         self.store.update_session_flags(
             session.user_id,
             session.decision_id,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 import threading
@@ -16,6 +17,11 @@ from decision_mirror.advisory.constants import ADVICE_OPENING
 from decision_mirror.advisory.prompt_registry import load_prompt
 from decision_mirror.advisory.ranker import citations_in
 from decision_mirror.common.language import require_english
+from decision_mirror.storage.timeutil import (
+    decision_day,
+    local_date_in,
+    validate_time_zone,
+)
 from decision_mirror.common.config import Settings
 from decision_mirror.common.gateway import last_provider
 from decision_mirror.common.models import (
@@ -60,6 +66,7 @@ from decision_mirror.profiling.aggregation import (
     compute_profile as _compute_profile,
 )
 from decision_mirror.profiling.self_consistency import compute_t06
+from decision_mirror.app.auth import RateLimitedError
 from decision_mirror.app.auth import authenticate, register_user
 from decision_mirror.app.roles import (
     Advisor,
@@ -110,6 +117,9 @@ def _configured_store() -> _ProfileStore:
         )
     return _profile_store
 
+
+# Re-exported so the API maps one name, wherever the limit is enforced.
+RateLimitedError = RateLimitedError
 
 class NotFoundError(LookupError):
     """The user, session or resource does not exist for this user."""
@@ -446,8 +456,10 @@ def _summary_fields(session: DecisionRecord, now: datetime) -> dict[str, Any]:
         "decision_text": session.decision_text,
         "options": session.options,
         "decision_date": session.decision_date,
+        "local_date": session.local_date,
         "status": session.status,
         "reminder_due": is_reminder_due(session, now, _current_settings()),
+        "reminder_days": _current_settings().reminder_days,
         "needs_retry": session.retry_flag,
         "chosen_option": session.chosen_option,
         "chosen_rank": session.chosen_rank,
@@ -516,7 +528,10 @@ def _consolidate_decision_text(session: DecisionRecord) -> None:
             "The assistant could not prepare the decision; retry"
         ) from error
     store.update_session_decision_text(
-        session.user_id, session.decision_id, decision_text
+        session.user_id,
+        session.decision_id,
+        decision_text,
+        consolidated_at=_now().isoformat(),
     )
 
 
@@ -541,9 +556,13 @@ def register(
     return register_user(email, password, accepted_privacy_notice)
 
 
-def login(email: str, password: str) -> AuthResponse:
-    """Authenticate a user and return an authentication session."""
-    return authenticate(email, password)
+def login(
+    email: str,
+    password: str,
+    client_ip: str | None = None,
+) -> AuthResponse:
+    """Authenticate a user, with the sign-in limit in front of it."""
+    return authenticate(email, password, client_ip=client_ip)
 
 
 def submit_quiz(
@@ -560,15 +579,22 @@ def submit_quiz(
     observations = score_answers(request.answers)  # validates before saving
     submission_id = f"quiz-{uuid4().hex}"
     created_at = _now().isoformat()
-    with store.transaction():  # all answers and observations, or none
-        for (question_id, option_id), observation in zip(
-            request.answers.items(), observations
-        ):
-            response_id = f"{submission_id}-{question_id}"
-            store.save_quiz_response(user_id, response_id, question_id, option_id)
-            store.append_observation(
-                user_id, None, response_id, observation, created_at
-            )
+    try:
+        with store.transaction():  # all answers and observations, or none
+            for (question_id, option_id), observation in zip(
+                request.answers.items(), observations
+            ):
+                response_id = f"{submission_id}-{question_id}"
+                store.save_quiz_response(
+                    user_id, response_id, question_id, option_id, created_at
+                )
+                store.append_observation(
+                    user_id, None, response_id, observation, created_at
+                )
+    except sqlite3.IntegrityError as error:
+        # The check above can be passed by two requests at once; the unique
+        # index is what actually settles it.
+        raise ConflictError("The quiz has already been submitted") from error
     return QuizSubmissionResponse(
         quiz_response_id=submission_id,
         observations=observations,
@@ -599,6 +625,11 @@ def open_session(
     for value in (request.name or "", context, *options):
         require_english(value)
 
+    client_tz = (
+        validate_time_zone(request.timezone)
+        if request.timezone is not None
+        else None
+    )
     now = _now()
     session_id = f"ses-{uuid4().hex}"
     decision_id = f"dec-{uuid4().hex}"
@@ -610,12 +641,13 @@ def open_session(
         decision_date=now.isoformat(),
         approval_date=None,
         status="pending",
-        advisor_top_choice=None,
         retry_flag=False,
         synthetic=False,
         name=request.name,
         context_paragraph=context,
         options=options,
+        client_tz=client_tz,
+        local_date=local_date_in(now, client_tz) if client_tz else None,
     )
     return _detail(_find_session(user_id, session_id), now)
 
@@ -1407,6 +1439,9 @@ def get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse:
         HistoryEntry(
             decision_id=session.decision_id,
             observed_at=session.decision_date,
+            observed_local_date=decision_day(
+                session.decision_date, session.local_date
+            ),
             trait_id=observation.trait_id,
             score=observation.score,
             confidence=observation.confidence,

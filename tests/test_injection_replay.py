@@ -62,7 +62,6 @@ def test_edge_case_injections_are_replayed_as_data_with_a_fake_client():
                 decision_date="2026-12-01T11:00:00Z",
                 approval_date=None,
                 status="pending",
-                advisor_top_choice=None,
                 retry_flag=False,
                 synthetic=False,
             )
@@ -169,7 +168,6 @@ def test_service_chat_replays_injections_without_changing_saved_decision():
         decision_date="2026-12-01T11:00:00Z",
         approval_date=None,
         status="pending",
-        advisor_top_choice=None,
         retry_flag=False,
         synthetic=False,
         context_paragraph=source["decision_text"],

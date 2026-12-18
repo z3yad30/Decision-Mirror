@@ -242,6 +242,9 @@ def test_the_readings_table_is_created_on_an_existing_database(tmp_path):
     database = str(tmp_path / "old.db")
     store = SQLiteStore(database)
     store.connection.execute("DROP TABLE advice_readings")
+    # A database from a build that predates the table carries an older schema
+    # version; only then is the store expected to add what is missing.
+    store.connection.execute("PRAGMA user_version = 0")
     store.connection.commit()
     store.close()
 

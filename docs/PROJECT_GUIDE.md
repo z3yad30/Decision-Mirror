@@ -1203,10 +1203,27 @@ flowchart TB
 
 - `storage/sqlite_store.py` — one connection per request, WAL and a five-second busy timeout for
   file databases, `check_same_thread=False` because the request owns its connection. Tables:
-  `users`, `auth_sessions`, `quiz_responses`, `sessions`, `chat_messages`, `advice_readings`,
+  `users`, `auth_sessions`, `login_attempts`, `quiz_responses`, `sessions`, `chat_messages`, `advice_readings`,
   `extraction_results`, `observations`, `embeddings`.
-- Schema creation and every migration run on open (`_create_schema`, `_migrate_schema`), so an
-  existing database upgrades in place and there is no separate migrate command.
+- The database carries its own schema version in `PRAGMA user_version` (`SCHEMA_VERSION` in the
+  store). `_create_schema` creates the tables and the numbered list in `_MIGRATIONS` upgrades an
+  older file, both inside one transaction with the version bump, so a failed migration leaves the
+  file exactly as it was. A file written by a newer build is refused untouched, and an older file
+  is copied once to `<name>.bak-v<old version>` before its first migration. `scripts/db_info.py`
+  reads a database without writing to it and prints the version, the columns, the row counts and
+  the timestamp shapes it finds.
+- Every timestamp column holds one shape: `YYYY-MM-DDTHH:MM:SS.ffffffZ`, UTC (`storage/timeutil.py`).
+  A value without a UTC offset is refused rather than assumed.
+- A decision belongs to the person's own calendar day: `sessions.client_tz` and `sessions.local_date`
+  are computed once when the session opens, the history response carries `observed_local_date`, and
+  the screens group and label days with it. Rows stored before the zone was kept have no local date
+  and fall back to the UTC day.
+- `sessions.context_paragraph` is what the person typed and never changes; `sessions.decision_text`
+  is what the pipeline reads, equal to it until `text_consolidated_at` is set.
+- `observations.evidence_origin` says whether the stored evidence is the model's own quotes
+  (`model`), some of them (`partial`), a sentence of the decision substituted for them (`fallback`),
+  or nothing because the trait had no score (`none`); `model_evidence_json` keeps the quotes as the
+  model wrote them.
 
 ### 18.12 Prompts and their hashes
 

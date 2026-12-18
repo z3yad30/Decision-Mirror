@@ -61,8 +61,15 @@ class TraitObservation(StrictModel):
     confidence: float = Field(ge=0.0, le=1.0)
     evidence: list[str]
     situational_factor: Optional[SituationalFactor] = None
-    context_notes: str
+    # Null means "nothing to note". A quiz answer has no notes at all, which is
+    # different from a decision whose trait needed a sentence of explanation.
+    context_notes: Optional[str] = None
     source: Source
+    # Where the stored evidence came from: the model's own quotes, some of them,
+    # a sentence of the decision substituted for them, or nothing because the
+    # trait had no score. Null on rows stored before this was recorded.
+    evidence_origin: Optional[str] = None
+    model_evidence: Optional[list[str]] = None
 
     @model_validator(mode="after")
     def validate_score_support(self) -> "TraitObservation":
@@ -71,7 +78,11 @@ class TraitObservation(StrictModel):
                 raise ValueError("null score requires confidence 0.0")
             if self.evidence:
                 raise ValueError("null score requires empty evidence")
-            if self.trait_id != TraitId.T06 and not self.context_notes.strip():
+            if (
+                self.source == Source.DECISION
+                and self.trait_id != TraitId.T06
+                and not (self.context_notes or "").strip()
+            ):
                 raise ValueError("null T01-T05 score requires explanatory context_notes")
         elif not self.evidence:
             raise ValueError("non-null score requires at least one evidence item")
@@ -96,6 +107,10 @@ class ExtractionTrait(StrictModel):
     evidence: list[str]
     situational_factor: Optional[SituationalFactor] = None
     context_notes: str
+    # Where the stored evidence came from, and what the model wrote before
+    # anything was dropped. Both are filled once the verbatim rule has run.
+    evidence_origin: Optional[str] = None
+    model_evidence: Optional[list[str]] = None
 
     @model_validator(mode="after")
     def validate_trait_contract(self) -> "ExtractionTrait":
@@ -242,12 +257,18 @@ class DecisionRecord(StrictModel):
     options: Optional[list[str]] = None
     decision_date: datetime
     approval_date: Optional[datetime] = None
+    # The zone the session was opened in and the calendar day it belongs to
+    # there, computed once at creation. Both stay None for rows stored before
+    # the zone was kept; nothing is invented for them.
+    client_tz: Optional[str] = None
+    # When decision_text stopped being context_paragraph, if it ever did.
+    text_consolidated_at: Optional[datetime] = None
+    local_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     status: SessionStatus
     observations: list[TraitObservation]
     prompt_version: Optional[str] = None
     prompt_sha256: Optional[str] = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
     model_version: Optional[str] = None
-    advisor_top_choice: Optional[bool] = None
     retry_flag: bool = False
     synthetic: bool = False
     # Stage 5: the option the person said they chose, when they said one, and
@@ -256,7 +277,9 @@ class DecisionRecord(StrictModel):
     chosen_rank: Optional[int] = None
     chosen_is_top: Optional[bool] = None
 
-    @field_validator("decision_date", "approval_date", mode="before")
+    @field_validator(
+        "decision_date", "approval_date", "text_consolidated_at", mode="before"
+    )
     @classmethod
     def normalize_utc_dates(cls, value: object) -> object:
         return _normalize_utc_datetime(value)

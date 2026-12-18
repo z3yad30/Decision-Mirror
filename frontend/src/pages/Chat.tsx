@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+
+import { saveDraft, takeDraft } from "../api/client";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, errorMessage } from "../api/client";
 import AdviceCard from "../components/AdviceCard";
@@ -40,6 +42,16 @@ type AdviceData = {
 
 export function Chat() {
   const { sessionId } = useParams<{ sessionId: string }>();
+
+  // A draft survives the sign-in a 401 forces: it is kept per session and
+  // restored when the person comes back to this screen.
+  useEffect(() => {
+    if (!sessionId) return;
+    const kept = takeDraft(sessionId);
+    if (kept) {
+      setInput(kept);
+    }
+  }, [sessionId]);
   const navigate = useNavigate();
 
   const [session, setSession] = useState<SessionData | null>(null);
@@ -748,7 +760,12 @@ export function Chat() {
               <div className="flex items-end gap-3 rounded-2xl border border-[var(--dm-line)] bg-[var(--dm-surface-2)] p-2 transition focus-within:border-[var(--dm-line)]">
                 <textarea
                   value={input}
-                  onChange={(event) => setInput(event.target.value)}
+                  onChange={(event) => {
+                    setInput(event.target.value);
+                    if (sessionId) {
+                      saveDraft(sessionId, event.target.value);
+                    }
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();

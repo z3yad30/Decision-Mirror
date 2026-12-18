@@ -3,7 +3,7 @@ import hashlib
 import sqlite3
 from pathlib import Path
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy
 
@@ -20,6 +20,13 @@ from decision_mirror.common.models import (
     _normalize_utc_datetime,
 )
 
+from .timeutil import (
+    canonical_timestamp,
+    decision_day,
+    parse_timestamp,
+    validate_time_zone,
+)
+
 from .interfaces import (
     ChatMessageRepository,
     AuthRepository,
@@ -30,6 +37,736 @@ from .interfaces import (
     SessionRepository,
     UserRepository,
 )
+
+
+# The schema version this build writes. It lives in the SQLite header
+# (PRAGMA user_version), so it travels with the data instead of in a side file,
+# and an older build can tell that a file is newer than it understands.
+#
+# 1 = the schema of main at e8dbb3c: every column, index and trigger the store
+#     had accumulated by then.
+# 2 = one canonical timestamp format everywhere, plus the zone and the local
+#     day a session was opened in.
+# 3 = a quiz answer carries its time, and one person answers each question once.
+# 4 = advisor_top_choice retired; chosen_is_top carries the meaning.
+# 5 = sessions.text_consolidated_at says when decision_text stopped being the
+#     paragraph the person typed.
+# 6 = observations.context_notes may be absent; a quiz answer has no notes.
+# 7 = observations.evidence_origin and model_evidence_json record where a
+#     trait's evidence came from.
+# 8 = login_attempts holds failed sign-ins for the throttle.
+# 9 = auth_sessions.issued_at, so a token has an idle timeout and a hard cap.
+SCHEMA_VERSION = 9
+
+# A renewal is written only when it moves the expiry by more than this, so an
+# active session does not write to the database on every request.
+_RENEWAL_WRITE_INTERVAL = timedelta(minutes=5)
+
+
+class SchemaTooNewError(RuntimeError):
+    """The database was written by a newer build; it is left untouched."""
+
+
+class MigrationError(RuntimeError):
+    """A migration refused to run, and was rolled back, because of the data."""
+
+
+def _schema_columns(connection: sqlite3.Connection) -> dict[str, set[str]]:
+    """Every table's columns, one literal PRAGMA per table.
+
+    A table that does not exist yet comes back with no columns, which is what
+    the migrations below test against.
+    """
+    return {
+        "users": {
+            row[1] for row in connection.execute("PRAGMA table_info(users)")
+        },
+        "sessions": {
+            row[1] for row in connection.execute("PRAGMA table_info(sessions)")
+        },
+        "chat_messages": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(chat_messages)")
+        },
+        "advice_readings": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(advice_readings)")
+        },
+        "extraction_results": {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(extraction_results)"
+            )
+        },
+        "observations": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(observations)")
+        },
+        "auth_sessions": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(auth_sessions)")
+        },
+        "profile_descriptions": {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(profile_descriptions)"
+            )
+        },
+        "decision_embeddings": {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(decision_embeddings)"
+            )
+        },
+        "quiz_responses": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(quiz_responses)")
+        },
+    }
+
+
+def _rows_listing(rows: list[sqlite3.Row] | list[tuple]) -> str:
+    """Name the offending rows of a duplicate check, without quoting data."""
+    return "; ".join(
+        f"{row[0]!r} appears {row[1]} times (rowids {row[2]})" for row in rows
+    )
+
+
+def _rename_advisor_top_choice(connection: sqlite3.Connection) -> None:
+    """The old boolean column became ``advisor_top_choice``."""
+    columns = _schema_columns(connection)["sessions"]
+    if "advisor_top_choice_approved" not in columns:
+        return
+    if "advisor_top_choice" in columns:
+        raise MigrationError(
+            "sessions holds both advisor_top_choice_approved and "
+            "advisor_top_choice, so the old column cannot be folded in "
+            "without guessing which values are right. Nothing was changed. "
+            "Merge the two columns by hand, then open the app again."
+        )
+    if sqlite3.sqlite_version_info < (3, 25, 0):
+        raise MigrationError(
+            "SQLite 3.25.0 or newer is needed to rename "
+            "sessions.advisor_top_choice_approved; this Python has SQLite "
+            f"{sqlite3.sqlite_version}"
+        )
+    connection.execute(
+        "ALTER TABLE sessions RENAME COLUMN "
+        "advisor_top_choice_approved TO advisor_top_choice"
+    )
+
+
+def _create_indexes_and_triggers(connection: sqlite3.Connection) -> None:
+    """Every index and trigger of the current schema, created if missing.
+
+    A unique index cannot be created over rows that break it, so each one is
+    preceded by a check that names the offending rows and changes nothing.
+    """
+    duplicate_emails = connection.execute(
+        """
+        SELECT lower(email) AS value, count(*) AS n, group_concat(rowid) AS rows
+        FROM users
+        WHERE email IS NOT NULL
+        GROUP BY lower(email)
+        HAVING count(*) > 1
+        """
+    ).fetchall()
+    if duplicate_emails:
+        raise MigrationError(
+            "users holds more than one account for the same email address "
+            "(ignoring case), so the unique email index cannot be created: "
+            + _rows_listing(duplicate_emails)
+            + ". Nothing was changed. Merge or remove those accounts by hand, "
+            "then open the app again."
+        )
+
+    duplicate_decision_observations = connection.execute(
+        """
+        SELECT extraction_result_id || '|' || trait_id AS value,
+               count(*) AS n,
+               group_concat(rowid) AS rows
+        FROM observations
+        WHERE extraction_result_id IS NOT NULL
+        GROUP BY extraction_result_id, trait_id
+        HAVING count(*) > 1
+        """
+    ).fetchall()
+    if duplicate_decision_observations:
+        raise MigrationError(
+            "observations holds more than one score for the same trait of the "
+            "same extraction, so the unique index cannot be created: "
+            + _rows_listing(duplicate_decision_observations)
+            + ". Nothing was changed. Remove the duplicates by hand, then open "
+            "the app again."
+        )
+
+    duplicate_quiz_observations = connection.execute(
+        """
+        SELECT quiz_response_id || '|' || trait_id AS value,
+               count(*) AS n,
+               group_concat(rowid) AS rows
+        FROM observations
+        WHERE quiz_response_id IS NOT NULL
+        GROUP BY quiz_response_id, trait_id
+        HAVING count(*) > 1
+        """
+    ).fetchall()
+    if duplicate_quiz_observations:
+        raise MigrationError(
+            "observations holds more than one score for the same trait of the "
+            "same quiz answer, so the unique index cannot be created: "
+            + _rows_listing(duplicate_quiz_observations)
+            + ". Nothing was changed. Remove the duplicates by hand, then open "
+            "the app again."
+        )
+
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique "
+        "ON users(email COLLATE NOCASE) WHERE email IS NOT NULL"
+    )
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_decision_observation
+            ON observations(extraction_result_id, trait_id)
+            WHERE extraction_result_id IS NOT NULL
+        """
+    )
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_observation
+            ON observations(quiz_response_id, trait_id)
+            WHERE quiz_response_id IS NOT NULL
+        """
+    )
+    connection.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS observations_no_update
+        BEFORE UPDATE ON observations
+        BEGIN
+            SELECT RAISE(
+                ABORT,
+                'observations are append-only'
+            );
+        END
+        """
+    )
+    connection.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS observations_no_delete
+        BEFORE DELETE ON observations
+        WHEN NOT EXISTS (
+            SELECT 1
+            FROM account_deletion_marker
+            WHERE user_id = OLD.user_id
+        )
+        BEGIN
+            SELECT RAISE(
+                ABORT,
+                'observations are append-only'
+            );
+        END
+        """
+    )
+
+
+def _migration_1_to_e8dbb3c(connection: sqlite3.Connection) -> None:
+    """Bring any earlier database to the schema of main at e8dbb3c.
+
+    The steps are the ones the store used to run one by one at open time, in
+    the order they were added, each guarded by a check so this runs unchanged
+    on a database that is already current. The version is bumped last, by a
+    literal statement, so it moves with the rest of the migration.
+    """
+    _rename_advisor_top_choice(connection)
+    columns = _schema_columns(connection)
+
+    if "password_hash" not in columns["users"]:
+        connection.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+    if "email" not in columns["users"]:
+        connection.execute("ALTER TABLE users ADD COLUMN email TEXT")
+
+    if "retry_flag" not in columns["sessions"]:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN "
+            "retry_flag INTEGER NOT NULL DEFAULT 0"
+        )
+    if "chosen_option" not in columns["sessions"]:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN chosen_option TEXT"
+        )
+    if "chosen_rank" not in columns["sessions"]:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN chosen_rank INTEGER"
+        )
+    if "chosen_is_top" not in columns["sessions"]:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN chosen_is_top INTEGER"
+        )
+
+    if "prompt_version" not in columns["chat_messages"]:
+        connection.execute(
+            "ALTER TABLE chat_messages ADD COLUMN prompt_version TEXT"
+        )
+    if "prompt_sha256" not in columns["chat_messages"]:
+        connection.execute(
+            "ALTER TABLE chat_messages ADD COLUMN prompt_sha256 TEXT"
+        )
+    if "model_version" not in columns["chat_messages"]:
+        connection.execute(
+            "ALTER TABLE chat_messages ADD COLUMN model_version TEXT"
+        )
+    if "provider" not in columns["chat_messages"]:
+        connection.execute(
+            "ALTER TABLE chat_messages ADD COLUMN provider TEXT"
+        )
+
+    if "provider" not in columns["advice_readings"]:
+        connection.execute(
+            "ALTER TABLE advice_readings ADD COLUMN provider TEXT"
+        )
+    if "ranker_provider" not in columns["advice_readings"]:
+        connection.execute(
+            "ALTER TABLE advice_readings ADD COLUMN ranker_provider TEXT"
+        )
+
+    if "provider" not in columns["extraction_results"]:
+        connection.execute(
+            "ALTER TABLE extraction_results ADD COLUMN provider TEXT"
+        )
+
+    _create_indexes_and_triggers(connection)
+    connection.execute("PRAGMA user_version = 1")
+
+
+def _canonical_pairs(rows: list[sqlite3.Row], label: str) -> list[tuple[str, int]]:
+    """Every value of one column, rewritten to the canonical form.
+
+    A value that cannot be read as a timestamp stops the migration with the
+    table, the column and the row, and nothing is guessed.
+    """
+    pairs: list[tuple[str, int]] = []
+    for row in rows:
+        try:
+            pairs.append((canonical_timestamp(row["value"]), row["key"]))
+        except (TypeError, ValueError) as error:
+            raise MigrationError(
+                f"{label}: row {row['key']} holds {row['value']!r}, which is "
+                f"not a timestamp this build can read ({error}). Nothing was "
+                "changed. Fix that value by hand, then open the app again."
+            ) from error
+    return pairs
+
+
+def _migration_2_canonical_timestamps(connection: sqlite3.Connection) -> None:
+    """One timestamp format in every column, and the person's own day.
+
+    Every stored timestamp becomes ``YYYY-MM-DDTHH:MM:SS.ffffffZ``: fixed width,
+    UTC, six fractional digits, so text order is time order. ``observations``
+    refuses updates by trigger, so the trigger is dropped for the rewrite and
+    recreated identically at the end, inside the same transaction.
+    """
+    columns = _schema_columns(connection)
+    if "client_tz" not in columns["sessions"]:
+        connection.execute("ALTER TABLE sessions ADD COLUMN client_tz TEXT")
+    if "local_date" not in columns["sessions"]:
+        connection.execute("ALTER TABLE sessions ADD COLUMN local_date TEXT")
+
+    connection.execute("DROP TRIGGER IF EXISTS observations_no_update")
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM users"
+        ).fetchall(),
+        "users.created_at",
+    )
+    connection.executemany(
+        "UPDATE users SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, expires_at AS value FROM auth_sessions"
+        ).fetchall(),
+        "auth_sessions.expires_at",
+    )
+    connection.executemany(
+        "UPDATE auth_sessions SET expires_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM profile_descriptions"
+        ).fetchall(),
+        "profile_descriptions.created_at",
+    )
+    connection.executemany(
+        "UPDATE profile_descriptions SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, decision_date AS value FROM sessions"
+        ).fetchall(),
+        "sessions.decision_date",
+    )
+    connection.executemany(
+        "UPDATE sessions SET decision_date = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, approval_date AS value FROM sessions "
+            "WHERE approval_date IS NOT NULL"
+        ).fetchall(),
+        "sessions.approval_date",
+    )
+    connection.executemany(
+        "UPDATE sessions SET approval_date = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM chat_messages"
+        ).fetchall(),
+        "chat_messages.created_at",
+    )
+    connection.executemany(
+        "UPDATE chat_messages SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM advice_readings"
+        ).fetchall(),
+        "advice_readings.created_at",
+    )
+    connection.executemany(
+        "UPDATE advice_readings SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM extraction_results"
+        ).fetchall(),
+        "extraction_results.created_at",
+    )
+    connection.executemany(
+        "UPDATE extraction_results SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM decision_embeddings"
+        ).fetchall(),
+        "decision_embeddings.created_at",
+    )
+    connection.executemany(
+        "UPDATE decision_embeddings SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT observation_id AS key, created_at AS value FROM observations"
+        ).fetchall(),
+        "observations.created_at",
+    )
+    connection.executemany(
+        "UPDATE observations SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    _create_indexes_and_triggers(connection)
+    connection.execute("PRAGMA user_version = 2")
+
+
+def _migration_3_quiz_answer_times(connection: sqlite3.Connection) -> None:
+    """A quiz answer knows when it was given, and one answer per question.
+
+    The time is backfilled from the earliest observation that points at the
+    answer, which is when the scoring wrote it. Rows that never had an
+    observation keep NULL: the real answer time is unknown and is not invented.
+    """
+    columns = _schema_columns(connection)
+    if "created_at" not in columns["quiz_responses"]:
+        connection.execute("ALTER TABLE quiz_responses ADD COLUMN created_at TEXT")
+
+    connection.execute(
+        """
+        UPDATE quiz_responses
+        SET created_at = (
+            SELECT min(o.created_at)
+            FROM observations o
+            WHERE o.quiz_response_id = quiz_responses.quiz_response_id
+        )
+        WHERE created_at IS NULL
+        """
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM quiz_responses "
+            "WHERE created_at IS NOT NULL"
+        ).fetchall(),
+        "quiz_responses.created_at",
+    )
+    connection.executemany(
+        "UPDATE quiz_responses SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    duplicates = connection.execute(
+        """
+        SELECT user_id || '|' || question_id AS value,
+               count(*) AS n,
+               group_concat(rowid) AS rows
+        FROM quiz_responses
+        GROUP BY user_id, question_id
+        HAVING count(*) > 1
+        """
+    ).fetchall()
+    if duplicates:
+        raise MigrationError(
+            "quiz_responses holds more than one answer to the same question for "
+            "the same person, so the unique index cannot be created: "
+            + _rows_listing(duplicates)
+            + ". Nothing was changed. Remove the duplicates by hand, then open "
+            "the app again."
+        )
+
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_response_question
+            ON quiz_responses(user_id, question_id)
+        """
+    )
+    connection.execute("PRAGMA user_version = 3")
+
+
+def _migration_4_retire_advisor_top_choice(connection: sqlite3.Connection) -> None:
+    """Retire the advisor's own top-choice flag.
+
+    ``chosen_is_top``, set at approval, carries the same meaning, so the column
+    goes. SQLite could not drop a column before 3.35; on an older build the
+    column stays behind, unused, and the README says so.
+    """
+    columns = _schema_columns(connection)["sessions"]
+    if "advisor_top_choice" in columns:
+        if sqlite3.sqlite_version_info >= (3, 35, 0):
+            connection.execute(
+                "ALTER TABLE sessions DROP COLUMN advisor_top_choice"
+            )
+    connection.execute("PRAGMA user_version = 4")
+
+
+def _migration_5_consolidated_text_time(connection: sqlite3.Connection) -> None:
+    """Say when the decision text stopped being the paragraph the person typed.
+
+    ``context_paragraph`` is what they wrote and never changes. ``decision_text``
+    is what the pipeline reads, and it equals the paragraph until the reading
+    consolidates it. Rows approved before this column existed are backfilled
+    from their approval date when the two texts differ; every other row stays
+    NULL, because there is nothing to say.
+    """
+    columns = _schema_columns(connection)["sessions"]
+    if "text_consolidated_at" not in columns:
+        connection.execute(
+            "ALTER TABLE sessions ADD COLUMN text_consolidated_at TEXT"
+        )
+
+    connection.execute(
+        """
+        UPDATE sessions
+        SET text_consolidated_at = approval_date
+        WHERE text_consolidated_at IS NULL
+          AND status = 'approved'
+          AND approval_date IS NOT NULL
+          AND context_paragraph IS NOT NULL
+          AND decision_text IS NOT NULL
+          AND decision_text <> context_paragraph
+        """
+    )
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, text_consolidated_at AS value FROM sessions "
+            "WHERE text_consolidated_at IS NOT NULL"
+        ).fetchall(),
+        "sessions.text_consolidated_at",
+    )
+    connection.executemany(
+        "UPDATE sessions SET text_consolidated_at = ? WHERE rowid = ?", pairs
+    )
+    connection.execute("PRAGMA user_version = 5")
+
+
+def _migration_6_notes_may_be_absent(connection: sqlite3.Connection) -> None:
+    """``context_notes`` becomes nullable, so "none" is not an empty string.
+
+    SQLite cannot drop NOT NULL in place, so the table is rebuilt with the same
+    columns, checks and foreign keys, every row keeping its observation_id. The
+    append-only triggers are recreated by the shared index helper afterwards.
+    """
+    columns = _schema_columns(connection)["observations"]
+    not_null = {
+        row["name"]: row["notnull"]
+        for row in connection.execute("PRAGMA table_info(observations)")
+    }
+    if not not_null.get("context_notes"):
+        connection.execute("PRAGMA user_version = 6")
+        return
+
+    connection.execute(
+        """
+        CREATE TABLE observations_rebuilt (
+            observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            extraction_result_id TEXT,
+            quiz_response_id TEXT,
+            trait_id TEXT NOT NULL,
+            score REAL,
+            confidence REAL NOT NULL CHECK (
+                confidence >= 0.0 AND confidence <= 1.0
+            ),
+            evidence_json TEXT NOT NULL,
+            situational_factor_json TEXT,
+            context_notes TEXT,
+            source TEXT NOT NULL CHECK (
+                source IN ('quiz', 'decision')
+            ),
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id)
+                REFERENCES users(user_id)
+                ON DELETE CASCADE,
+            FOREIGN KEY (extraction_result_id)
+                REFERENCES extraction_results(decision_id)
+                ON DELETE CASCADE,
+            FOREIGN KEY (quiz_response_id)
+                REFERENCES quiz_responses(quiz_response_id)
+                ON DELETE CASCADE,
+            CHECK (
+                (
+                    source = 'decision'
+                    AND extraction_result_id IS NOT NULL
+                    AND quiz_response_id IS NULL
+                )
+                OR
+                (
+                    source = 'quiz'
+                    AND quiz_response_id IS NOT NULL
+                    AND extraction_result_id IS NULL
+                )
+            )
+        )
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO observations_rebuilt (
+            observation_id, user_id, extraction_result_id, quiz_response_id,
+            trait_id, score, confidence, evidence_json,
+            situational_factor_json, context_notes, source, created_at
+        )
+        SELECT
+            observation_id, user_id, extraction_result_id, quiz_response_id,
+            trait_id, score, confidence, evidence_json,
+            situational_factor_json,
+            CASE WHEN source = 'quiz' THEN NULL ELSE context_notes END,
+            source, created_at
+        FROM observations
+        """
+    )
+    connection.execute("DROP TABLE observations")
+    connection.execute(
+        "ALTER TABLE observations_rebuilt RENAME TO observations"
+    )
+    connection.execute(
+        """
+        UPDATE sqlite_sequence
+        SET seq = (SELECT max(observation_id) FROM observations)
+        WHERE name = 'observations'
+        """
+    )
+    _create_indexes_and_triggers(connection)
+
+    broken = connection.execute("PRAGMA foreign_key_check").fetchall()
+    if broken:
+        raise MigrationError(
+            "rebuilding observations left rows that no longer point at their "
+            f"parent ({len(broken)} rows). Nothing was changed."
+        )
+    connection.execute("PRAGMA user_version = 6")
+
+
+def _migration_7_evidence_origin(connection: sqlite3.Connection) -> None:
+    """Record where a trait's stored evidence came from.
+
+    The model's quotes are kept exactly as it wrote them, next to a verdict:
+    ``model`` all quotes kept, ``partial`` some dropped, ``fallback`` none
+    survived and a sentence of the decision was substituted, ``none`` the trait
+    had no score. Rows stored before this stay NULL.
+    """
+    columns = _schema_columns(connection)["observations"]
+    if "evidence_origin" not in columns:
+        connection.execute(
+            "ALTER TABLE observations ADD COLUMN evidence_origin TEXT CHECK ("
+            "evidence_origin IN ('model', 'partial', 'fallback', 'none'))"
+        )
+    if "model_evidence_json" not in columns:
+        connection.execute(
+            "ALTER TABLE observations ADD COLUMN model_evidence_json TEXT"
+        )
+    connection.execute("PRAGMA user_version = 7")
+
+
+def _migration_8_login_attempts(connection: sqlite3.Connection) -> None:
+    """One row per failed sign-in, so the limit works across processes."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS login_attempts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            key TEXT NOT NULL,
+            attempted_at TEXT NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS login_attempts_by_key
+            ON login_attempts(key, attempted_at)
+        """
+    )
+    connection.execute("PRAGMA user_version = 8")
+
+
+def _migration_9_token_lifetime(connection: sqlite3.Connection) -> None:
+    """Give every stored token a login time, and cap what it can outlive.
+
+    Existing rows get the migration time as their login time: the real one is
+    unknown and is not guessed backwards. Their expiry is then capped so an old
+    year-long token cannot outlive the new rule.
+    """
+    columns = _schema_columns(connection)["auth_sessions"]
+    if "issued_at" not in columns:
+        connection.execute("ALTER TABLE auth_sessions ADD COLUMN issued_at TEXT")
+
+    now = datetime.now(timezone.utc)
+    connection.execute(
+        "UPDATE auth_sessions SET issued_at = ? WHERE issued_at IS NULL",
+        (canonical_timestamp(now),),
+    )
+    connection.execute("PRAGMA user_version = 9")
+
+
+# One entry per version: _MIGRATIONS[n] turns version n-1 into version n, and
+# is responsible for setting PRAGMA user_version = n before it returns.
+_MIGRATIONS = {
+    1: _migration_1_to_e8dbb3c,
+    2: _migration_2_canonical_timestamps,
+    3: _migration_3_quiz_answer_times,
+    4: _migration_4_retire_advisor_top_choice,
+    5: _migration_5_consolidated_text_time,
+    6: _migration_6_notes_may_be_absent,
+    7: _migration_7_evidence_origin,
+    8: _migration_8_login_attempts,
+    9: _migration_9_token_lifetime,
+}
 
 
 class SQLiteStore(
@@ -57,213 +794,89 @@ class SQLiteStore(
         self._transaction_depth = 0
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("PRAGMA foreign_keys = ON")
-        # One connection per request means two requests can write at once. WAL
-        # lets a reader and a writer work at the same time, and the busy timeout
-        # makes a second writer wait its turn instead of failing outright.
-        if database != ":memory:":
-            self.connection.execute("PRAGMA journal_mode = WAL")
+        # One connection per request means two requests can write at once, so a
+        # second writer waits its turn instead of failing outright.
         self.connection.execute("PRAGMA busy_timeout = 5000")
+        # The version is read before anything is written: a file from a newer
+        # build is closed untouched, and an older one is backed up before its
+        # first migration.
+        self._upgrade_schema(database)
+        if database != ":memory:":
+            # WAL lets a reader and a writer work at the same time.
+            self.connection.execute("PRAGMA journal_mode = WAL")
         self.connection.execute("PRAGMA synchronous = NORMAL")
-        self._create_schema()
-        self._migrate_schema()
 
-        user_columns = self.connection.execute(
-            "PRAGMA table_info(users)"
-        ).fetchall()
+    def schema_version(self) -> int:
+        """The schema version the database itself carries."""
+        return int(self.connection.execute("PRAGMA user_version").fetchone()[0])
 
-        if not any(column["name"] == "password_hash" for column in user_columns):
-            self.connection.execute(
-                "ALTER TABLE users ADD COLUMN password_hash TEXT"
+    def _upgrade_schema(self, database: str) -> None:
+        version = self.schema_version()
+        if version > SCHEMA_VERSION:
+            self.connection.close()
+            raise SchemaTooNewError(
+                "this database was written by a newer version of Decision "
+                f"Mirror (schema version {version}; this build understands "
+                f"{SCHEMA_VERSION}). It was not touched. Use the newer build, "
+                "or point DM_DATABASE_PATH at another file."
             )
-            self._commit()
-        user_columns = {column["name"] for column in self.connection.execute("PRAGMA table_info(users)").fetchall()}
-        if "email" not in user_columns:
-            self.connection.execute("ALTER TABLE users ADD COLUMN email TEXT")
-        self.connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email COLLATE NOCASE) WHERE email IS NOT NULL")
-        self._commit()
+        if version == SCHEMA_VERSION:
+            return
+        if database != ":memory:" and self._has_tables():
+            self._back_up_before_migration(database, version)
+        self._run_migrations(version)
 
-    def _migrate_schema(self) -> None:
-        session_columns = {
-            column["name"]
-            for column in self.connection.execute(
-                "PRAGMA table_info(sessions)"
-            ).fetchall()
-        }
+    def _has_tables(self) -> bool:
+        row = self.connection.execute(
+            "SELECT count(*) FROM sqlite_master "
+            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchone()
+        return int(row[0]) > 0
 
-        if (
-            "advisor_top_choice_approved" in session_columns
-            and "advisor_top_choice" not in session_columns
-        ):
-            if sqlite3.sqlite_version_info < (3, 25, 0):
-                raise RuntimeError(
-                    "SQLite >= 3.25.0 is required to rename "
-                    "sessions.advisor_top_choice_approved"
-                )
+    def _back_up_before_migration(self, database: str, version: int) -> None:
+        """Copy the file once, before the first migration that changes it.
 
-            self.connection.execute(
-                "ALTER TABLE sessions RENAME COLUMN "
-                "advisor_top_choice_approved TO advisor_top_choice"
-            )
-            session_columns.remove("advisor_top_choice_approved")
-            session_columns.add("advisor_top_choice")
+        SQLite's own backup API is used rather than a file copy, so a database
+        still in WAL mode is copied with everything committed in it. An
+        existing backup is never overwritten: the oldest copy is the safest.
+        """
+        path = Path(database).expanduser()
+        backup = path.with_name(f"{path.name}.bak-v{version}")
+        if backup.exists():
+            return
+        destination = sqlite3.connect(str(backup))
+        try:
+            self.connection.backup(destination)
+        finally:
+            destination.close()
 
-        if "retry_flag" not in session_columns:
-            self.connection.execute(
-                "ALTER TABLE sessions ADD COLUMN "
-                "retry_flag INTEGER NOT NULL DEFAULT 0"
-            )
+    def _run_migrations(self, from_version: int) -> None:
+        """Run every pending migration and move the version with it.
 
-        # One reading with the evidence it was built from (Stage 4.4). The
-        # ranking lives here too, so a reading whose ranking failed is kept and
-        # the ranking can be asked for again from the same stored payload.
-        self.connection.execute(
-            """
-            CREATE TABLE IF NOT EXISTS advice_readings (
-                reading_id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                session_id TEXT NOT NULL,
-                chat_message_id TEXT NOT NULL,
-                pattern TEXT NOT NULL,
-                tension TEXT NOT NULL,
-                ranking_json TEXT NOT NULL,
-                ranking_status TEXT NOT NULL CHECK (
-                    ranking_status IN ('ranked', 'failed')
-                ),
-                basis_json TEXT NOT NULL,
-                payload_json TEXT NOT NULL,
-                advisor_prompt_version TEXT,
-                advisor_prompt_sha256 TEXT,
-                ranker_prompt_version TEXT,
-                ranker_prompt_sha256 TEXT,
-                model_version TEXT,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (chat_message_id)
-                    REFERENCES chat_messages(message_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (session_id)
-                    REFERENCES sessions(session_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            )
-            """
-        )
-
-        chat_columns = {
-            column["name"]
-            for column in self.connection.execute(
-                "PRAGMA table_info(chat_messages)"
-            ).fetchall()
-        }
-        # NFR-07: every model-written message records the prompt that wrote it.
-        if "prompt_version" not in chat_columns:
-            self.connection.execute(
-                "ALTER TABLE chat_messages ADD COLUMN prompt_version TEXT"
-            )
-        if "prompt_sha256" not in chat_columns:
-            self.connection.execute(
-                "ALTER TABLE chat_messages ADD COLUMN prompt_sha256 TEXT"
-            )
-        if "model_version" not in chat_columns:
-            self.connection.execute(
-                "ALTER TABLE chat_messages ADD COLUMN model_version TEXT"
-            )
-        # Stage 5: the chosen option and how it stood against the ranking.
-        # Written out one by one so no statement is built from a value.
-        if "chosen_option" not in session_columns:
-            self.connection.execute(
-                "ALTER TABLE sessions ADD COLUMN chosen_option TEXT"
-            )
-        if "chosen_rank" not in session_columns:
-            self.connection.execute(
-                "ALTER TABLE sessions ADD COLUMN chosen_rank INTEGER"
-            )
-        if "chosen_is_top" not in session_columns:
-            self.connection.execute(
-                "ALTER TABLE sessions ADD COLUMN chosen_is_top INTEGER"
-            )
-
-        # The provider that actually answered, next to the model it ran.
-        if "provider" not in chat_columns:
-            self.connection.execute(
-                "ALTER TABLE chat_messages ADD COLUMN provider TEXT"
-            )
-
-        reading_columns = {
-            column["name"]
-            for column in self.connection.execute(
-                "PRAGMA table_info(advice_readings)"
-            ).fetchall()
-        }
-        if "provider" not in reading_columns:
-            self.connection.execute(
-                "ALTER TABLE advice_readings ADD COLUMN provider TEXT"
-            )
-        if "ranker_provider" not in reading_columns:
-            self.connection.execute(
-                "ALTER TABLE advice_readings ADD COLUMN ranker_provider TEXT"
-            )
-
-        extraction_columns = {
-            column["name"]
-            for column in self.connection.execute(
-                "PRAGMA table_info(extraction_results)"
-            ).fetchall()
-        }
-        if "provider" not in extraction_columns:
-            self.connection.execute(
-                "ALTER TABLE extraction_results ADD COLUMN provider TEXT"
-            )
-
-        self._commit()
-
-    @staticmethod
-    def _iso_utc(value: str | date | datetime) -> str:
-        if isinstance(value, datetime):
-            if value.tzinfo is None:
-                value = value.replace(tzinfo=timezone.utc)
-
-            return value.astimezone(timezone.utc).isoformat().replace(
-                "+00:00", "Z"
-            )
-
-        if isinstance(value, date):
-            return value.isoformat()
-
-        text = str(value)
-
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-
-        parsed = datetime.fromisoformat(text)
-
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-
-        return parsed.astimezone(timezone.utc).isoformat().replace(
-            "+00:00", "Z"
-        )
-
-    @staticmethod
-    def _parse_utc_datetime(
-        value: str | date | datetime,
-    ) -> datetime:
-        parsed = _normalize_utc_datetime(value)
-
-        if not isinstance(parsed, datetime):
-            raise ValueError(f"Invalid datetime value: {value!r}")
-
-        return parsed
-
-    @classmethod
-    def _utc_datetime_iso(
-        cls,
-        value: str | date | datetime,
-    ) -> str:
-        return cls._parse_utc_datetime(value).astimezone(
-            timezone.utc
-        ).isoformat()
+        The whole upgrade is one transaction, the version bump included, so a
+        migration that fails leaves the file exactly as it was.
+        """
+        self.connection.execute("BEGIN")
+        try:
+            self._create_schema()
+            for target in range(from_version + 1, SCHEMA_VERSION + 1):
+                _MIGRATIONS[target](self.connection)
+                if self.schema_version() != target:
+                    raise MigrationError(
+                        f"migration {target} did not set the schema version to "
+                        f"{target}; the database was left unchanged"
+                    )
+            self.connection.commit()
+        except MigrationError:
+            self.connection.rollback()
+            raise
+        except Exception as error:  # noqa: BLE001 - the message is the report
+            self.connection.rollback()
+            raise MigrationError(
+                "the database could not be upgraded from schema version "
+                f"{from_version} to {SCHEMA_VERSION} and was left unchanged: "
+                f"{type(error).__name__}: {error}"
+            ) from error
 
     def get_profile_description(self, user_id: str) -> dict | None:
         """The paragraph written for this user's last approved decision."""
@@ -301,7 +914,12 @@ class SQLiteStore(
                 prompt_version = excluded.prompt_version,
                 created_at = excluded.created_at
             """,
-            (user_id, description, prompt_version, created_at),
+            (
+                user_id,
+                description,
+                prompt_version,
+                canonical_timestamp(created_at),
+            ),
         )
 
         self._commit()
@@ -318,203 +936,251 @@ class SQLiteStore(
         self._commit()
 
     def _create_schema(self) -> None:
-        self.connection.executescript(
+        """Create the tables a database needs, all of them, if they are absent.
+
+        One literal statement per table, executed one by one inside the
+        migration transaction: executescript() commits the open transaction
+        first, which would let these tables outlive a migration that fails and
+        is rolled back. Indexes, triggers and the columns added over time
+        belong to the migrations, so a database created here and one upgraded
+        from an older build end up identical.
+        """
+        self.connection.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
-                user_id TEXT PRIMARY KEY,
-                created_at TEXT NOT NULL,
-                password_hash TEXT,
-                email TEXT
-            );
-
-            CREATE TABLE IF NOT EXISTS auth_sessions (
-                token_hash TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-                expires_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS profile_descriptions (
-                user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
-                description TEXT NOT NULL,
-                prompt_version TEXT,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS account_deletion_marker (
-                user_id TEXT PRIMARY KEY
-            );
-
-            CREATE TABLE IF NOT EXISTS sessions (
-                decision_id TEXT PRIMARY KEY,
-                session_id TEXT NOT NULL UNIQUE,
-                user_id TEXT NOT NULL,
-                name TEXT,
-                context_paragraph TEXT,
-                decision_text TEXT NOT NULL,
-                options_json TEXT,
-                decision_date TEXT NOT NULL,
-                approval_date TEXT,
-                status TEXT NOT NULL CHECK (
-                    status IN ('pending', 'approved', 'rejected')
-                ),
-                advisor_top_choice INTEGER,
-                retry_flag INTEGER NOT NULL DEFAULT 0,
-                synthetic INTEGER NOT NULL DEFAULT 0,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS decision_embeddings (
-                decision_id TEXT NOT NULL,
-                model_version TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                dim INTEGER NOT NULL,
-                vector BLOB NOT NULL,
-                source_text_sha256 TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                PRIMARY KEY (decision_id, model_version),
-                FOREIGN KEY (decision_id)
-                    REFERENCES sessions(decision_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS chat_messages (
-                message_id TEXT PRIMARY KEY,
-                session_id TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                role TEXT NOT NULL CHECK (
-                    role IN ('user', 'system')
-                ),
-                text TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (session_id)
-                    REFERENCES sessions(session_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS quiz_responses (
-                quiz_response_id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                question_id TEXT NOT NULL,
-                selected_answer TEXT NOT NULL,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS extraction_results (
-                decision_id TEXT PRIMARY KEY,
-                session_id TEXT NOT NULL UNIQUE,
-                user_id TEXT NOT NULL,
-                extraction_status TEXT NOT NULL CHECK (
-                    extraction_status IN (
-                        'success',
-                        'insufficient_evidence',
-                        'error'
-                    )
-                ),
-                prompt_version TEXT NOT NULL,
-                prompt_sha256 TEXT NOT NULL,
-                model_version TEXT NOT NULL,
-                error_type TEXT,
-                error_message TEXT,
-                schema_valid INTEGER,
-                semantic_valid INTEGER,
-                warnings_json TEXT,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (decision_id)
-                    REFERENCES sessions(decision_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (session_id)
-                    REFERENCES sessions(session_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE
-            );
-
-            CREATE TABLE IF NOT EXISTS observations (
-                observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id TEXT NOT NULL,
-                extraction_result_id TEXT,
-                quiz_response_id TEXT,
-                trait_id TEXT NOT NULL,
-                score REAL,
-                confidence REAL NOT NULL CHECK (
-                    confidence >= 0.0 AND confidence <= 1.0
-                ),
-                evidence_json TEXT NOT NULL,
-                situational_factor_json TEXT,
-                context_notes TEXT NOT NULL,
-                source TEXT NOT NULL CHECK (
-                    source IN ('quiz', 'decision')
-                ),
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (user_id)
-                    REFERENCES users(user_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (extraction_result_id)
-                    REFERENCES extraction_results(decision_id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (quiz_response_id)
-                    REFERENCES quiz_responses(quiz_response_id)
-                    ON DELETE CASCADE,
-                CHECK (
-                    (
-                        source = 'decision'
-                        AND extraction_result_id IS NOT NULL
-                        AND quiz_response_id IS NULL
-                    )
-                    OR
-                    (
-                        source = 'quiz'
-                        AND quiz_response_id IS NOT NULL
-                        AND extraction_result_id IS NULL
-                    )
-                )
-            );
-
-            CREATE UNIQUE INDEX IF NOT EXISTS uq_decision_observation
-                ON observations(extraction_result_id, trait_id)
-                WHERE extraction_result_id IS NOT NULL;
-
-            CREATE UNIQUE INDEX IF NOT EXISTS uq_quiz_observation
-                ON observations(quiz_response_id, trait_id)
-                WHERE quiz_response_id IS NOT NULL;
-
-            CREATE TRIGGER IF NOT EXISTS observations_no_update
-            BEFORE UPDATE ON observations
-            BEGIN
-                SELECT RAISE(
-                    ABORT,
-                    'observations are append-only'
-                );
-            END;
-
-            CREATE TRIGGER IF NOT EXISTS observations_no_delete
-            BEFORE DELETE ON observations
-            WHEN NOT EXISTS (
-                SELECT 1
-                FROM account_deletion_marker
-                WHERE user_id = OLD.user_id
-            )
-            BEGIN
-                SELECT RAISE(
-                    ABORT,
-                    'observations are append-only'
-                );
-            END;
+                            user_id TEXT PRIMARY KEY,
+                            created_at TEXT NOT NULL,
+                            password_hash TEXT,
+                            email TEXT
+                        )
             """
         )
-
-        self._commit()
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                            token_hash TEXT PRIMARY KEY,
+                            user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                            expires_at TEXT NOT NULL,
+                            issued_at TEXT
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS profile_descriptions (
+                            user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+                            description TEXT NOT NULL,
+                            prompt_version TEXT,
+                            created_at TEXT NOT NULL
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS account_deletion_marker (
+                            user_id TEXT PRIMARY KEY
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                            decision_id TEXT PRIMARY KEY,
+                            session_id TEXT NOT NULL UNIQUE,
+                            user_id TEXT NOT NULL,
+                            name TEXT,
+                            context_paragraph TEXT,
+                            decision_text TEXT NOT NULL,
+                            options_json TEXT,
+                            decision_date TEXT NOT NULL,
+                            approval_date TEXT,
+                            status TEXT NOT NULL CHECK (
+                                status IN ('pending', 'approved', 'rejected')
+                            ),
+                            retry_flag INTEGER NOT NULL DEFAULT 0,
+                            synthetic INTEGER NOT NULL DEFAULT 0,
+                            client_tz TEXT,
+                            local_date TEXT,
+                            text_consolidated_at TEXT,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS decision_embeddings (
+                            decision_id TEXT NOT NULL,
+                            model_version TEXT NOT NULL,
+                            user_id TEXT NOT NULL,
+                            dim INTEGER NOT NULL,
+                            vector BLOB NOT NULL,
+                            source_text_sha256 TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            PRIMARY KEY (decision_id, model_version),
+                            FOREIGN KEY (decision_id)
+                                REFERENCES sessions(decision_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                            message_id TEXT PRIMARY KEY,
+                            session_id TEXT NOT NULL,
+                            user_id TEXT NOT NULL,
+                            role TEXT NOT NULL CHECK (
+                                role IN ('user', 'system')
+                            ),
+                            text TEXT NOT NULL,
+                            created_at TEXT NOT NULL,
+                            FOREIGN KEY (session_id)
+                                REFERENCES sessions(session_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS advice_readings (
+                            reading_id TEXT PRIMARY KEY,
+                            user_id TEXT NOT NULL,
+                            session_id TEXT NOT NULL,
+                            chat_message_id TEXT NOT NULL,
+                            pattern TEXT NOT NULL,
+                            tension TEXT NOT NULL,
+                            ranking_json TEXT NOT NULL,
+                            ranking_status TEXT NOT NULL CHECK (
+                                ranking_status IN ('ranked', 'failed')
+                            ),
+                            basis_json TEXT NOT NULL,
+                            payload_json TEXT NOT NULL,
+                            advisor_prompt_version TEXT,
+                            advisor_prompt_sha256 TEXT,
+                            ranker_prompt_version TEXT,
+                            ranker_prompt_sha256 TEXT,
+                            model_version TEXT,
+                            created_at TEXT NOT NULL,
+                            provider TEXT,
+                            ranker_provider TEXT,
+                            FOREIGN KEY (chat_message_id)
+                                REFERENCES chat_messages(message_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (session_id)
+                                REFERENCES sessions(session_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS quiz_responses (
+                            quiz_response_id TEXT PRIMARY KEY,
+                            user_id TEXT NOT NULL,
+                            question_id TEXT NOT NULL,
+                            selected_answer TEXT NOT NULL,
+                            created_at TEXT,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS extraction_results (
+                            decision_id TEXT PRIMARY KEY,
+                            session_id TEXT NOT NULL UNIQUE,
+                            user_id TEXT NOT NULL,
+                            extraction_status TEXT NOT NULL CHECK (
+                                extraction_status IN (
+                                    'success',
+                                    'insufficient_evidence',
+                                    'error'
+                                )
+                            ),
+                            prompt_version TEXT NOT NULL,
+                            prompt_sha256 TEXT NOT NULL,
+                            model_version TEXT NOT NULL,
+                            error_type TEXT,
+                            error_message TEXT,
+                            schema_valid INTEGER,
+                            semantic_valid INTEGER,
+                            warnings_json TEXT,
+                            created_at TEXT NOT NULL,
+                            FOREIGN KEY (decision_id)
+                                REFERENCES sessions(decision_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (session_id)
+                                REFERENCES sessions(session_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE
+                        )
+            """
+        )
+        self.connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS observations (
+                            observation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            user_id TEXT NOT NULL,
+                            extraction_result_id TEXT,
+                            quiz_response_id TEXT,
+                            trait_id TEXT NOT NULL,
+                            score REAL,
+                            confidence REAL NOT NULL CHECK (
+                                confidence >= 0.0 AND confidence <= 1.0
+                            ),
+                            evidence_json TEXT NOT NULL,
+                            situational_factor_json TEXT,
+                            context_notes TEXT,
+                            evidence_origin TEXT CHECK (
+                                evidence_origin IN (
+                                    'model', 'partial', 'fallback', 'none'
+                                )
+                            ),
+                            model_evidence_json TEXT,
+                            source TEXT NOT NULL CHECK (
+                                source IN ('quiz', 'decision')
+                            ),
+                            created_at TEXT NOT NULL,
+                            FOREIGN KEY (user_id)
+                                REFERENCES users(user_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (extraction_result_id)
+                                REFERENCES extraction_results(decision_id)
+                                ON DELETE CASCADE,
+                            FOREIGN KEY (quiz_response_id)
+                                REFERENCES quiz_responses(quiz_response_id)
+                                ON DELETE CASCADE,
+                            CHECK (
+                                (
+                                    source = 'decision'
+                                    AND extraction_result_id IS NOT NULL
+                                    AND quiz_response_id IS NULL
+                                )
+                                OR
+                                (
+                                    source = 'quiz'
+                                    AND quiz_response_id IS NOT NULL
+                                    AND extraction_result_id IS NULL
+                                )
+                            )
+                        )
+            """
+        )
 
     def _require_user(self, user_id: str) -> None:
         if not self.user_exists(user_id):
@@ -552,7 +1218,7 @@ class SQLiteStore(
             INSERT INTO users (user_id, created_at)
             VALUES (?, ?)
             """,
-            (user_id, self._iso_utc(created_at)),
+            (user_id, canonical_timestamp(created_at)),
         )
         self._commit()
 
@@ -608,6 +1274,7 @@ class SQLiteStore(
         user_id: str,
         decision_id: str,
         decision_text: str,
+        consolidated_at: str | None = None,
     ) -> None:
         """Replace the decision text of this user's pending session."""
         session = self._require_session(user_id, decision_id)
@@ -616,9 +1283,18 @@ class SQLiteStore(
         if not decision_text.strip():
             raise ValueError("decision_text must not be blank")
         self.connection.execute(
-            "UPDATE sessions SET decision_text = ? "
+            "UPDATE sessions SET decision_text = ?, text_consolidated_at = ? "
             "WHERE user_id = ? AND decision_id = ?",
-            (decision_text, user_id, decision_id),
+            (
+                decision_text,
+                (
+                    canonical_timestamp(consolidated_at)
+                    if consolidated_at is not None
+                    else None
+                ),
+                user_id,
+                decision_id,
+            ),
         )
         self._commit()
 
@@ -740,7 +1416,7 @@ class SQLiteStore(
         try:
             self.connection.execute(
                 "INSERT INTO users(user_id, created_at, email, password_hash) VALUES (?, ?, ?, ?)",
-                (user_id, self._iso_utc(created_at), email.strip().casefold(), password_hash),
+                (user_id, canonical_timestamp(created_at), email.strip().casefold(), password_hash),
             )
             self._commit()
         except sqlite3.IntegrityError as error:
@@ -751,14 +1427,116 @@ class SQLiteStore(
         row = self.connection.execute("SELECT user_id FROM users WHERE email = ? COLLATE NOCASE", (email.strip().casefold(),)).fetchone()
         return dict(row) if row else None
 
-    def save_auth_session(self, token: str, user_id: str, expires_at: str) -> None:
+    def save_auth_session(
+        self,
+        token: str,
+        user_id: str,
+        expires_at: str,
+        issued_at: str | None = None,
+    ) -> None:
         self._require_user(user_id)
-        self.connection.execute("INSERT INTO auth_sessions(token_hash, user_id, expires_at) VALUES (?, ?, ?)", (self._auth_token_hash(token), user_id, self._iso_utc(expires_at)))
+        self.connection.execute(
+            "INSERT INTO auth_sessions(token_hash, user_id, expires_at, issued_at) "
+            "VALUES (?, ?, ?, ?)",
+            (
+                self._auth_token_hash(token),
+                user_id,
+                canonical_timestamp(expires_at),
+                canonical_timestamp(issued_at) if issued_at else None,
+            ),
+        )
         self._commit()
 
-    def get_auth_session_user(self, token: str, now: str) -> str | None:
-        row = self.connection.execute("SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?", (self._auth_token_hash(token), self._iso_utc(now))).fetchone()
-        return row["user_id"] if row else None
+    def get_auth_session_user(
+        self,
+        token: str,
+        now: str,
+        idle_seconds: int | None = None,
+        cap_seconds: int | None = None,
+    ) -> str | None:
+        """The token's user, renewing the token on the way.
+
+        A token ends after ``idle_seconds`` without a request and can never
+        outlive ``cap_seconds`` from its login. Renewal writes only when it
+        would move the expiry by more than five minutes, so an active session
+        does not make the database write on every request.
+        """
+        moment = parse_timestamp(now)
+        row = self.connection.execute(
+            "SELECT user_id, expires_at, issued_at FROM auth_sessions "
+            "WHERE token_hash = ?",
+            (self._auth_token_hash(token),),
+        ).fetchone()
+        if row is None:
+            return None
+
+        expires = parse_timestamp(row["expires_at"])
+        issued = (
+            parse_timestamp(row["issued_at"])
+            if row["issued_at"] is not None
+            else None
+        )
+        # An expired token is never revived, whatever this request could do.
+        if moment >= expires:
+            return None
+        if issued is not None and cap_seconds is not None:
+            if moment >= issued + timedelta(seconds=cap_seconds):
+                return None
+
+        if idle_seconds is not None:
+            renewed = moment + timedelta(seconds=idle_seconds)
+            if issued is not None and cap_seconds is not None:
+                renewed = min(
+                    renewed, issued + timedelta(seconds=cap_seconds)
+                )
+            if renewed >= expires + _RENEWAL_WRITE_INTERVAL:
+                self.connection.execute(
+                    "UPDATE auth_sessions SET expires_at = ? "
+                    "WHERE token_hash = ?",
+                    (canonical_timestamp(renewed), self._auth_token_hash(token)),
+                )
+                self._commit()
+        return row["user_id"]
+
+    def purge_expired_auth_sessions(self, now: str) -> int:
+        """Drop the tokens that have already ended."""
+        cursor = self.connection.execute(
+            "DELETE FROM auth_sessions WHERE expires_at <= ?",
+            (canonical_timestamp(now),),
+        )
+        self._commit()
+        return cursor.rowcount
+
+    # ---- sign-in attempts, for the throttle
+
+    def record_login_attempt(self, key: str, at: str) -> None:
+        self.connection.execute(
+            "INSERT INTO login_attempts(key, attempted_at) VALUES (?, ?)",
+            (key, canonical_timestamp(at)),
+        )
+        self._commit()
+
+    def count_login_attempts(self, key: str, since: str) -> int:
+        row = self.connection.execute(
+            "SELECT count(*) FROM login_attempts "
+            "WHERE key = ? AND attempted_at >= ?",
+            (key, canonical_timestamp(since)),
+        ).fetchone()
+        return int(row[0])
+
+    def clear_login_attempts(self, key: str) -> None:
+        self.connection.execute(
+            "DELETE FROM login_attempts WHERE key = ?", (key,)
+        )
+        self._commit()
+
+    def purge_login_attempts(self, before: str) -> int:
+        cursor = self.connection.execute(
+            "DELETE FROM login_attempts WHERE attempted_at < ?",
+            (canonical_timestamp(before),),
+        )
+        self._commit()
+        return cursor.rowcount
 
     def create_session(
         self,
@@ -769,12 +1547,13 @@ class SQLiteStore(
         decision_date: str,
         approval_date: str | None,
         status: str,
-        advisor_top_choice: bool | None,
         retry_flag: bool,
         synthetic: bool,
         name: str | None = None,
         context_paragraph: str | None = None,
         options: list[str] | None = None,
+        client_tz: str | None = None,
+        local_date: str | None = None,
     ) -> None:
         self._require_user(user_id)
 
@@ -793,10 +1572,10 @@ class SQLiteStore(
                 "Approved sessions require an approval date"
             )
 
-        decision_dt = self._parse_utc_datetime(decision_date)
+        decision_dt = parse_timestamp(decision_date)
 
         approval_dt = (
-            self._parse_utc_datetime(approval_date)
+            parse_timestamp(approval_date)
             if approval_date is not None
             else None
         )
@@ -819,11 +1598,12 @@ class SQLiteStore(
                 decision_date,
                 approval_date,
                 status,
-                advisor_top_choice,
                 retry_flag,
-                synthetic
+                synthetic,
+                client_tz,
+                local_date
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 decision_id,
@@ -835,22 +1615,15 @@ class SQLiteStore(
                 json.dumps(options)
                 if options is not None
                 else None,
-                decision_dt.isoformat(),
-                approval_dt.isoformat()
+                canonical_timestamp(decision_dt),
+                canonical_timestamp(approval_dt)
                 if approval_dt is not None
                 else None,
                 status,
-                (
-                    1
-                    if advisor_top_choice
-                    else (
-                        0
-                        if advisor_top_choice is False
-                        else None
-                    )
-                ),
                 1 if retry_flag else 0,
                 1 if synthetic else 0,
+                validate_time_zone(client_tz) if client_tz else None,
+                local_date,
             ),
         )
 
@@ -884,11 +1657,9 @@ class SQLiteStore(
             prompt_version=row["prompt_version"],
             prompt_sha256=row["prompt_sha256"],
             model_version=row["model_version"],
-            advisor_top_choice=(
-                None
-                if row["advisor_top_choice"] is None
-                else bool(row["advisor_top_choice"])
-            ),
+            client_tz=row["client_tz"],
+            local_date=row["local_date"],
+            text_consolidated_at=row["text_consolidated_at"],
             retry_flag=bool(row["retry_flag"]),
             synthetic=bool(row["synthetic"]),
             chosen_option=row["chosen_option"],
@@ -1018,11 +1789,11 @@ class SQLiteStore(
         approval_dt = None
 
         if approval_date is not None:
-            approval_dt = self._parse_utc_datetime(
+            approval_dt = parse_timestamp(
                 approval_date
             )
 
-            decision_dt = self._parse_utc_datetime(
+            decision_dt = parse_timestamp(
                 session["decision_date"]
             )
 
@@ -1040,7 +1811,7 @@ class SQLiteStore(
             (
                 status,
                 (
-                    approval_dt.isoformat()
+                    canonical_timestamp(approval_dt)
                     if approval_dt is not None
                     else None
                 ),
@@ -1051,12 +1822,34 @@ class SQLiteStore(
 
         self._commit()
 
+    def approve_session_if_pending(
+        self,
+        user_id: str,
+        decision_id: str,
+        approval_date: str,
+    ) -> bool:
+        """Approve only if this row is still pending; say whether this call won.
+
+        Two processes can pass the pending check at the same time. The
+        transition is what settles it: the winner's UPDATE matches one row, the
+        loser's matches none and carries on as an idempotent approve.
+        """
+        cursor = self.connection.execute(
+            """
+            UPDATE sessions
+            SET status = 'approved', approval_date = ?
+            WHERE user_id = ? AND decision_id = ? AND status = 'pending'
+            """,
+            (canonical_timestamp(approval_date), user_id, decision_id),
+        )
+        self._commit()
+        return cursor.rowcount == 1
+
     def update_session_flags(
         self,
         user_id: str,
         decision_id: str,
         retry_flag: bool | None = None,
-        advisor_top_choice: bool | None = None,
     ) -> None:
         self._require_user(user_id)
         self._require_session(
@@ -1064,23 +1857,7 @@ class SQLiteStore(
             decision_id,
         )
 
-        if retry_flag is not None and advisor_top_choice is not None:
-            self.connection.execute(
-                """
-                UPDATE sessions
-                SET retry_flag = ?,
-                    advisor_top_choice = ?
-                WHERE decision_id = ? AND user_id = ?
-                """,
-                (
-                    1 if retry_flag else 0,
-                    1 if advisor_top_choice else 0,
-                    decision_id,
-                    user_id,
-                ),
-            )
-
-        elif retry_flag is not None:
+        if retry_flag is not None:
             self.connection.execute(
                 """
                 UPDATE sessions
@@ -1089,20 +1866,6 @@ class SQLiteStore(
                 """,
                 (
                     1 if retry_flag else 0,
-                    decision_id,
-                    user_id,
-                ),
-            )
-
-        elif advisor_top_choice is not None:
-            self.connection.execute(
-                """
-                UPDATE sessions
-                SET advisor_top_choice = ?
-                WHERE decision_id = ? AND user_id = ?
-                """,
-                (
-                    1 if advisor_top_choice else 0,
                     decision_id,
                     user_id,
                 ),
@@ -1147,7 +1910,7 @@ class SQLiteStore(
                 embedding.dim,
                 vector_bytes,
                 embedding.source_text_sha256,
-                self._iso_utc(embedding.created_at),
+                canonical_timestamp(embedding.created_at),
             ),
         )
 
@@ -1297,7 +2060,7 @@ class SQLiteStore(
                 user_id,
                 role,
                 text,
-                self._iso_utc(created_at),
+                canonical_timestamp(created_at),
                 prompt_version,
                 prompt_sha256,
                 model_version,
@@ -1377,7 +2140,7 @@ class SQLiteStore(
                 ranker_prompt_version,
                 ranker_prompt_sha256,
                 model_version,
-                self._iso_utc(created_at),
+                canonical_timestamp(created_at),
                 provider,
                 ranker_provider,
             ),
@@ -1538,6 +2301,7 @@ class SQLiteStore(
         quiz_response_id: str,
         question_id: str,
         selected_answer: str,
+        created_at: str | None = None,
     ) -> None:
         self._require_user(user_id)
 
@@ -1547,15 +2311,21 @@ class SQLiteStore(
                 quiz_response_id,
                 user_id,
                 question_id,
-                selected_answer
+                selected_answer,
+                created_at
             )
-            VALUES (?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?)
             """,
             (
                 quiz_response_id,
                 user_id,
                 question_id,
                 selected_answer,
+                (
+                    canonical_timestamp(created_at)
+                    if created_at is not None
+                    else None
+                ),
             ),
         )
 
@@ -1673,9 +2443,11 @@ class SQLiteStore(
                 situational_factor_json,
                 context_notes,
                 source,
-                created_at
+                created_at,
+                evidence_origin,
+                model_evidence_json
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
@@ -1692,7 +2464,13 @@ class SQLiteStore(
                 ),
                 observation.context_notes,
                 observation.source.value,
-                self._iso_utc(created_at),
+                canonical_timestamp(created_at),
+                observation.evidence_origin,
+                (
+                    json.dumps(observation.model_evidence)
+                    if observation.model_evidence is not None
+                    else None
+                ),
             ),
         )
 
@@ -1801,10 +2579,39 @@ class SQLiteStore(
         decision_id: str,
         result: ExtractionResult,
         provider: str | None = None,
+        created_at: str | None = None,
+    ) -> None:
+        """Store one extraction and its observations, all of them or none.
+
+        A second process that stores the same decision first makes this raise
+        IntegrityError; the rows written so far are rolled back so nothing
+        half-written is left behind.
+        """
+        try:
+            self._save_extraction_result(
+                user_id, decision_id, result, provider, created_at
+            )
+        except sqlite3.IntegrityError:
+            self.connection.rollback()
+            raise
+
+    def _save_extraction_result(
+        self,
+        user_id: str,
+        decision_id: str,
+        result: ExtractionResult,
+        provider: str | None = None,
+        created_at: str | None = None,
     ) -> None:
         session = self._require_session(
             user_id,
             decision_id,
+        )
+
+        # The caller's clock, not the wall clock: one approval has one time, and
+        # a test that moves the clock sees it here too.
+        stamped_at = canonical_timestamp(
+            created_at if created_at is not None else datetime.now(timezone.utc)
         )
 
         if session["status"] != "approved":
@@ -1849,9 +2656,7 @@ class SQLiteStore(
                 1 if validation.schema_valid else 0,
                 1 if validation.semantic_valid else 0,
                 json.dumps(validation.warnings),
-                self._iso_utc(
-                    datetime.now(timezone.utc)
-                ),
+                stamped_at,
                 provider,
             ),
         )
@@ -1879,9 +2684,11 @@ class SQLiteStore(
                         situational_factor_json,
                         context_notes,
                         source,
-                        created_at
+                        created_at,
+                        evidence_origin,
+                        model_evidence_json
                     )
-                    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 'decision', ?)
+                    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 'decision', ?, ?, ?)
                     """,
                     (
                         user_id,
@@ -1896,8 +2703,12 @@ class SQLiteStore(
                             else None
                         ),
                         trait.context_notes,
-                        self._iso_utc(
-                            datetime.now(timezone.utc)
+                        stamped_at,
+                        trait.evidence_origin,
+                        (
+                            json.dumps(trait.model_evidence)
+                            if trait.model_evidence is not None
+                            else None
                         ),
                     ),
                 )

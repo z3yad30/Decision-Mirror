@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { components } from "../api/schema";
 import { ReminderCard, type SessionSummary } from "../components/ReminderCard";
+import { formatDecisionDay } from "../lib/decisionDay";
 import { Button } from "../components/ui/button";
 
 type SessionDetailResponse = components["schemas"]["SessionDetailResponse"];
@@ -268,7 +269,7 @@ export function History() {
                         {session.decision_text}
                       </p>
                       <p className="mt-1 text-[11px] text-[var(--dm-ink-2)]">
-                        {formatDate(session.decision_date)}
+                        {formatDecisionDay(session.local_date, session.decision_date)}
                       </p>
                     </button>
                   </li>
@@ -301,7 +302,11 @@ export function History() {
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-[var(--dm-ink-2)]">
-                      Decision date: {formatDate(selectedDetail.decision_date)}
+                      Decision date:{" "}
+                      {formatDecisionDay(
+                        selectedDetail.local_date,
+                        selectedDetail.decision_date,
+                      )}
                     </p>
                   </div>
 

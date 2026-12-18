@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+
+import { RETURN_TO_KEY } from "../api/client";
 
 import { api, errorDetail } from "../api/client";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -13,6 +15,24 @@ import {
 
 export function Login() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const sessionEnded = searchParams.get("ended") === "1";
+
+  /** Back to the page the session ended on, when there is one. */
+  function afterSignIn(): void {
+    let returnTo: string | null = null;
+    try {
+      returnTo = sessionStorage.getItem(RETURN_TO_KEY);
+      sessionStorage.removeItem(RETURN_TO_KEY);
+    } catch {
+      returnTo = null;
+    }
+    if (returnTo && returnTo.startsWith("/")) {
+      navigate(returnTo, { replace: true });
+      return;
+    }
+    navigate(landingPath(), { replace: true });
+  }
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -58,7 +78,7 @@ export function Login() {
         markQuizComplete();
       }
 
-      navigate(landingPath(), { replace: true });
+      afterSignIn();
     } catch {
       setErrorMessage(
         "We could not reach the server. Start the API and try again.",
@@ -134,6 +154,12 @@ export function Login() {
               value={password}
             />
           </div>
+
+          {sessionEnded && !errorMessage && (
+            <p className="text-sm text-[var(--dm-ink-2)]" role="status">
+              Your session ended. Please sign in again.
+            </p>
+          )}
 
           {errorMessage && (
             <p className="text-sm text-red-600 dark:text-red-300" role="alert">

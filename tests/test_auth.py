@@ -88,10 +88,11 @@ def test_registration_login_hash_passwords_and_persist_only_token_hashes(caplog)
     assert session_row is not None
     assert created.access_token not in session_row["token_hash"]
     assert created.access_token.encode() not in _database_bytes(store.connection)
-    assert timedelta(days=364, hours=23) < (
+    # A sign-in now ends after three hours without a request.
+    assert timedelta(hours=2, minutes=59) < (
         _parse_stored_utc(session_row["expires_at"])
         - datetime.now(timezone.utc)
-    ) < timedelta(days=365, minutes=1)
+    ) < timedelta(hours=3, minutes=1)
 
     logged_in = services.login("USER@example.com", password)
     assert logged_in.user_id == created.user_id

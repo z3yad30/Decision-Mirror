@@ -25,7 +25,6 @@ def store():
         decision_date="2026-11-20T10:00:00+00:00",
         approval_date="2026-11-21T10:00:00+00:00",
         status="approved",
-        advisor_top_choice=True,
         retry_flag=False,
         synthetic=False,
         name="Internship",

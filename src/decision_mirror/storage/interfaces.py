@@ -33,12 +33,13 @@ class SessionRepository(ABC):
         decision_date: str,
         approval_date: str | None,
         status: str,
-        advisor_top_choice: bool | None,
         retry_flag: bool,
         synthetic: bool,
         name: str | None = None,
         context_paragraph: str | None = None,
         options: list[str] | None = None,
+        client_tz: str | None = None,
+        local_date: str | None = None,
     ) -> None:
         pass
 
@@ -66,7 +67,6 @@ class SessionRepository(ABC):
         user_id: str,
         decision_id: str,
         retry_flag: bool | None = None,
-        advisor_top_choice: bool | None = None,
     ) -> None:
         pass
 
@@ -188,6 +188,7 @@ class QuizResponseRepository(ABC):
         quiz_response_id: str,
         question_id: str,
         selected_answer: str,
+        created_at: str | None = None,
     ) -> None:
         pass
 
@@ -204,6 +205,7 @@ class ExtractionResultRepository(ABC):
         decision_id: str,
         result: ExtractionResult,
         provider: str | None = None,
+        created_at: str | None = None,
     ) -> None:
         pass
 
@@ -260,9 +262,21 @@ class AuthRepository(PasswordRepository):
         pass
 
     @abstractmethod
-    def save_auth_session(self, token: str, user_id: str, expires_at: str) -> None:
+    def save_auth_session(
+        self,
+        token: str,
+        user_id: str,
+        expires_at: str,
+        issued_at: str | None = None,
+    ) -> None:
         pass
 
     @abstractmethod
-    def get_auth_session_user(self, token: str, now: str) -> str | None:
+    def get_auth_session_user(
+        self,
+        token: str,
+        now: str,
+        idle_seconds: int | None = None,
+        cap_seconds: int | None = None,
+    ) -> str | None:
         pass
