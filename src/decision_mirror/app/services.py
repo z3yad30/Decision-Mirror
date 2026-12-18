@@ -456,6 +456,7 @@ def _summary_fields(session: DecisionRecord, now: datetime) -> dict[str, Any]:
         "decision_text": session.decision_text,
         "options": session.options,
         "decision_date": session.decision_date,
+        "local_date": session.local_date,
         "status": session.status,
         "reminder_due": is_reminder_due(session, now, _current_settings()),
         "reminder_days": _current_settings().reminder_days,

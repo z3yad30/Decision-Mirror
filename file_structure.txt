@@ -58,6 +58,7 @@ Decision-Mirror/
 |   |   |   |-- README.md
 |   |   |   `-- template.csv
 |   |   |-- baseline_failures.md
+|   |   |-- data_layer_closeout.md
 |   |   |-- master_prompt_additions.md
 |   |   |-- PR54_closeout.md
 |   |   |-- PR54_LLM_review.md
@@ -458,6 +459,7 @@ Decision-Mirror/
 |   |-- test_data_integrity.py
 |   |-- test_day0_contracts.py
 |   |-- test_describer.py
+|   |-- test_e2e_data_layer.py
 |   |-- test_elicitation.py
 |   |-- test_elicitation_earlier_facts.py
 |   |-- test_elicitation_v05_rules.py

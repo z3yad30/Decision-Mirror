@@ -58,9 +58,9 @@ The history is the source of truth: trait observations are stored per approved d
 |---|---|
 | `users` | `user_id`, `created_at`, nullable `password_hash` (Argon2 hash, never the password) |
 | `auth_sessions` | Hash of each issued bearer token, owner, expiry |
-| `sessions` | One row per decision: name, context paragraph, decision text, options, decision date, approval date, status (pending, approved, rejected), `advisor_top_choice_approved`, `synthetic` flag |
+| `sessions` | One row per decision: name, context paragraph, decision text, options, decision date, approval date, status (pending, approved, rejected), the client time zone and local day it was opened in, when the decision text was consolidated, the chosen option and how it stood against the ranking, `synthetic` flag. The old `advisor_top_choice` flag is retired; `chosen_is_top` carries the same meaning |
 | `chat_messages` | The chat inside a session |
-| `quiz_responses` | The user's quiz answers |
+| `quiz_responses` | The user's quiz answers, one row per question, with the time each was given |
 | `extraction_results` | One row per extracted decision: status, prompt version, prompt SHA-256, model version, validation flags |
 | `observations` | Trait scores. Append-only (triggers block UPDATE and DELETE). Each row comes from the quiz or from a decision, never both |
 | `decision_embeddings` | One vector per approved decision and model version: 384 float32 numbers as a BLOB, normalised to length 1; SHA-256 of the embedded text |
