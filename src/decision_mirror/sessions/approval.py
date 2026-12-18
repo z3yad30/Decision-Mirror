@@ -8,6 +8,7 @@ from typing import Callable, Protocol
 
 from decision_mirror.common.config import Settings
 from decision_mirror.common.gateway import last_provider
+from decision_mirror.storage.timeutil import canonical_timestamp
 from decision_mirror.common.models import (
     DecisionEmbedding,
     DecisionRecord,
@@ -72,6 +73,7 @@ class ApprovalStore(Protocol):
         decision_id: str,
         result: ExtractionResult,
         provider: str | None = None,
+        created_at: str | None = None,
     ) -> None: ...
 
     def save_embedding(self, embedding: DecisionEmbedding) -> None: ...
@@ -137,7 +139,7 @@ class ApprovalPipeline:
                 user_id,
                 decision_id,
                 approved_session.status.value,
-                approved_session.approval_date.isoformat(),
+                canonical_timestamp(approved_session.approval_date),
             )
 
         if advisor_top_choice is not None:
@@ -168,7 +170,7 @@ class ApprovalPipeline:
                     retry_flag=False,
                 )
         else:
-            extraction_ok = self._extract(session)
+            extraction_ok = self._extract(session, now)
 
         final_session = self.store.get_session(user_id, decision_id)
         if final_session is None:
@@ -232,7 +234,7 @@ class ApprovalPipeline:
             )
             return False
 
-    def _extract(self, session: DecisionRecord) -> bool:
+    def _extract(self, session: DecisionRecord, now: datetime) -> bool:
         payload = {
             "decision_id": session.decision_id,
             "user_id": session.user_id,
@@ -298,6 +300,7 @@ class ApprovalPipeline:
             session.decision_id,
             result,
             provider=last_provider(),
+            created_at=now.isoformat(),
         )
         self.store.update_session_flags(
             session.user_id,

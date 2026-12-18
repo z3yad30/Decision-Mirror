@@ -20,6 +20,13 @@ from decision_mirror.common.models import (
     _normalize_utc_datetime,
 )
 
+from .timeutil import (
+    canonical_timestamp,
+    decision_day,
+    parse_timestamp,
+    validate_time_zone,
+)
+
 from .interfaces import (
     ChatMessageRepository,
     AuthRepository,
@@ -38,7 +45,9 @@ from .interfaces import (
 #
 # 1 = the schema of main at e8dbb3c: every column, index and trigger the store
 #     had accumulated by then.
-SCHEMA_VERSION = 1
+# 2 = one canonical timestamp format everywhere, plus the zone and the local
+#     day a session was opened in.
+SCHEMA_VERSION = 2
 
 
 class SchemaTooNewError(RuntimeError):
@@ -75,6 +84,30 @@ def _schema_columns(connection: sqlite3.Connection) -> dict[str, set[str]]:
             for row in connection.execute(
                 "PRAGMA table_info(extraction_results)"
             )
+        },
+        "observations": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(observations)")
+        },
+        "auth_sessions": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(auth_sessions)")
+        },
+        "profile_descriptions": {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(profile_descriptions)"
+            )
+        },
+        "decision_embeddings": {
+            row[1]
+            for row in connection.execute(
+                "PRAGMA table_info(decision_embeddings)"
+            )
+        },
+        "quiz_responses": {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(quiz_responses)")
         },
     }
 
@@ -292,10 +325,151 @@ def _migration_1_to_e8dbb3c(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA user_version = 1")
 
 
+def _canonical_pairs(rows: list[sqlite3.Row], label: str) -> list[tuple[str, int]]:
+    """Every value of one column, rewritten to the canonical form.
+
+    A value that cannot be read as a timestamp stops the migration with the
+    table, the column and the row, and nothing is guessed.
+    """
+    pairs: list[tuple[str, int]] = []
+    for row in rows:
+        try:
+            pairs.append((canonical_timestamp(row["value"]), row["key"]))
+        except (TypeError, ValueError) as error:
+            raise MigrationError(
+                f"{label}: row {row['key']} holds {row['value']!r}, which is "
+                f"not a timestamp this build can read ({error}). Nothing was "
+                "changed. Fix that value by hand, then open the app again."
+            ) from error
+    return pairs
+
+
+def _migration_2_canonical_timestamps(connection: sqlite3.Connection) -> None:
+    """One timestamp format in every column, and the person's own day.
+
+    Every stored timestamp becomes ``YYYY-MM-DDTHH:MM:SS.ffffffZ``: fixed width,
+    UTC, six fractional digits, so text order is time order. ``observations``
+    refuses updates by trigger, so the trigger is dropped for the rewrite and
+    recreated identically at the end, inside the same transaction.
+    """
+    columns = _schema_columns(connection)
+    if "client_tz" not in columns["sessions"]:
+        connection.execute("ALTER TABLE sessions ADD COLUMN client_tz TEXT")
+    if "local_date" not in columns["sessions"]:
+        connection.execute("ALTER TABLE sessions ADD COLUMN local_date TEXT")
+
+    connection.execute("DROP TRIGGER IF EXISTS observations_no_update")
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM users"
+        ).fetchall(),
+        "users.created_at",
+    )
+    connection.executemany(
+        "UPDATE users SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, expires_at AS value FROM auth_sessions"
+        ).fetchall(),
+        "auth_sessions.expires_at",
+    )
+    connection.executemany(
+        "UPDATE auth_sessions SET expires_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM profile_descriptions"
+        ).fetchall(),
+        "profile_descriptions.created_at",
+    )
+    connection.executemany(
+        "UPDATE profile_descriptions SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, decision_date AS value FROM sessions"
+        ).fetchall(),
+        "sessions.decision_date",
+    )
+    connection.executemany(
+        "UPDATE sessions SET decision_date = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, approval_date AS value FROM sessions "
+            "WHERE approval_date IS NOT NULL"
+        ).fetchall(),
+        "sessions.approval_date",
+    )
+    connection.executemany(
+        "UPDATE sessions SET approval_date = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM chat_messages"
+        ).fetchall(),
+        "chat_messages.created_at",
+    )
+    connection.executemany(
+        "UPDATE chat_messages SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM advice_readings"
+        ).fetchall(),
+        "advice_readings.created_at",
+    )
+    connection.executemany(
+        "UPDATE advice_readings SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM extraction_results"
+        ).fetchall(),
+        "extraction_results.created_at",
+    )
+    connection.executemany(
+        "UPDATE extraction_results SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT rowid AS key, created_at AS value FROM decision_embeddings"
+        ).fetchall(),
+        "decision_embeddings.created_at",
+    )
+    connection.executemany(
+        "UPDATE decision_embeddings SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    pairs = _canonical_pairs(
+        connection.execute(
+            "SELECT observation_id AS key, created_at AS value FROM observations"
+        ).fetchall(),
+        "observations.created_at",
+    )
+    connection.executemany(
+        "UPDATE observations SET created_at = ? WHERE rowid = ?", pairs
+    )
+
+    _create_indexes_and_triggers(connection)
+    connection.execute("PRAGMA user_version = 2")
+
+
 # One entry per version: _MIGRATIONS[n] turns version n-1 into version n, and
 # is responsible for setting PRAGMA user_version = n before it returns.
 _MIGRATIONS = {
     1: _migration_1_to_e8dbb3c,
+    2: _migration_2_canonical_timestamps,
 }
 
 
@@ -408,53 +582,6 @@ class SQLiteStore(
                 f"{type(error).__name__}: {error}"
             ) from error
 
-    @staticmethod
-    def _iso_utc(value: str | date | datetime) -> str:
-        if isinstance(value, datetime):
-            if value.tzinfo is None:
-                value = value.replace(tzinfo=timezone.utc)
-
-            return value.astimezone(timezone.utc).isoformat().replace(
-                "+00:00", "Z"
-            )
-
-        if isinstance(value, date):
-            return value.isoformat()
-
-        text = str(value)
-
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-
-        parsed = datetime.fromisoformat(text)
-
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-
-        return parsed.astimezone(timezone.utc).isoformat().replace(
-            "+00:00", "Z"
-        )
-
-    @staticmethod
-    def _parse_utc_datetime(
-        value: str | date | datetime,
-    ) -> datetime:
-        parsed = _normalize_utc_datetime(value)
-
-        if not isinstance(parsed, datetime):
-            raise ValueError(f"Invalid datetime value: {value!r}")
-
-        return parsed
-
-    @classmethod
-    def _utc_datetime_iso(
-        cls,
-        value: str | date | datetime,
-    ) -> str:
-        return cls._parse_utc_datetime(value).astimezone(
-            timezone.utc
-        ).isoformat()
-
     def get_profile_description(self, user_id: str) -> dict | None:
         """The paragraph written for this user's last approved decision."""
         self._require_user(user_id)
@@ -491,7 +618,12 @@ class SQLiteStore(
                 prompt_version = excluded.prompt_version,
                 created_at = excluded.created_at
             """,
-            (user_id, description, prompt_version, created_at),
+            (
+                user_id,
+                description,
+                prompt_version,
+                canonical_timestamp(created_at),
+            ),
         )
 
         self._commit()
@@ -571,6 +703,8 @@ class SQLiteStore(
                             advisor_top_choice INTEGER,
                             retry_flag INTEGER NOT NULL DEFAULT 0,
                             synthetic INTEGER NOT NULL DEFAULT 0,
+                            client_tz TEXT,
+                            local_date TEXT,
                             FOREIGN KEY (user_id)
                                 REFERENCES users(user_id)
                                 ON DELETE CASCADE
@@ -780,7 +914,7 @@ class SQLiteStore(
             INSERT INTO users (user_id, created_at)
             VALUES (?, ?)
             """,
-            (user_id, self._iso_utc(created_at)),
+            (user_id, canonical_timestamp(created_at)),
         )
         self._commit()
 
@@ -968,7 +1102,7 @@ class SQLiteStore(
         try:
             self.connection.execute(
                 "INSERT INTO users(user_id, created_at, email, password_hash) VALUES (?, ?, ?, ?)",
-                (user_id, self._iso_utc(created_at), email.strip().casefold(), password_hash),
+                (user_id, canonical_timestamp(created_at), email.strip().casefold(), password_hash),
             )
             self._commit()
         except sqlite3.IntegrityError as error:
@@ -981,11 +1115,11 @@ class SQLiteStore(
 
     def save_auth_session(self, token: str, user_id: str, expires_at: str) -> None:
         self._require_user(user_id)
-        self.connection.execute("INSERT INTO auth_sessions(token_hash, user_id, expires_at) VALUES (?, ?, ?)", (self._auth_token_hash(token), user_id, self._iso_utc(expires_at)))
+        self.connection.execute("INSERT INTO auth_sessions(token_hash, user_id, expires_at) VALUES (?, ?, ?)", (self._auth_token_hash(token), user_id, canonical_timestamp(expires_at)))
         self._commit()
 
     def get_auth_session_user(self, token: str, now: str) -> str | None:
-        row = self.connection.execute("SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?", (self._auth_token_hash(token), self._iso_utc(now))).fetchone()
+        row = self.connection.execute("SELECT user_id FROM auth_sessions WHERE token_hash = ? AND expires_at > ?", (self._auth_token_hash(token), canonical_timestamp(now))).fetchone()
         return row["user_id"] if row else None
 
     def create_session(
@@ -1003,6 +1137,8 @@ class SQLiteStore(
         name: str | None = None,
         context_paragraph: str | None = None,
         options: list[str] | None = None,
+        client_tz: str | None = None,
+        local_date: str | None = None,
     ) -> None:
         self._require_user(user_id)
 
@@ -1021,10 +1157,10 @@ class SQLiteStore(
                 "Approved sessions require an approval date"
             )
 
-        decision_dt = self._parse_utc_datetime(decision_date)
+        decision_dt = parse_timestamp(decision_date)
 
         approval_dt = (
-            self._parse_utc_datetime(approval_date)
+            parse_timestamp(approval_date)
             if approval_date is not None
             else None
         )
@@ -1049,9 +1185,11 @@ class SQLiteStore(
                 status,
                 advisor_top_choice,
                 retry_flag,
-                synthetic
+                synthetic,
+                client_tz,
+                local_date
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 decision_id,
@@ -1063,8 +1201,8 @@ class SQLiteStore(
                 json.dumps(options)
                 if options is not None
                 else None,
-                decision_dt.isoformat(),
-                approval_dt.isoformat()
+                canonical_timestamp(decision_dt),
+                canonical_timestamp(approval_dt)
                 if approval_dt is not None
                 else None,
                 status,
@@ -1079,6 +1217,8 @@ class SQLiteStore(
                 ),
                 1 if retry_flag else 0,
                 1 if synthetic else 0,
+                validate_time_zone(client_tz) if client_tz else None,
+                local_date,
             ),
         )
 
@@ -1117,6 +1257,8 @@ class SQLiteStore(
                 if row["advisor_top_choice"] is None
                 else bool(row["advisor_top_choice"])
             ),
+            client_tz=row["client_tz"],
+            local_date=row["local_date"],
             retry_flag=bool(row["retry_flag"]),
             synthetic=bool(row["synthetic"]),
             chosen_option=row["chosen_option"],
@@ -1246,11 +1388,11 @@ class SQLiteStore(
         approval_dt = None
 
         if approval_date is not None:
-            approval_dt = self._parse_utc_datetime(
+            approval_dt = parse_timestamp(
                 approval_date
             )
 
-            decision_dt = self._parse_utc_datetime(
+            decision_dt = parse_timestamp(
                 session["decision_date"]
             )
 
@@ -1268,7 +1410,7 @@ class SQLiteStore(
             (
                 status,
                 (
-                    approval_dt.isoformat()
+                    canonical_timestamp(approval_dt)
                     if approval_dt is not None
                     else None
                 ),
@@ -1375,7 +1517,7 @@ class SQLiteStore(
                 embedding.dim,
                 vector_bytes,
                 embedding.source_text_sha256,
-                self._iso_utc(embedding.created_at),
+                canonical_timestamp(embedding.created_at),
             ),
         )
 
@@ -1525,7 +1667,7 @@ class SQLiteStore(
                 user_id,
                 role,
                 text,
-                self._iso_utc(created_at),
+                canonical_timestamp(created_at),
                 prompt_version,
                 prompt_sha256,
                 model_version,
@@ -1605,7 +1747,7 @@ class SQLiteStore(
                 ranker_prompt_version,
                 ranker_prompt_sha256,
                 model_version,
-                self._iso_utc(created_at),
+                canonical_timestamp(created_at),
                 provider,
                 ranker_provider,
             ),
@@ -1920,7 +2062,7 @@ class SQLiteStore(
                 ),
                 observation.context_notes,
                 observation.source.value,
-                self._iso_utc(created_at),
+                canonical_timestamp(created_at),
             ),
         )
 
@@ -2029,10 +2171,17 @@ class SQLiteStore(
         decision_id: str,
         result: ExtractionResult,
         provider: str | None = None,
+        created_at: str | None = None,
     ) -> None:
         session = self._require_session(
             user_id,
             decision_id,
+        )
+
+        # The caller's clock, not the wall clock: one approval has one time, and
+        # a test that moves the clock sees it here too.
+        stamped_at = canonical_timestamp(
+            created_at if created_at is not None else datetime.now(timezone.utc)
         )
 
         if session["status"] != "approved":
@@ -2077,9 +2226,7 @@ class SQLiteStore(
                 1 if validation.schema_valid else 0,
                 1 if validation.semantic_valid else 0,
                 json.dumps(validation.warnings),
-                self._iso_utc(
-                    datetime.now(timezone.utc)
-                ),
+                stamped_at,
                 provider,
             ),
         )
@@ -2124,9 +2271,7 @@ class SQLiteStore(
                             else None
                         ),
                         trait.context_notes,
-                        self._iso_utc(
-                            datetime.now(timezone.utc)
-                        ),
+                        stamped_at,
                     ),
                 )
 

@@ -39,6 +39,8 @@ class SessionRepository(ABC):
         name: str | None = None,
         context_paragraph: str | None = None,
         options: list[str] | None = None,
+        client_tz: str | None = None,
+        local_date: str | None = None,
     ) -> None:
         pass
 
@@ -204,6 +206,7 @@ class ExtractionResultRepository(ABC):
         decision_id: str,
         result: ExtractionResult,
         provider: str | None = None,
+        created_at: str | None = None,
     ) -> None:
         pass
 

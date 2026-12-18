@@ -242,6 +242,11 @@ class DecisionRecord(StrictModel):
     options: Optional[list[str]] = None
     decision_date: datetime
     approval_date: Optional[datetime] = None
+    # The zone the session was opened in and the calendar day it belongs to
+    # there, computed once at creation. Both stay None for rows stored before
+    # the zone was kept; nothing is invented for them.
+    client_tz: Optional[str] = None
+    local_date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     status: SessionStatus
     observations: list[TraitObservation]
     prompt_version: Optional[str] = None

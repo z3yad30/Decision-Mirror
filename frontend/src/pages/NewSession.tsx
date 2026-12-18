@@ -256,6 +256,9 @@ export function NewSession() {
           name: name.trim() || null,
           context_paragraph: context.trim(),
           options: cleanedOptions,
+          // The person's own zone, so the decision belongs to the day they
+          // lived rather than the UTC one.
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         },
       });
 

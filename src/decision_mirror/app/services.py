@@ -16,6 +16,11 @@ from decision_mirror.advisory.constants import ADVICE_OPENING
 from decision_mirror.advisory.prompt_registry import load_prompt
 from decision_mirror.advisory.ranker import citations_in
 from decision_mirror.common.language import require_english
+from decision_mirror.storage.timeutil import (
+    decision_day,
+    local_date_in,
+    validate_time_zone,
+)
 from decision_mirror.common.config import Settings
 from decision_mirror.common.gateway import last_provider
 from decision_mirror.common.models import (
@@ -599,6 +604,11 @@ def open_session(
     for value in (request.name or "", context, *options):
         require_english(value)
 
+    client_tz = (
+        validate_time_zone(request.timezone)
+        if request.timezone is not None
+        else None
+    )
     now = _now()
     session_id = f"ses-{uuid4().hex}"
     decision_id = f"dec-{uuid4().hex}"
@@ -616,6 +626,8 @@ def open_session(
         name=request.name,
         context_paragraph=context,
         options=options,
+        client_tz=client_tz,
+        local_date=local_date_in(now, client_tz) if client_tz else None,
     )
     return _detail(_find_session(user_id, session_id), now)
 
@@ -1407,6 +1419,9 @@ def get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse:
         HistoryEntry(
             decision_id=session.decision_id,
             observed_at=session.decision_date,
+            observed_local_date=decision_day(
+                session.decision_date, session.local_date
+            ),
             trait_id=observation.trait_id,
             score=observation.score,
             confidence=observation.confidence,

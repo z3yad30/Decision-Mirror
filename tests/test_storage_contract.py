@@ -261,8 +261,9 @@ def test_decision_dates_and_late_approval(store):
         "SELECT decision_date, approval_date FROM sessions WHERE decision_id = ?",
         ("D001",),
     ).fetchone()
-    assert raw["decision_date"] == "2026-11-20T14:00:00+00:00"
-    assert raw["approval_date"] == "2026-11-25T15:00:00+00:00"
+    # One canonical shape on disk: UTC, fixed width, six fractional digits.
+    assert raw["decision_date"] == "2026-11-20T14:00:00.000000Z"
+    assert raw["approval_date"] == "2026-11-25T15:00:00.000000Z"
 
     with pytest.raises(ValueError, match="earlier"):
         create_session(
@@ -414,7 +415,8 @@ def test_file_database_reopened_connection(tmp_path):
     reopened = SQLiteStore(path)
     assert reopened.get_user("U001") == {
         "user_id": "U001",
-        "created_at": "2026-12-01T10:00:00Z",
+        # The canonical shape is what comes back out, on every connection.
+        "created_at": "2026-12-01T10:00:00.000000Z",
     }
     assert reopened.get_session("U001", "D001") is not None
     reopened.close()

@@ -75,6 +75,14 @@ class OpenSessionRequest(RequestModel):
     name: str | None = None
     context_paragraph: str
     options: list[str]
+    timezone: str | None = Field(
+        default=None,
+        description=(
+            "The person's IANA time zone, such as Africa/Cairo, used to record "
+            "which calendar day the decision belongs to. Omitted: the day falls "
+            "back to the UTC date."
+        ),
+    )
 
 
 class SendMessageRequest(RequestModel):
@@ -199,6 +207,14 @@ class SessionSummary(BaseModel):
     decision_text: str
     options: list[str] | None = None
     decision_date: datetime
+    local_date: str | None = Field(
+        default=None,
+        description=(
+            "The calendar day the decision belongs to in the person's own time "
+            "zone (YYYY-MM-DD). Null for decisions stored before the zone was "
+            "kept; use it, never the UTC date, to group or label a day."
+        ),
+    )
     status: SessionStatus
     reminder_due: bool
     needs_retry: bool = False
@@ -324,6 +340,14 @@ class HistoryEntry(BaseModel):
         description=(
             "The decision date (decision_date), not the approval date and not "
             "the time the observation was stored. Charts plot this value."
+        ),
+    )
+    observed_local_date: str = Field(
+        description=(
+            "The calendar day this observation belongs to, in the person's own "
+            "time zone (YYYY-MM-DD), falling back to the UTC date for rows "
+            "stored before the zone was kept. Group and label days with this "
+            "value; plot positions with observed_at."
         ),
     )
     trait_id: TraitId

@@ -368,6 +368,11 @@ export interface components {
              * @description The decision date (decision_date), not the approval date and not the time the observation was stored. Charts plot this value.
              */
             observed_at: string;
+            /**
+             * Observed Local Date
+             * @description The calendar day this observation belongs to, in the person's own time zone (YYYY-MM-DD), falling back to the UTC date for rows stored before the zone was kept. Group and label days with this value; plot positions with observed_at.
+             */
+            observed_local_date: string;
             /** Score */
             score?: number | null;
             trait_id: components["schemas"]["TraitId"];
@@ -400,6 +405,11 @@ export interface components {
             name?: string | null;
             /** Options */
             options: string[];
+            /**
+             * Timezone
+             * @description The person's IANA time zone, such as Africa/Cairo, used to record which calendar day the decision belongs to. Omitted: the day falls back to the UTC date.
+             */
+            timezone?: string | null;
         };
         /** ProfileEvidence */
         ProfileEvidence: {
@@ -543,6 +553,11 @@ export interface components {
             decision_id: string;
             /** Decision Text */
             decision_text: string;
+            /**
+             * Local Date
+             * @description The calendar day the decision belongs to in the person's own time zone (YYYY-MM-DD). Null for decisions stored before the zone was kept; use it, never the UTC date, to group or label a day.
+             */
+            local_date?: string | null;
             /** Name */
             name?: string | null;
             /**
@@ -615,6 +630,11 @@ export interface components {
             decision_id: string;
             /** Decision Text */
             decision_text: string;
+            /**
+             * Local Date
+             * @description The calendar day the decision belongs to in the person's own time zone (YYYY-MM-DD). Null for decisions stored before the zone was kept; use it, never the UTC date, to group or label a day.
+             */
+            local_date?: string | null;
             /** Name */
             name?: string | null;
             /**

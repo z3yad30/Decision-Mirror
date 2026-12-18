@@ -1,3 +1,7 @@
+import {
+  decisionDayKey,
+  formatDecisionDay,
+} from "../lib/decisionDay";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api/client";
@@ -58,17 +62,17 @@ const TRAIT_STYLES: Record<
 };
 
 const SYNTHETIC_PREVIEW_ENTRIES: HistoryEntry[] = [
-  { decision_id: "SYN-001", observed_at: "2026-07-10T10:00:00Z", trait_id: "T01", score: 0.55, confidence: 0.45 },
-  { decision_id: "SYN-001", observed_at: "2026-07-10T10:00:00Z", trait_id: "T02", score: 0.48, confidence: 0.4 },
-  { decision_id: "SYN-002", observed_at: "2026-08-18T10:00:00Z", trait_id: "T01", score: 0.61, confidence: 0.55 },
-  { decision_id: "SYN-002", observed_at: "2026-08-18T10:00:00Z", trait_id: "T02", score: 0.52, confidence: 0.5 },
-  { decision_id: "SYN-002", observed_at: "2026-08-18T10:00:00Z", trait_id: "T04", score: 0.66, confidence: 0.52 },
-  { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T01", score: 0.65, confidence: 0.64 },
-  { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T02", score: 0.57, confidence: 0.58 },
-  { decision_id: "SYN-003", observed_at: "2026-10-04T10:00:00Z", trait_id: "T04", score: 0.71, confidence: 0.63 },
-  { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T01", score: 0.68, confidence: 0.7 },
-  { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T02", score: 0.54, confidence: 0.6 },
-  { decision_id: "SYN-004", observed_at: "2026-11-22T10:00:00Z", trait_id: "T04", score: 0.73, confidence: 0.7 },
+  { decision_id: "SYN-001", observed_local_date: "2026-07-10", observed_at: "2026-07-10T10:00:00Z", trait_id: "T01", score: 0.55, confidence: 0.45 },
+  { decision_id: "SYN-001", observed_local_date: "2026-07-10", observed_at: "2026-07-10T10:00:00Z", trait_id: "T02", score: 0.48, confidence: 0.4 },
+  { decision_id: "SYN-002", observed_local_date: "2026-08-18", observed_at: "2026-08-18T10:00:00Z", trait_id: "T01", score: 0.61, confidence: 0.55 },
+  { decision_id: "SYN-002", observed_local_date: "2026-08-18", observed_at: "2026-08-18T10:00:00Z", trait_id: "T02", score: 0.52, confidence: 0.5 },
+  { decision_id: "SYN-002", observed_local_date: "2026-08-18", observed_at: "2026-08-18T10:00:00Z", trait_id: "T04", score: 0.66, confidence: 0.52 },
+  { decision_id: "SYN-003", observed_local_date: "2026-10-04", observed_at: "2026-10-04T10:00:00Z", trait_id: "T01", score: 0.65, confidence: 0.64 },
+  { decision_id: "SYN-003", observed_local_date: "2026-10-04", observed_at: "2026-10-04T10:00:00Z", trait_id: "T02", score: 0.57, confidence: 0.58 },
+  { decision_id: "SYN-003", observed_local_date: "2026-10-04", observed_at: "2026-10-04T10:00:00Z", trait_id: "T04", score: 0.71, confidence: 0.63 },
+  { decision_id: "SYN-004", observed_local_date: "2026-11-22", observed_at: "2026-11-22T10:00:00Z", trait_id: "T01", score: 0.68, confidence: 0.7 },
+  { decision_id: "SYN-004", observed_local_date: "2026-11-22", observed_at: "2026-11-22T10:00:00Z", trait_id: "T02", score: 0.54, confidence: 0.6 },
+  { decision_id: "SYN-004", observed_local_date: "2026-11-22", observed_at: "2026-11-22T10:00:00Z", trait_id: "T04", score: 0.73, confidence: 0.7 },
 ];
 
 const CHART_WIDTH = 760;
@@ -101,33 +105,27 @@ function getAuthHeaders(): Record<string, string> | undefined {
   return token ? { Authorization: `Bearer ${token}` } : undefined;
 }
 
-function getDecisionDateKey(isoString: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return isoString;
-  return date.toISOString().slice(0, 10);
+function getDecisionDateKey(entry: HistoryEntry): string {
+  // The API sends the day the person was in; the UTC date is only the fallback
+  // for rows stored before the zone was kept.
+  return decisionDayKey(entry.observed_local_date, entry.observed_at);
 }
 
-function formatAxisDate(timestamp: number, period: HistoryPeriod): string {
-  const date = new Date(timestamp);
-  if (Number.isNaN(date.getTime())) return "";
-  if (period === "30d") {
-    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  }
-  return date.toLocaleDateString(undefined, {
-    year: "2-digit",
-    month: "short",
-    day: "numeric",
-  });
+function formatAxisDate(entry: HistoryEntry, period: HistoryPeriod): string {
+  return formatDecisionDay(
+    entry.observed_local_date,
+    entry.observed_at,
+    period === "30d"
+      ? { month: "short", day: "numeric" }
+      : { year: "2-digit", month: "short", day: "numeric" },
+  );
 }
 
-function formatFullDate(isoString: string): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return isoString;
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+function formatFullDate(entry: {
+  observed_local_date?: string | null;
+  observed_at: string;
+}): string {
+  return formatDecisionDay(entry.observed_local_date, entry.observed_at);
 }
 
 function clampUnit(value: number): number {
@@ -305,12 +303,22 @@ export function TraitTimeline({
   const decisionRows = useMemo(() => {
     const rows = new Map<
       string,
-      { id: string; observedAt: string; traits: Array<{ traitId: TraitId; score: number }> }
+      {
+        id: string;
+        observedAt: string;
+        observedLocalDate?: string | null;
+        traits: Array<{ traitId: TraitId; score: number }>;
+      }
     >();
 
     for (const entry of validEntries) {
       const id = entry.decision_id || entry.observed_at;
-      const row = rows.get(id) ?? { id, observedAt: entry.observed_at, traits: [] };
+      const row = rows.get(id) ?? {
+        id,
+        observedAt: entry.observed_at,
+        observedLocalDate: entry.observed_local_date,
+        traits: [],
+      };
       row.traits.push({ traitId: entry.trait_id, score: clampUnit(entry.score) });
       rows.set(id, row);
     }
@@ -322,7 +330,7 @@ export function TraitTimeline({
 
   const distinctDateCount = useMemo(() => {
     const dates = new Set(
-      validEntries.map((entry) => getDecisionDateKey(entry.observed_at)),
+      validEntries.map((entry) => getDecisionDateKey(entry)),
     );
     return dates.size;
   }, [validEntries]);
@@ -338,7 +346,7 @@ export function TraitTimeline({
     );
 
     const visibleDates = new Set(
-      visibleValid.map((entry) => getDecisionDateKey(entry.observed_at)),
+      visibleValid.map((entry) => getDecisionDateKey(entry)),
     );
 
     if (visibleValid.length === 0) {
@@ -382,11 +390,21 @@ export function TraitTimeline({
       grouped[entry.trait_id] = existing;
     });
 
+    // A tick is labelled with the local day of the decision nearest to it, so
+    // the axis says the same day the point's own label says.
+    const nearestEntry = (ts: number): HistoryEntry =>
+      visibleValid.reduce((best, entry) =>
+        Math.abs(Date.parse(entry.observed_at) - ts) <
+        Math.abs(Date.parse(best.observed_at) - ts)
+          ? entry
+          : best,
+      );
+
     const uniqueTicks: Array<{ x: number; label: string }> = [];
     if (span === 0) {
       uniqueTicks.push({
         x: PADDING.left + PLOT_WIDTH / 2,
-        label: formatAxisDate(minTs, period),
+        label: formatAxisDate(nearestEntry(minTs), period),
       });
     } else {
       const tickCount = 4;
@@ -394,7 +412,7 @@ export function TraitTimeline({
         const ts = minTs + (span * i) / (tickCount - 1);
         uniqueTicks.push({
           x: getX(ts),
-          label: formatAxisDate(ts, period),
+          label: formatAxisDate(nearestEntry(ts), period),
         });
       }
     }
@@ -480,7 +498,12 @@ export function TraitTimeline({
           <span className="text-sm font-semibold text-[var(--dm-ink)]">
             {known?.name ?? "A decision from this period"}
           </span>
-          <span>{formatFullDate(row.observedAt)}</span>
+          <span>
+            {formatFullDate({
+              observed_local_date: row.observedLocalDate,
+              observed_at: row.observedAt,
+            })}
+          </span>
         </div>
 
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -807,7 +830,7 @@ export function TraitTimeline({
                             onClick={() => setActivePoint(pt)}
                           >
                             <title>
-                              {`${traitName(pt.entry.trait_id)}: ${percent(pt.score)} reading on ${formatFullDate(pt.entry.observed_at)}, ${percent(pt.entry.confidence)} confidence`}
+                              {`${traitName(pt.entry.trait_id)}: ${percent(pt.score)} reading on ${formatFullDate(pt.entry)}, ${percent(pt.entry.confidence)} confidence`}
                             </title>
                           </circle>
                         );
@@ -840,7 +863,7 @@ export function TraitTimeline({
                 <span>
                   Decision date:{" "}
                   <strong className="text-[var(--dm-ink)]">
-                    {formatFullDate(activePoint.entry.observed_at)}
+                    {formatFullDate(activePoint.entry)}
                   </strong>
                 </span>
                 {activePoint.entry.decision_id &&
