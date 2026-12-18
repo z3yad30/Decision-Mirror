@@ -24,6 +24,68 @@ export const api = createClient<paths>({
   baseUrl: apiBaseUrl,
 });
 
+/**
+ * The draft a person was typing, kept across a forced sign-in.
+ *
+ * A 401 clears the token and sends them to Login; without this, the message
+ * they were in the middle of writing would be gone when they came back.
+ */
+export const DRAFT_PREFIX = "draft:chat:";
+
+export function saveDraft(sessionId: string, text: string): void {
+  try {
+    if (text.trim()) {
+      sessionStorage.setItem(DRAFT_PREFIX + sessionId, text);
+    } else {
+      sessionStorage.removeItem(DRAFT_PREFIX + sessionId);
+    }
+  } catch {
+    // A browser that refuses sessionStorage must not break the screen.
+  }
+}
+
+export function takeDraft(sessionId: string): string {
+  try {
+    const text = sessionStorage.getItem(DRAFT_PREFIX + sessionId) ?? "";
+    sessionStorage.removeItem(DRAFT_PREFIX + sessionId);
+    return text;
+  } catch {
+    return "";
+  }
+}
+
+/** Where a signed-out person is sent, and where they go back to. */
+export const SIGNED_OUT_PATH = "/login";
+export const RETURN_TO_KEY = "after-sign-in";
+
+/**
+ * A 401 means the session ended: forget the token, remember the page, and send
+ * the person to sign in again with one plain sentence.
+ */
+function endSession(): void {
+  localStorage.removeItem("access_token");
+  localStorage.removeItem("token");
+  if (
+    typeof window !== "undefined" &&
+    !window.location.pathname.startsWith(SIGNED_OUT_PATH)
+  ) {
+    sessionStorage.setItem(
+      RETURN_TO_KEY,
+      window.location.pathname + window.location.search,
+    );
+    window.location.assign(`${SIGNED_OUT_PATH}?ended=1`);
+  }
+}
+
+api.use({
+  onResponse({ response }) {
+    if (response.status === 401) {
+      endSession();
+    }
+    return response;
+  },
+});
+
 api.use({
   onRequest({ request }) {
     const token = localStorage.getItem("access_token");

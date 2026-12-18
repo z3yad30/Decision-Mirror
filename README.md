@@ -153,6 +153,19 @@ The folder is created on first use and `data/database/.gitignore` keeps the
 database files out of git, so a local database never shows up as an untracked
 file. Point `DM_DATABASE_PATH` somewhere else to use a different file.
 
+### Sign-in limits and sessions
+
+Failed sign-ins are counted per email address and per client address in a sliding window kept in
+the database, so the limit holds with several workers. Over the limit the API answers `429` with a
+`Retry-After` header, and an unknown address is counted exactly like a known one. A sign-in ends
+after `AUTH_TOKEN_HOURS` hours without a request and never lasts longer than
+`AUTH_TOKEN_MAX_HOURS` after the login; both are set in `.env` (see `.env.example`). A request that
+meets an ended session gets `401`, and the app asks the person to sign in again.
+
+One worker is the supported default. The guarantees above also hold with several: the approval
+transition is a compare-and-set, and a database that stays locked past its busy timeout answers
+`503` with `Retry-After` instead of failing.
+
 ### Database versions, backups and `db_info.py`
 
 The database carries its own schema version in its header (`PRAGMA user_version`), so a file can
