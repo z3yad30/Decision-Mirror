@@ -1,27 +1,60 @@
 # Decision Mirror Project Guide
 
+This is the reference for the whole project, written to be read from the top down. The first part
+is the picture: what the thing is, what it looks like, and how to run it. The second part follows
+one person through one decision, from signing up to reading their profile, and shows at each step
+which screen calls which route, which code does the work, and which row is written. The third part
+is the reference you come back to: files, libraries, settings, contracts, prompts, data, evaluation,
+rules, recipes, troubleshooting, and the history of the tasks that built it.
+
+Everything here is Windows `cmd`. No command in this guide needs PowerShell.
+
 ## Table of contents
 
-1. [What this repository is](#1-what-this-repository-is)
-2. [Quick start on Windows (cmd)](#2-quick-start-on-windows-cmd)
-3. [Glossary](#3-glossary)
-4. [Big-picture data flow](#4-big-picture-data-flow)
-5. [Script-by-script execution walkthrough](#5-script-by-script-execution-walkthrough)
-6. [File-by-file inventory](#6-file-by-file-inventory)
-7. [The data in detail](#7-the-data-in-detail)
-8. [Contracts](#8-contracts)
-9. [Prompts](#9-prompts)
-10. [Evaluation explained](#10-evaluation-explained)
-11. [Results snapshot](#11-results-snapshot)
-12. [Invariants and do not do this](#12-invariants-and-do-not-do-this)
-13. [How-to recipes](#13-how-to-recipes)
-14. [FAQ and troubleshooting](#14-faq-and-troubleshooting)
-15. [Open items and limitations](#15-open-items-and-limitations)
-16. [Task 5 — Profile engine](#16-task-5--profile-engine)
-17. [Day 0 — Application contracts](#17-day-0--application-contracts)
-18. [The running application: architecture and flows](#18-the-running-application-architecture-and-flows)
+**Part 1 — The picture**
 
-## 1. What this repository is
+1. [What this project is](#1-what-this-project-is)
+2. [The architecture at a glance](#2-the-architecture-at-a-glance)
+   - [2.1 The map](#21-the-map)
+   - [2.2 The data pipeline](#22-the-data-pipeline)
+   - [2.3 How one request travels](#23-how-one-request-travels)
+   - [2.4 The database, table by table](#24-the-database-table-by-table)
+3. [The vocabulary](#3-the-vocabulary)
+4. [Quick start on Windows](#4-quick-start-on-windows)
+
+**Part 2 — One decision, end to end**
+
+5. [Signing up and signing in](#5-signing-up-and-signing-in)
+6. [The reflection](#6-the-reflection)
+7. [Opening a decision](#7-opening-a-decision)
+8. [The conversation: questions, reading, ranking](#8-the-conversation-questions-reading-ranking)
+9. [Approval and extraction](#9-approval-and-extraction)
+10. [The profile](#10-the-profile)
+11. [Trait history over time](#11-trait-history-over-time)
+12. [Deleting an account](#12-deleting-an-account)
+13. [The model gateway and failover](#13-the-model-gateway-and-failover)
+14. [What the storage layer guarantees](#14-what-the-storage-layer-guarantees)
+
+**Part 3 — Reference**
+
+15. [Files, one line each](#15-files-one-line-each)
+16. [Libraries and tools](#16-libraries-and-tools)
+17. [Settings and environment variables](#17-settings-and-environment-variables)
+18. [Contracts](#18-contracts)
+19. [Prompts and their hashes](#19-prompts-and-their-hashes)
+20. [The data in detail](#20-the-data-in-detail)
+21. [Evaluation explained, and the results](#21-evaluation-explained-and-the-results)
+22. [Invariants and do not do this](#22-invariants-and-do-not-do-this)
+23. [How-to recipes](#23-how-to-recipes)
+24. [FAQ and troubleshooting](#24-faq-and-troubleshooting)
+25. [Open items and limitations](#25-open-items-and-limitations)
+26. [History: how the tasks built this](#26-history-how-the-tasks-built-this)
+
+---
+
+# Part 1 — The picture
+
+## 1. What this project is
 
 Decision Mirror in five lines:
 
@@ -37,64 +70,72 @@ Decision Mirror in five lines:
 
 After Task 5, `common` holds strict Pydantic models and settings, `storage` implements isolated SQLite repositories, `profiling` implements T01-T05 aggregation and T06 self-consistency, `sessions` implements lifecycle/reminders, and `quiz` provides client-safe content plus server-side scoring. `retrieval` holds the embedding search and `advisory` holds the four LLM roles (elicitation, advisor, describer) and the prompt registry.
 
-## 2. Quick start on Windows (cmd)
+## 2. The architecture at a glance
 
-From the repository root:
+One screen at a time, one route at a time, and one row at a time: this is the whole application in
+one picture, then the pipeline that produced the research data, then the path a single request
+takes through both.
 
-```bat
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m pip install -e .
-python -m pytest -q
+### 2.1 The map
+
+```mermaid
+flowchart TB
+  subgraph Browser["Browser - frontend/ (React + Vite)"]
+    Intro[Intro] --> SignUp[SignUp] --> Quiz[Quiz] --> NewSession[NewSession]
+    NewSession --> Chat["Chat: questions, reading, approve"]
+    Chat --> Dashboard["Dashboard: profile, traits, evidence"]
+    Chat --> History["History: sessions, readings, choices"]
+  end
+
+  subgraph API["API - src/decision_mirror/app"]
+    Router["api.py: routes and error mapping"]
+    Deps["deps.py: bearer token"]
+    Ctx["context.py: ServiceContext per request"]
+    Svc["services.py: the flows"]
+    Roles["roles.py: ChatElicitation, ChatAdvisor, ChatRanker, ChatDescriber"]
+  end
+
+  subgraph Core["Core - src/decision_mirror"]
+    Elicit["advisory/elicitation.py"]
+    Advice["advisory/advisor.py"]
+    Rank["advisory/ranker.py"]
+    Desc["advisory/describer.py"]
+    Pipe["sessions/approval.py: ApprovalPipeline"]
+    Extract["extraction/: prompt, validation, verbatim"]
+    Prof["profiling/: aggregation, T06, description"]
+  end
+
+  subgraph Infra["Shared"]
+    GW["common/gateway.py: providers, failover, cooldown"]
+    JSON["common/json_reply.py: one tolerant reader"]
+    Store["storage/sqlite_store.py: SQLite, one connection per request"]
+    Embed["retrieval/embedder.py: one model per process"]
+  end
+
+  Browser -- "HTTPS + bearer token" --> Router
+  Router --> Deps --> Ctx --> Svc
+  Svc --> Roles
+  Roles --> Elicit
+  Roles --> Advice
+  Roles --> Rank
+  Roles --> Desc
+  Roles --> GW
+  Roles --> JSON
+  Svc --> Pipe
+  Pipe --> Extract
+  Extract --> Store
+  Svc --> Prof
+  Prof --> Store
+  Svc --> Embed
+  Pipe --> Embed
+  Store --> DB[("SQLite: data/database/decision_mirror.sqlite3")]
 ```
 
-Activation can fail on a machine whose PowerShell execution policy blocks scripts. Do not change the machine policy just to run this project; use the venv interpreter directly instead:
+### 2.2 The data pipeline
 
-```bat
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pip install -e .
-.\.venv\Scripts\python.exe -m pytest -q
-```
-
-Evaluate the committed v2.0 development run offline (no API key or API call):
-
-```bat
-.\.venv\Scripts\python.exe scripts\evaluate_run.py --run-id v2.0__openai-gpt-oss-120b__all-dev__5825600d
-```
-
-Run a new extraction only when you intend to use the API and spend quota. Copy the example environment file, add your own `GROQ_API_KEY` to the local `.env`, then invoke the runner. Do not share or commit `.env`; its contents are intentionally not documented here. The example variable names and defaults are in [`.env.example`](../.env.example).
-
-```bat
-Copy-Item .env.example .env
-# Add GROQ_API_KEY to .env using your editor; never print its contents.
-.\.venv\Scripts\python.exe scripts\run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --batch-size 10
-```
-
-## 3. Glossary
-
-| Term | Meaning |
-|---|---|
-| Gold | Human- or author-supplied reference labels and expected behavior used to evaluate a model; gold is not sent to the model. |
-| Payload | The validated input object prepared for extraction; the evaluator stores it separately from each item's gold labels. |
-| Eval set | The unified collection of payloads, gold, set names, and split assignments in `data/processed/eval_set_v1.json`. |
-| Split | The fixed assignment of items to `dev` (development/prompt iteration) or `heldout` (reserved evaluation); edge cases are dev-only. |
-| Prompt version | A named revision of the system instruction, such as `v2.0` or `v2.1`. |
-| Registry | `prompts/extraction/registry.json`, mapping prompt versions to files, SHA-256 values, status, parent, date, and summary. |
-| Frozen | A version intended not to change in place; the loader verifies a frozen prompt's file hash against the registry. |
-| Raw response | The verbatim model response plus per-call metadata saved to `evaluation/runs/v2.0__openai-gpt-oss-120b__all-dev__5825600d/raw_responses.jsonl`; this evidence format is unchanged and is not the scored results table. |
-| Result envelope | A schema-shaped pipeline record in `result_envelopes.jsonl`, with injected model/prompt metadata, validation summary, and pipeline-only error status; the last row per decision ID is current when retries/resumes append multiple rows. |
-| Run | One extraction configuration over a selected set and split, with its run manifest, raw responses, and attempt log. |
-| Run ID | `<prompt>__<model-slug>__<set>-<split>__<first-8-eval-set-SHA-256>`; `--new-run` adds a UTC timestamp suffix to the directory name. |
-| Manifest | A JSON record of the inputs/configuration and hashes that identify a dataset or run. |
-| SHA-256 fingerprint | A 64-hex-character digest of file bytes used to detect changes; the eval-set hash prefix also contributes to run identity. |
-| Band | One of five score intervals: `[0,.2)`, `[.2,.4)`, `[.4,.6)`, `[.6,.8)`, and `[.8,1]`. |
-| MAE | Mean absolute error: the average of `abs(gold score - predicted score)` over paired numeric scores. |
-| Confidence | The model's evidence-quality indicator, not a calibrated probability or confidence that a person's choice is correct. |
-| Situational factor | A decision-specific circumstance/constraint represented separately from a stable trait. |
-| Ambiguous gold | An organic annotation explicitly flagged as ambiguous; it is excluded from headline organic metrics and shown separately. |
-
-## 4. Big-picture data flow
+The application is one half of the repository. The other half is the extraction research: gold data
+in, a versioned prompt, a saved run, and offline evaluation out. This is that path, and it is the
+one every command in Part 3 walks.
 
 ```text
 data/gold/quiz_gold_v1.0.json
@@ -137,68 +178,676 @@ docs/tasks/task-4-llm-extraction/06_evaluation_report.md
 
 The only API-calling step in this flow is `run_extraction.py`. `compare_runs.py` also evaluates saved responses and writes a paired comparison, without an API call. The report builder reads stored metrics and supplementary outputs and writes the report plus `TASK4_MANIFEST.json`.
 
-## 5. Script-by-script execution walkthrough
+### 2.3 How one request travels
 
-All commands below use the repository root as the working directory. `run_extraction.py`, `evaluate_run.py`, `compare_runs.py`, and `evaluate_supplementary.py` define command-line parsers. `build_eval_set.py`, `build_task4_report.py`, and `update_file_structure.py` have no `--help` implementation: passing `--help` to them runs their normal operation.
+Every route in the map above follows the same shape, so it is worth reading once: the browser sends
+the bearer token, the route validates the body, the service does the work, and the store writes one
+row. Nothing in the API layer holds SQL, and nothing in the core layer knows about HTTP.
 
-### `scripts/build_eval_set.py`
+1. `src/decision_mirror/app/api.py` — one FastAPI app. Each route is a thin function: it takes the
+   user id from `app/deps.py` (`get_current_user`, a bearer token checked against the
+   `auth_sessions` table) and hands the call to `app/services.py` through `_call_service`.
+2. `app/api.py`, middleware `_request_scope` — opens a fresh `SQLiteStore` for the request
+   (`app/auth.py`, `open_store`), makes it the request's `ServiceContext` (`app/context.py`), and
+   closes it when the response is done. Two requests in flight therefore share nothing.
+3. `app/services.py` — the flows. It reads its collaborators through the context accessors
+   (`_pipeline()`, `_elicitation_role()`, `_advisor_role()`, `_ranker_role()`, `_describer_role()`,
+   `_finder()`, `_now()`, `_current_settings()`, `_configured_store()`), which fall back to the
+   process defaults outside a request, so scripts and tests work unchanged.
+4. `app/runtime.py` — `Runtime.service_context(store)` builds one request's collaborators;
+   `runtime_from_env()` builds the process runtime from environment variables.
+5. `app/api.py`, `_run_service` — maps the service layer's typed errors onto HTTP: `NotFoundError`
+   404, `ConflictError` and `InvalidTransition` 409, `ChoiceNotAllowedError` 422, other `ValueError`
+   400, `RoleUnavailableError` 503 with `Retry-After`, `NotConfiguredError` 503.
 
-- **Purpose and CLI:** rebuild the unified evaluation set and its manifest. No flags or arguments.
-- **When run:** (1) reads the three gold files and frozen split; (2) maps quiz records through `build_quiz_payload()` in `src/decision_mirror/extraction/payloads.py`, while organic/edge payloads are assembled locally; (3) assigns split and gold fields in `build_eval_set()`; (4) writes `data/processed/eval_set_v1.json`, computes SHA-256 for the gold files, split, and eval set, then writes `data/processed/MANIFEST.json`.
-- **Inputs:** `data/gold/quiz_gold_v1.0.json`, `data/gold/organic_gold_v1.0.json`, `data/gold/edge_cases_v1.0.json`, `data/processed/split_v1.json`.
-- **Outputs:** `data/processed/eval_set_v1.json` and `data/processed/MANIFEST.json`.
-- **Validation, refusal, and exit:** the script does not invoke JSON Schema validation; the eval-set tests check the generated payloads and determinism. A missing/malformed source fails with an uncaught Python error (non-zero process exit); success exits 0. No API, retry, or resume logic.
+### 2.4 The database, table by table
 
-### `scripts/run_extraction.py`
+Eleven tables, all in one SQLite file, and every relationship below is a real foreign key with
+`PRAGMA foreign_keys` on. Two of them are written once and never updated: `observations` is
+append-only by trigger, and `extraction_results` is the frozen record of what one extraction wrote.
+`sessions` is the spine: a decision lives there, and its chat, its reading, its embedding and its
+extraction all point back at it.
 
-- **Purpose:** send one batch of evaluation items to Groq and resume a persistent run.
-- **Flags and defaults:** `--prompt` (required; no default); `--set {quiz,organic,edge,all}` (required); `--split {dev,heldout,all}` (required); `--batch-size` (10, permitted 1–10); `--model` (unset means `GROQ_MODEL`, then `openai/gpt-oss-20b`); `--status` (false); `--dry-run` (false); `--retry-api-failures` (false); `--new-run` (false). `-h/--help` is provided by `argparse`.
-- **Environment defaults:** `GROQ_TEMPERATURE=0`, `GROQ_MAX_TOKENS=4096`, `GROQ_REASONING_EFFORT=medium`, `REQUEST_DELAY_SECONDS=3`; see [`.env.example`](../.env.example). The call itself goes through `src/decision_mirror/common/gateway.py`, which needs the keys for Cloudflare Workers AI (primary) or Groq (fallback); a provider with no keys is skipped with one startup warning.
-- **When you run it:** (1) `--status` reports existing run folders and exits before prompt checks; (2) for run/dry-run requests, checks registry status and requires a `frozen` prompt for `heldout` or `all`, then loads the prompt; (3) reads and hashes the eval set, filters by set/split, and derives the run ID; (4) builds/compares the manifest and reads saved response/attempt JSONL; (5) selects pending items (or prints them for `--dry-run`); (6) calls `run_item()` in `pipeline.py` for each item; (7) appends the verbatim completion and a separate schema-shaped envelope, or logs API failures and writes an explicit error envelope; (8) reports strict-valid counts.
-- **Inputs:** eval set, registered prompt, environment, and—on resume—existing run manifest and JSONL files.
-- **Outputs:** a folder under `evaluation/runs/` containing `manifest.json`, `raw_responses.jsonl`, `attempts.log.jsonl`, and—on new runs—`result_envelopes.jsonl`. The raw-response JSONL format is unchanged and the envelope file does not participate in resume-manifest checks. Existing runs are not backfilled. Each raw record includes item ID, verbatim response, reasoning when separately returned, finish reason, usage, latency, timestamp, request hash, model/prompt data, and attempt count.
-- A completed raw response is synced before classification or envelope construction. Envelope failures are recorded with their type and `item_id` in `attempts.log.jsonl`, while the raw record remains saved. API-error envelopes can be followed by a success envelope after resume; multiple rows per `decision_id` are valid, and the last row is the current envelope.
-- **Resume and mismatches:** already completed item IDs are skipped; duplicate final IDs and invalid JSONL fail. Partial final JSONL tails are repaired on normal resume. An existing run without a manifest is refused. A manifest mismatch in prompt/version hash, model/settings, response format, eval-set hash, split, or batch size is refused with guidance to change nothing or use `--new-run`; new runs preserve old folders.
-- **Rate limits and malformed responses:** typed 429s are attempted up to three times, honoring `Retry-After` when supplied and sleeping between attempts; after the third, completed work is retained, the item remains pending, and the script returns **3**. Other transient API failures get in-invocation retries only with `--retry-api-failures` (up to three attempts). Completed malformed model text is still saved as a final response and is not called again; evaluation reports it as invalid.
-- **What it refuses / does not enforce:** refuses legacy or unknown prompts, non-frozen prompts for `heldout`/`all`, frozen prompts whose registered hash differs, invalid batch sizes, missing/invalid existing run state, and mismatched resume configuration. The guard applies to `--dry-run` and `--new-run`; `--status` remains available for existing runs. Normal success/incomplete batch returns 0; quota exhaustion returns 3; caught `ValueError`/`RuntimeError` returns 2.
+```mermaid
+erDiagram
+  users ||--o{ sessions : "owns"
+  users ||--o{ chat_messages : "writes"
+  users ||--o{ quiz_responses : "answers"
+  users ||--o{ observations : "owns"
+  users ||--o{ auth_sessions : "signs in with"
+  users ||--o| profile_descriptions : "has one"
+  users ||--o| account_deletion_marker : "leaves when deleted"
+  sessions ||--o{ chat_messages : "holds"
+  sessions ||--o| extraction_results : "is extracted into"
+  sessions ||--o{ advice_readings : "is read in"
+  sessions ||--o{ decision_embeddings : "is embedded as"
+  quiz_responses ||--o{ observations : "becomes"
+  extraction_results ||--o{ observations : "becomes"
+  chat_messages ||--o| advice_readings : "is answered by"
 
-### `scripts/evaluate_run.py`
+  users {
+    TEXT user_id PK
+    TEXT email
+    TEXT password_hash
+    TEXT created_at
+  }
+  sessions {
+    TEXT decision_id PK
+    TEXT session_id UK
+    TEXT user_id FK
+    TEXT context_paragraph "what the person typed, never rewritten"
+    TEXT decision_text "what the pipeline reads"
+    TEXT text_consolidated_at "set only when the two differ"
+    TEXT options_json
+    TEXT decision_date "UTC, one shape"
+    TEXT local_date "the person's own day"
+    TEXT client_tz
+    TEXT approval_date
+    TEXT status "pending or approved or rejected"
+    TEXT chosen_option
+    INTEGER chosen_rank
+    INTEGER chosen_is_top
+    INTEGER retry_flag
+    INTEGER synthetic
+  }
+  chat_messages {
+    TEXT message_id PK
+    TEXT session_id FK
+    TEXT user_id FK
+    TEXT role
+    TEXT text
+    TEXT created_at
+  }
+  advice_readings {
+    TEXT reading_id PK
+    TEXT user_id FK
+    TEXT session_id FK
+    TEXT chat_message_id FK
+    TEXT ranking_json
+    TEXT ranking_status
+    TEXT created_at
+  }
+  quiz_responses {
+    TEXT quiz_response_id PK
+    TEXT user_id FK
+    TEXT question_id
+    TEXT selected_answer
+    TEXT created_at
+  }
+  extraction_results {
+    TEXT decision_id PK
+    TEXT session_id FK
+    TEXT user_id FK
+    TEXT extraction_status
+    TEXT prompt_version
+    TEXT prompt_sha256
+    INTEGER schema_valid
+    INTEGER semantic_valid
+    TEXT created_at
+  }
+  observations {
+    INTEGER observation_id PK
+    TEXT user_id FK
+    TEXT extraction_result_id FK
+    TEXT quiz_response_id FK
+    TEXT trait_id
+    REAL score
+    REAL confidence
+    TEXT evidence_json
+    TEXT situational_factor_json
+    TEXT context_notes "null when there was nothing to note"
+    TEXT evidence_origin "model or partial or fallback or none"
+    TEXT model_evidence_json "the quotes as the model wrote them"
+    TEXT source "decision or quiz"
+    TEXT created_at
+  }
+  decision_embeddings {
+    TEXT decision_id PK
+    TEXT model_version PK
+    TEXT user_id FK
+    INTEGER dim
+    BLOB vector
+    TEXT source_text_sha256
+  }
+  profile_descriptions {
+    TEXT user_id PK
+    TEXT description
+    TEXT prompt_version
+    TEXT created_at
+  }
+  auth_sessions {
+    TEXT token_hash PK
+    TEXT user_id FK
+    TEXT issued_at "migration 9"
+    TEXT expires_at
+  }
+  login_attempts {
+    INTEGER id PK
+    TEXT key "email or client address"
+    TEXT attempted_at
+  }
+  account_deletion_marker {
+    TEXT user_id PK
+  }
+```
 
-- **Purpose and CLI:** evaluate one saved run offline. `--run-id` is required; no default; `-h/--help` is supported.
-- **When you run it:** (1) parses the run ID; (2) `evaluate_run()` in `evaluation/runner.py` reads the run manifest and raw JSONL; (3) verifies the manifest eval-set SHA-256 against the current eval-set file and joins saved responses to selected items; (4) attaches organic gold evidence from `data/gold/organic_gold_v1.0.json`; (5) calls `analyze_items()` in `evaluation/metrics.py`, which uses the strict contract validator; (6) writes metrics, per-item CSV, error log, schema-compliance JSON, tables, and difficult cases.
-- **Inputs:** run manifest/raw responses, `data/processed/eval_set_v1.json`, organic gold.
-- **Outputs:** six files under `evaluation/results/`: `metrics.json`, `per_item.csv`, `error_log.jsonl`, `schema_compliance.json`, `tables.md`, and `difficult_cases.md`.
-- **Refusal and exit:** a missing run/input, invalid JSONL, duplicate/unknown response IDs, or eval-set hash mismatch fails; the hash error explicitly requires the original matching eval set. No API calls, resume, or response repair. Success returns 0; caught `OSError`, `ValueError`, or `KeyError` returns 2.
-- For a recorded `heldout` or `all` run, the CLI emits a loud warning if its recorded prompt version is not currently registered as `frozen`; this does not block offline analysis of historical runs.
+What the schema itself guarantees, so no caller has to remember it: every timestamp column holds
+`YYYY-MM-DDTHH:MM:SS.ffffffZ`; one person answers each quiz question once (unique index); a
+decision's `local_date` is written once when the session opens; `evidence_origin` says where the
+stored evidence came from; and the file records its own schema version in `PRAGMA user_version`,
+with a numbered migration per change and a `.bak-v<old>` copy taken before the first upgrade.
 
-### `scripts/evaluate_supplementary.py`
+## 3. The vocabulary
 
-- **Purpose and CLI:** write post-hoc supplementary analyses for saved runs. `--run-id` may be repeated; if omitted, the three Task 4 saved runs are analyzed.
-- **Outputs:** `supplementary_metrics.json` and `supplementary.md` under each selected run's existing results directory. This is offline and does not rewrite `metrics.json` or `tables.md`.
-- The outputs are explicitly labeled **post-hoc: added after dev and held-out results were seen**. The analyses cover quiz non-target scoring diagnostics, situational-factor category agreement, original/corrected quote normalizers, and question-cluster bootstrap intervals.
-- The quiz off-target scoring denominator counts four possible non-target T01–T05 traits per item (the one target trait is excluded); T06 is excluded. Thus 75 dev quiz items have 300 possible slots and 50 held-out items have 200. This is descriptive, not an error rate, because quiz gold labels only the target trait.
+| Term | Meaning |
+|---|---|
+| Gold | Human- or author-supplied reference labels and expected behavior used to evaluate a model; gold is not sent to the model. |
+| Payload | The validated input object prepared for extraction; the evaluator stores it separately from each item's gold labels. |
+| Eval set | The unified collection of payloads, gold, set names, and split assignments in `data/processed/eval_set_v1.json`. |
+| Split | The fixed assignment of items to `dev` (development/prompt iteration) or `heldout` (reserved evaluation); edge cases are dev-only. |
+| Prompt version | A named revision of the system instruction, such as `v2.0` or `v2.1`. |
+| Registry | `prompts/extraction/registry.json`, mapping prompt versions to files, SHA-256 values, status, parent, date, and summary. |
+| Frozen | A version intended not to change in place; the loader verifies a frozen prompt's file hash against the registry. |
+| Raw response | The verbatim model response plus per-call metadata saved to `evaluation/runs/v2.0__openai-gpt-oss-120b__all-dev__5825600d/raw_responses.jsonl`; this evidence format is unchanged and is not the scored results table. |
+| Result envelope | A schema-shaped pipeline record in `result_envelopes.jsonl`, with injected model/prompt metadata, validation summary, and pipeline-only error status; the last row per decision ID is current when retries/resumes append multiple rows. |
+| Run | One extraction configuration over a selected set and split, with its run manifest, raw responses, and attempt log. |
+| Run ID | `<prompt>__<model-slug>__<set>-<split>__<first-8-eval-set-SHA-256>`; `--new-run` adds a UTC timestamp suffix to the directory name. |
+| Manifest | A JSON record of the inputs/configuration and hashes that identify a dataset or run. |
+| SHA-256 fingerprint | A 64-hex-character digest of file bytes used to detect changes; the eval-set hash prefix also contributes to run identity. |
+| Band | One of five score intervals: `[0,.2)`, `[.2,.4)`, `[.4,.6)`, `[.6,.8)`, and `[.8,1]`. |
+| MAE | Mean absolute error: the average of `abs(gold score - predicted score)` over paired numeric scores. |
+| Confidence | The model's evidence-quality indicator, not a calibrated probability or confidence that a person's choice is correct. |
+| Situational factor | A decision-specific circumstance/constraint represented separately from a stable trait. |
+| Ambiguous gold | An organic annotation explicitly flagged as ambiguous; it is excluded from headline organic metrics and shown separately. |
 
-### `scripts/compare_runs.py`
+## 4. Quick start on Windows
 
-- **Purpose and CLI:** compare two saved run IDs on common gold items. Positional arguments `run_a` and `run_b` are both required; no defaults; `-h/--help` is supported.
-- **When you run it:** (1) parses the two IDs; (2) calls `evaluate_run()` for each, thereby refreshing both runs' offline result directories; (3) `_paired_report()` in the script joins common IDs, filters by matching gold set, compares quiz target traits and organic T01–T05, and counts null transitions separately from paired numeric deltas; (4) writes JSON to `evaluation/comparisons/`.
-- **Inputs/outputs:** the two runs and evaluator inputs; one paired comparison JSON. No API calls.
-- **Refusal and exit:** propagates missing/hash-invalid/duplicate run failures to its handler; success returns 0, caught `OSError`, `ValueError`, or `KeyError` returns 2.
+From the repository root:
 
-### `scripts/build_task4_report.py`
+```bat
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip install -e .
+python -m pytest -q
+```
 
-- **Purpose and CLI:** rebuild the Task 4 report and its freeze manifest. No flags or arguments.
-- **When you run it:** (1) `validate_frozen_status()` checks that the registry records v2.0 as frozen with the expected hash and that both v1.0 contract docs say they are frozen; (2) loads and checks v2.0 dev, v2.0 held-out, and v2.1 dev metrics/manifests; (3) verifies the candidate is v2.1 and raw response counts match metrics; (4) reads gold/split/eval data, saved raw responses, and supplementary outputs; (5) overwrites the report and writes the Task 4 artifact manifest.
-- **Inputs/outputs:** frozen registry/contracts, three metrics/manifests/runs, supplementary results, gold/split/eval data, and prompt text; report and Task 4 artifact manifest. No API calls. The report appends a separately labeled post-freeze addendum without changing headline numbers.
-- **Refusal and exit:** aborts on a frozen-status/hash, run ID/prompt hash, candidate version, or response-count mismatch and on missing/malformed inputs. No CLI parser means `--help` does not display help: it runs the builder. Success exits 0; uncaught errors exit non-zero. The report's generated date changes on each run.
+Activation can fail on a machine whose PowerShell execution policy blocks scripts. Do not change the machine policy just to run this project; use the venv interpreter directly instead:
 
-### `scripts/update_file_structure.py`
+```bat
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m pytest -q
+```
 
-- **Purpose and CLI:** regenerate root `file_structure.txt`; no flags or arguments.
-- **When you run it:** (1) starts at repository root; (2) `render_tree()` recursively lists entries, omitting `.venv`, `.git`, `__pycache__`, `.pytest_cache`, and `*.egg-info`; (3) adds descriptions to selected root folders; (4) overwrites `file_structure.txt`.
-- **Inputs/outputs and exit:** current filesystem tree in, generated tree file out; no API. It has no argument parser, so `--help` runs the tree writer. Success exits 0; uncaught filesystem errors exit non-zero.
+Evaluate the committed v2.0 development run offline (no API key or API call):
 
-## 6. File-by-file inventory
+```bat
+.\.venv\Scripts\python.exe scripts\evaluate_run.py --run-id v2.0__openai-gpt-oss-120b__all-dev__5825600d
+```
+
+Run a new extraction only when you intend to use the API and spend quota. Copy the example environment file, add your own `GROQ_API_KEY` to the local `.env`, then invoke the runner. Do not share or commit `.env`; its contents are intentionally not documented here. The example variable names and defaults are in [`.env.example`](../.env.example).
+
+```bat
+Copy-Item .env.example .env
+# Add GROQ_API_KEY to .env using your editor; never print its contents.
+.\.venv\Scripts\python.exe scripts\run_extraction.py --prompt v2.0 --model openai/gpt-oss-120b --set all --split dev --batch-size 10
+```
+
+---
+
+# Part 2 — One decision, end to end
+
+The eight sections that follow are one continuous story. Each one says what the person does, what
+the browser sends, which code answers, and what is written down. The two sections after the story
+cut across all of it: the model gateway every role shares, and the guarantees the storage layer
+makes no matter which flow is running.
+
+## 5. Signing up and signing in
+
+The first visit opens the sign-up screen: an email, a password of 8 to 128 characters, the privacy
+notice, and one tick box. The password is hashed with argon2 and never stored any other way; the
+response carries a bearer token that the browser keeps and sends with every later request.
+
+Signing in is the same route with a different body, and it is the one place where a wrong password
+costs something: every failure is counted per email address and per client address in a sliding
+window kept in the database, so the limit holds with more than one worker. An address that does not
+exist is verified against a dummy hash and counted exactly like a real one, so the answer never says
+which emails are registered. Over the limit the route answers `429` with `Retry-After`, not a 500.
+
+A token is not a session that lives forever: it ends after `AUTH_TOKEN_HOURS` hours without a
+request, it can never outlive `AUTH_TOKEN_MAX_HOURS` from the login, and it is renewed only when
+that moves the expiry by more than five minutes. Expired rows are purged on the next login. A
+request that meets an ended token gets `401`; the browser clears the token, remembers the page, and
+sends the person to sign in with one plain sentence.
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    S1["SignUp screen"]
+    S2["Login screen"]
+  end
+  subgraph API["API"]
+    R1["POST /auth/register"]
+    R2["POST /auth/login"]
+  end
+  subgraph CORE["Core"]
+    A1["auth.register_user: argon2 hash, first token"]
+    A2["auth.authenticate: failure window, dummy hash"]
+    A3["auth._new_session: idle 3h, cap 9h"]
+  end
+  subgraph STORE["Storage"]
+    T1[("users")]
+    T2[("login_attempts")]
+    T3[("auth_sessions")]
+  end
+  S1 --> R1 --> A1 --> T1
+  S2 --> R2 --> A2
+  A2 --> T2
+  A1 --> A3 --> T3
+  A2 --> A3
+```
+
+## 6. The reflection
+
+Twenty-five questions, one per screen, with progress kept in the browser until the last one. The
+answers are not scored in the browser: `POST /quiz/answers` sends them all at once, the server checks
+that every question is answered exactly once, and `quiz/scoring.py` maps each answer to a fixed
+anchor value for its target trait. That is why the quiz can give a profile before any decision
+exists.
+
+Each answer becomes two rows: a `quiz_responses` row carrying the time it was given, and an
+observation with `source = quiz` and the quiz weight, which is what the aggregation engine reads.
+A quiz observation carries no context note, because there was nothing to note.
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    Q1["Quiz screen, 25 questions"]
+    Q2["Answers kept in localStorage until the end"]
+  end
+  subgraph API["API"]
+    E1["POST /quiz/answers"]
+  end
+  subgraph CORE["Core"]
+    C1["services.submit_quiz: every question answered once"]
+    C2["quiz.scoring.score_answers: fixed anchors"]
+  end
+  subgraph STORE["Storage"]
+    D1[("quiz_responses")]
+    D2[("observations, source quiz")]
+  end
+  Q1 --> Q2 --> E1 --> C1 --> C2
+  C2 --> D1
+  C2 --> D2
+```
+
+## 7. Opening a decision
+
+The person writes the situation and the options they are weighing. The browser also sends the
+person's own time zone, and the session stores two dates: `decision_date`, the instant in UTC, and
+`local_date`, the day it was in the person's own calendar. A decision taken at 00:30 in Cairo
+belongs to that Cairo day, not to the UTC day before it, and every screen that groups or labels
+days uses the local one.
+
+A time zone that cannot be used, because the browser sent nothing or the name is not known on this
+machine, is not an error: a warning is logged, the zone is stored as empty, and the day falls back
+to the UTC date, exactly as rows written before the zone was kept do. A session is never refused
+over it.
+
+In order, the code behind this screen:
+
+- Screen: `frontend/src/pages/NewSession.tsx` posts the context paragraph, the options, and the
+  browser's own zone.
+- `POST /sessions` → `services.open_session` — validates the context and the options (non-empty,
+  unique) and stores a `pending` session (`storage/sqlite_store.py`, `create_session`).
+- `POST /sessions/{id}/opening` → `services.open_conversation` — if the chat is empty, asks the
+  Elicitation role for the first question and stores it as a `system` message. A reload or a retry
+  returns the stored turn instead of asking again.
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    N1["NewSession screen"]
+    N2["Browser sends its own IANA time zone"]
+  end
+  subgraph API["API"]
+    P1["POST /sessions"]
+  end
+  subgraph CORE["Core"]
+    O1["services.open_session"]
+    O2["timeutil.resolve_time_zone: unusable zone becomes no zone"]
+    O3["timeutil.local_date_in: the person's own day"]
+  end
+  subgraph STORE["Storage"]
+    W1[("sessions: client_tz, local_date, decision_text")]
+  end
+  N1 --> N2 --> P1 --> O1
+  O1 --> O2 --> O3 --> W1
+```
+
+## 8. The conversation: questions, reading, ranking
+
+Three routes, one conversation. `/opening` asks the first question from the context the person
+wrote, so the conversation starts with the assistant, not with them. `/messages` carries one reply
+at a time; the interviewer asks one question per turn and stops when it has enough, and every
+message is stored, so closing the tab and coming back changes nothing.
+
+`/advice` is the reading: the Advisor writes what it noticed, the Ranker puts the options in an
+order and says why, and the reading is checked before it is stored. A quote that is not the
+person's own words is dropped, a reading that breaks a hard rule is not shown at all, and if the
+ranking cannot be written the reading still arrives with `ranking_status: "failed"` rather than
+failing whole. Similar past decisions are pulled in by `retrieval/retrieval.py` and can be cited as
+what happened before.
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    C1["Chat screen"]
+    C2["Advice card"]
+  end
+  subgraph API["API"]
+    M1["POST /sessions/id/opening"]
+    M2["POST /sessions/id/messages"]
+    M3["POST /sessions/id/advice"]
+  end
+  subgraph CORE["Core"]
+    L1["roles.ChatElicitation: one question at a time"]
+    L2["roles.ChatAdvisor: the reading, quotes checked"]
+    L3["roles.ChatRanker: the order and the reason"]
+    L4["retrieval.RetrievalFinder: similar past decisions"]
+  end
+  subgraph STORE["Storage"]
+    B1[("chat_messages")]
+    B2[("advice_readings")]
+  end
+  C1 --> M1 --> L1
+  C1 --> M2 --> L1
+  L1 --> L4
+  L1 --> B1
+  C1 --> M3 --> L2 --> L3 --> B2
+  C2 --> M3
+```
+
+
+### 8.1 The questions
+
+- Screen: `frontend/src/pages/Chat.tsx` posts each answer.
+- `POST /sessions/{id}/messages` → `services.send_message` — refuses a blank or non-English message
+  (`common/language.py`), appends the person's message, then calls `ChatElicitation.next_turn`
+  (`app/roles.py`).
+- `advisory/elicitation.py` builds the prompt from `prompts/elicitation/v0.5.md` and validates the
+  reply: one question mark, no yes/no question, no leading phrasing, every listed option asked
+  about before the closing line. A reply that breaks a rule is retried once and then refused; the
+  endpoint answers 503 and stores nothing.
+- The assistant turn is stored with the prompt version, hash and provider that produced it
+  (`chat_messages`).
+
+
+### 8.2 The reading
+
+- Screen: the chat screen, `POST /sessions/{id}/advice`.
+- `services.get_advice` — one reading per turn: if the last message is already a reading, the stored
+  one is returned; if that reading has no ranking, only the ranking is asked for again.
+- `_advise` gathers the session, the profile (`profiling/aggregation.py`), the similar past
+  decisions (`RetrievalFinder` in `app/roles.py`, embeddings from `retrieval/embedder.py`) and the
+  computed reading inputs, then calls `ChatAdvisor` → `advisory/advisor.py`.
+- `advisory/advisor.py` — two attempts, each validated in two tiers. **Hard** (judgment words,
+  invented quotes, numbers, trait ids, third person, extra keys) means the reading is never shown;
+  **Soft** (sentence length, restatement, paragraph shape) may degrade. A reading that fails a Hard
+  rule after both attempts raises, and the endpoint answers 503 with nothing stored.
+- The reading and its payload are stored together in one transaction (`advice_readings` and
+  `chat_messages`) by `services._save_reading`.
+
+
+### 8.3 The ranking
+
+- Same endpoint. `advisory/ranker.py` ranks every option once, each justification citing ids it was
+  sent, with one fit and one strain, from `prompts/ranker/v0.2.md`.
+- Validation: every option once, ranks `1..n`, only ids that were sent, no trait labels, no numbers.
+- A ranking that fails is not fatal: the reading comes back with `ranking_status: "failed"` and no
+  ranked options (`services._rank_for`), and the screen shows the reading without a ranking.
+
+## 9. Approval and extraction
+
+Approval is the only step that changes the profile, and it is the one step where two requests can
+arrive at the same moment. The transition `pending → approved` is a compare-and-set: whoever writes
+it first wins, and the loser carries on as an idempotent approve instead of failing with a 500.
+
+The work behind it is `sessions/approval.py`: it consolidates the conversation into one decision
+text (and records when, in `text_consolidated_at`, so a row always says which state it is in), runs
+the extraction prompt, validates the output against the frozen schema, drops any quote that is not
+verbatim, and stores one observation per trait with an `evidence_origin` that says whether the
+evidence is the model's own quotes, some of them, a fallback sentence, or nothing because the trait
+had no score. The Describer then writes the profile paragraph that the dashboard shows.
+
+If another process stored that extraction first, the second write rolls back and is treated as
+"already stored" rather than as an error.
+
+In order, the code behind this screen:
+
+- Screen: `frontend/src/pages/Chat.tsx`, the approve card, with the option the person picked or
+  "I have not decided yet".
+- `POST /sessions/{id}/approve` → `services.approve`:
+  1. validate the chosen option against the session's stored options (`_validated_choice`);
+  2. take the per-session approval claim, so a second approval of the same decision waits instead of
+     extracting twice;
+  3. consolidate the decision text from the person's own words (Elicitation), when there is a chat;
+  4. run `sessions/approval.py`, `ApprovalPipeline.approve` — sets the status to `approved`, saves
+     the embedding, and runs the extraction (`_extract`).
+- `extraction/pipeline.py`, `run_item` calls the model through `GatewayExtractionClient`
+  (`extraction/llm_client.py`); `extraction/validation.py`, `classify_response` validates the reply;
+  `extraction/verbatim.py`, `enforce_verbatim` drops any quote the decision text does not contain;
+  the result is stored with one observation per trait (`storage/sqlite_store.py`,
+  `save_extraction_result`).
+- If the extraction fails, the pipeline sets `retry_flag`, stores nothing, and `approve` returns
+  `extraction_ok: false` with `needs_retry: true`. The screen says the decision is saved and the
+  profile has not changed yet, and offers **Try again**, which calls the same endpoint; with no
+  stored result the pipeline runs the extraction again.
+- The ranking agreement is stored with the choice: `chosen_rank` and `chosen_is_top`, both null when
+  the reading was not ranked.
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    A1["Approve button, chosen option"]
+  end
+  subgraph API["API"]
+    P1["POST /sessions/id/approve"]
+  end
+  subgraph CORE["Core"]
+    S1["services.approve: compare-and-set on pending"]
+    S2["sessions.ApprovalPipeline: consolidate, extract, validate"]
+    S3["extraction.verbatim: drop a quote that is not the person's"]
+    S4["profiling.describer: the profile paragraph"]
+  end
+  subgraph STORE["Storage"]
+    T1[("sessions: approved, chosen option, text_consolidated_at")]
+    T2[("extraction_results")]
+    T3[("observations: one per trait, with evidence_origin")]
+  end
+  A1 --> P1 --> S1 --> S2 --> S3
+  S1 --> T1
+  S2 --> T2
+  S3 --> T3
+  S2 --> S4 --> T1
+```
+
+## 10. The profile
+
+`GET /profile` returns six entries: T01 to T05 with a score and a confidence, and T06 as one state
+per trait. The score is a weighted mean of the observations behind the trait, the confidence is
+`W / (W + k)` with `k = 1.0` (an evidence-quantity weight, not a calibrated probability), and both
+are null when nothing stands behind the trait, so the screen can say "not enough decisions yet"
+instead of showing a zero.
+
+T06 is not one number: it is `1 − 2 × population standard deviation` of a trait's usable scores,
+hidden below four usable decisions, moderate at four to seven, strong at eight or more, with a shift
+flag when the last three differ from everything before them by 0.15 or more. The dashboard shows all
+five states, each with its value, and the row says how many of the five have one.
+
+In order, the code behind this screen:
+
+- Screen: `frontend/src/pages/Dashboard.tsx`, `GET /profile`.
+- `services.get_profile` — computes each trait from the stored observations
+  (`profiling/aggregation.py`, weighted by source and confidence), computes T06
+  (`profiling/self_consistency.py`), and returns the stored paragraph. The paragraph is written at
+  approval and stored; an account that has none gets one written once on its first load, and a
+  failure is remembered for 30 seconds so a page load cannot turn into a model call every time.
+- Evidence sources are built in the same function: one per approved decision that has an observation
+  with a quote, plus one for the reflection. The screen labels them "From the reflection" and
+  "Decision · <name>".
+- The per-trait line counts approved decisions that carry a quote for that trait, which is why it
+  says "no decision evidence yet" rather than "no decisions".
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    D1["Dashboard screen"]
+  end
+  subgraph API["API"]
+    G1["GET /profile"]
+  end
+  subgraph CORE["Core"]
+    P1["services.get_profile"]
+    P2["profiling.aggregation: weighted mean and confidence"]
+    P3["profiling.self_consistency: one T06 state per trait"]
+  end
+  subgraph STORE["Storage"]
+    O1[("observations")]
+    O2[("sessions: the stored paragraph")]
+  end
+  D1 --> G1 --> P1
+  P1 --> P2
+  P1 --> P3
+  P2 --> O1
+  P3 --> O1
+  P1 --> O2
+```
+
+## 11. Trait history over time
+
+`GET /profile/history` is the chart: one point per decision day, per trait, built from the stored
+observations. `GET /sessions` is the list behind it, with every session, its status, and a link back
+into any that is not finished.
+
+Both use the local day the session recorded, so a decision taken after midnight is plotted on the
+day the person lived. The chart needs at least three distinct decision days before it draws a
+trend; below that it says so, with the count of days it has.
+
+In order, the code behind these screens:
+
+- Screen: `frontend/src/pages/History.tsx`, `GET /sessions` and `GET /sessions/{id}`.
+- The list is `services.list_sessions`; the detail is `services.get_session`, which returns the
+  session, its chat and its stored readings (`readings[]`: pattern, tension, ranked options, ranking
+  status, basis, history level).
+- `GET /profile/history` → `services.get_history` returns one entry per observation of every
+  approved session in the period; the timeline chart (`frontend/src/components/TraitTimeline.tsx`)
+  draws those points and lists the decisions behind them.
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    H1["Trait timeline and history screen"]
+  end
+  subgraph API["API"]
+    G1["GET /profile/history"]
+    G2["GET /sessions"]
+  end
+  subgraph CORE["Core"]
+    P1["services.get_history: the day each decision belongs to"]
+    P2["profiling.timeline: one point per decision day"]
+  end
+  subgraph STORE["Storage"]
+    T1[("sessions: local_date, decision_date")]
+    T2[("observations")]
+  end
+  H1 --> G1 --> P1 --> P2
+  P2 --> T1
+  P2 --> T2
+  H1 --> G2 --> T1
+```
+
+## 12. Deleting an account
+
+`DELETE /me` needs the confirmation in the body, not just the bearer token. It removes every row
+that belongs to that person in one transaction and leaves one marker row behind, so a deleted
+account cannot be resurrected by a stale token.
+
+```mermaid
+flowchart LR
+  subgraph UI["Browser"]
+    X1["Delete account, confirmed"]
+  end
+  subgraph API["API"]
+    D1["DELETE /me"]
+  end
+  subgraph CORE["Core"]
+    S1["services.delete_account: the confirmation is required"]
+    S2["storage: one transaction, every row of that person"]
+  end
+  subgraph STORE["Storage"]
+    T1[("every table with a user_id")]
+    T2[("account_deletion_marker")]
+  end
+  X1 --> D1 --> S1 --> S2
+  S2 --> T1
+  S2 --> T2
+```
+
+## 13. The model gateway and failover
+
+- `common/gateway.py` — one `Gateway` for every model call. `provider_configs()` builds the
+  providers from the environment (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `GROQ_API_KEY`,
+  the model ids), `provider_order(role)` decides the order (`LLM_PROVIDER_ORDER`, then
+  `LLM_PROVIDER_ORDER_<ROLE>`), and `Gateway.chat` tries them in turn.
+- Failover: a timeout, a network error, a 429 or a 5xx moves on to the next provider and puts the
+  failed one on cooldown (`_handle`), using the reset time the provider states, the `Retry-After`
+  header, or the next UTC midnight for a daily quota.
+- JSON mode: every chat call asks for a JSON object; a provider that refuses `response_format` (a
+  400, or a message about it) is retried once without it, and the reply goes through
+  `common/json_reply.py`, `loads_object`, which accepts a fenced or wrapped object and refuses a
+  duplicate key.
+- When every provider fails, `AllProvidersFailed` carries each provider's error; the service layer
+  turns it into a typed 503 with `Retry-After`, and the response never contains the model's text.
+
+## 14. What the storage layer guarantees
+
+- `storage/sqlite_store.py` — one connection per request, WAL and a five-second busy timeout for
+  file databases, `check_same_thread=False` because the request owns its connection. Tables:
+  `users`, `auth_sessions`, `login_attempts`, `quiz_responses`, `sessions`, `chat_messages`, `advice_readings`,
+  `extraction_results`, `observations`, `embeddings`.
+- The database carries its own schema version in `PRAGMA user_version` (`SCHEMA_VERSION` in the
+  store). `_create_schema` creates the tables and the numbered list in `_MIGRATIONS` upgrades an
+  older file, both inside one transaction with the version bump, so a failed migration leaves the
+  file exactly as it was. A file written by a newer build is refused untouched, and an older file
+  is copied once to `<name>.bak-v<old version>` before its first migration. `scripts/db_info.py`
+  reads a database without writing to it and prints the version, the columns, the row counts and
+  the timestamp shapes it finds.
+- Every timestamp column holds one shape: `YYYY-MM-DDTHH:MM:SS.ffffffZ`, UTC (`storage/timeutil.py`).
+  A value without a UTC offset is refused rather than assumed.
+- A decision belongs to the person's own calendar day: `sessions.client_tz` and `sessions.local_date`
+  are computed once when the session opens, the history response carries `observed_local_date`, and
+  the screens group and label days with it. Rows stored before the zone was kept have no local date
+  and fall back to the UTC day.
+- `sessions.context_paragraph` is what the person typed and never changes; `sessions.decision_text`
+  is what the pipeline reads, equal to it until `text_consolidated_at` is set.
+- `observations.evidence_origin` says whether the stored evidence is the model's own quotes
+  (`model`), some of them (`partial`), a sentence of the decision substituted for them (`fallback`),
+  or nothing because the trait had no score (`none`); `model_evidence_json` keeps the quotes as the
+  model wrote them.
+
+---
+
+# Part 3 — Reference
+
+Everything below is looked up, not read start to finish.
+
+## 15. Files, one line each
+
+`file_structure.txt` at the repository root is the generated tree of every file in the repository.
+This section is that tree cut down to the files worth knowing: first the ones that change behaviour,
+then the per-folder inventories with their stewardship rules.
 
 `file_structure.txt` at the repository root is the generated tree of every file; the table below is
 the same tree cut down to the files that change behaviour. One line each, no generated outputs and
@@ -456,7 +1105,212 @@ Task 4 now live under `docs/tasks/task-4-llm-extraction/human_review/`.
 | `requirements.txt` | Pinned dependencies | Groq, HTTPX, jsonschema, python-dotenv, pytest | Hand-written | Environment setup | Hand-written |
 | `file_structure.txt` | Generated repository tree | Current filesystem tree excluding configured cache/venv paths | `update_file_structure.py` | Repository orientation | Generated |
 
-## 7. The data in detail
+
+### The frontend, screen by screen
+
+- `frontend/src/App.tsx` — routes and the journey guard; `frontend/src/lib/journey.ts` remembers the
+  step the person reached.
+- `frontend/src/api/client.ts` — the generated client, the bearer token, `errorMessage` (a plain
+  sentence per status) and the API probe.
+- Screens: `Intro`, `SignUp`, `Login`, `Quiz`, `NewSession`, `Chat`, `History`, `Dashboard`.
+  Components: `AdviceCard`, `TraitCard`, `TraitTimeline`, `DecisionScenes`, `ReminderCard`.
+- `frontend/src/mocks/handlers.ts` — MSW handlers for `VITE_USE_MOCK=true`, kept in step with the
+  real API's shapes.
+- Types come from the API: `python scripts/export_openapi.py`, then `npm run generate:api`.
+
+## 16. Libraries and tools
+
+**Server** (`requirements.txt`, pinned; `pyproject.toml` carries the same runtime set)
+
+| Library | What it does here |
+| --- | --- |
+| `fastapi` | The HTTP layer: routes, dependency injection for the bearer token, and the error mapping in `app/api.py`. |
+| `uvicorn` | Runs the ASGI app: `python -m uvicorn decision_mirror.app.api:app --port 8000`. |
+| `pydantic` | Every request, response and domain model, with the strict validators in `common/models.py`. |
+| `httpx` | The one client every model call goes through, in `common/gateway.py`. |
+| `groq` | The Groq SDK the gateway uses for the fallback provider. |
+| `jsonschema` | Validates extraction output against the frozen schemas in `schemas/`. |
+| `argon2-cffi` | Password hashing in `app/auth.py`. |
+| `numpy` | The aggregation and self-consistency arithmetic in `profiling/`. |
+| `sentence-transformers` | The embedder behind similar-decision retrieval; a fake stands in during tests. |
+| `python-dotenv` | Reads `.env` into the settings in `common/config.py`. |
+| `tzdata` | The time zone database `zoneinfo` needs; Windows has no system one. |
+| `pytest` | The offline test suite (`requirements.txt` only, not a runtime dependency). |
+
+**Frontend** (`frontend/package.json`)
+
+| Package | What it does here |
+| --- | --- |
+| `react`, `react-dom` | The screens. |
+| `react-router-dom` | Routes and the journey guard in `App.tsx`. |
+| `openapi-fetch` | A typed client built from the generated schema; the bearer token and the 401 handling sit in `api/client.ts`. |
+| `openapi-typescript` | Generates `api/schema.d.ts` from `docs/design/openapi.json` (`npm run generate:api`). |
+| `vite`, `@vitejs/plugin-react` | Dev server and production build. |
+| `typescript` | The type check (`npx tsc --noEmit`) and the build. |
+| `tailwindcss`, `postcss`, `autoprefixer` | The styling; the design tokens are CSS variables in `index.css`. |
+| `tailwind-merge`, `clsx`, `class-variance-authority` | Class composition for the shared UI pieces. |
+| `@radix-ui/react-slot` | The `Button` primitive used across the screens. |
+| `lucide-react` | The icons. |
+| `msw` | Fixtures for `VITE_USE_MOCK=true`, in `mocks/handlers.ts`. |
+| `shadcn` | The CLI that generated the UI primitives under `components/ui/`. |
+
+**Standard library pieces worth naming**: `sqlite3` for the store (one connection per request, WAL,
+a busy timeout), `zoneinfo` for the local day, `hashlib`/`hmac` for token hashing and the prompt
+hashes, `argparse` for every script, `unittest.mock` and `pytest` fixtures for the fakes.
+
+## 17. Settings and environment variables
+
+The settings live in one place, `src/decision_mirror/common/config.py`, and every one of them can be
+overridden from the environment or from `.env`. `.env.example` lists the names with no secrets in
+it; copy it and fill in the providers.
+
+| Setting | Default | What it controls |
+| --- | --- | --- |
+| `DM_DATABASE_PATH` | `data/database/decision_mirror.sqlite3` | Which SQLite file the app opens. |
+| `DM_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Which browser origins may call the API. |
+| `DM_T06_MIN_USABLE` | `4` | Usable decisions below which T06 is hidden. |
+| `DM_T06_STRONG_AT` | `8` | Usable decisions at which T06 is strong. |
+| `DM_REMINDER_DAYS` | `7` | When the reminder appears on a pending decision. |
+| `DM_SITUATIONAL_WEIGHT` | `0.5` | The weight of an observation that carries a situational factor. |
+| `DM_QUIZ_WEIGHT` | `0.5` | The weight of a quiz observation. |
+| `DM_QUIZ_CONFIDENCE` | `0.4` | The confidence a quiz answer starts with. |
+| `DM_CONFIDENCE_K` | `1.0` | The `k` in `W / (W + k)`. |
+| `DM_RECENCY_HALF_LIFE_DAYS` | unset | Recency decay; off until it is set. |
+| `DM_SHIFT_WINDOW` | `3` | How many recent usable decisions the shift flag compares. |
+| `DM_SHIFT_THRESHOLD` | `0.15` | How far apart the two means must be for the shift flag. |
+| `AUTH_TOKEN_HOURS` | `3` | Hours of inactivity before a token ends. |
+| `AUTH_TOKEN_MAX_HOURS` | `9` | The longest a token may live after the login. |
+| `LOGIN_MAX_FAILURES_PER_EMAIL` | `5` | Failed sign-ins per address inside the window. |
+| `LOGIN_MAX_FAILURES_PER_IP` | `20` | Failed sign-ins per client address inside the window. |
+| `LOGIN_WINDOW_MINUTES` | `15` | The length of the sign-in failure window. |
+| `CLOUDFLARE_*`, `GROQ_*`, `LLM_PROVIDER_ORDER*`, `LLM_REASONING_EFFORT_*` | see `.env.example` | Which model provider answers, in which order, for which role. |
+| `VITE_API_BASE_URL` | `http://127.0.0.1:8000` | Where the frontend looks for the API. |
+| `VITE_USE_MOCK` | unset | Runs the screens on fixtures, and the app says so. |
+
+## 18. Contracts
+
+The authoritative input/output field details are in [the input spec](tasks/task-4-llm-extraction/01_input_spec.md), [the output spec](tasks/task-4-llm-extraction/02_output_spec.md), and the three schemas in `schemas/`.
+
+- **Input:** a strict object with `decision_id`, `user_id`, `source_type`, `decision_text`, and `ontology_version`; optional timestamp, language, and context. Only `decision_log` / `onboarding_quiz` and ontology `v1.0` are accepted. Unknown properties are rejected. Decision text is nonblank and at most 4000 characters.
+- **Model input whitelist:** `payloads.build_model_request()` validates the full input then keeps `decision_id`, `source_type`, `decision_text`, `ontology_version`, and `language`; it only forwards `context.history` if present. In ordinary Task 4 payloads history is absent.
+- **Model output:** JSON with the matching `decision_id`, status `success` or `insufficient_evidence`, and exactly six trait objects in T01–T06 order. Trait names are fixed; each object includes a score/null, confidence, evidence array, situational factor/null, and context notes.
+- **Status:** `success` iff at least one score is non-null; `insufficient_evidence` iff all are null. Enforced by semantic checks in `_validate_semantics()` in `src/decision_mirror/extraction/validation.py`.
+- **Null/confidence/evidence:** a null score requires confidence exactly `0.0` and empty evidence; scored traits require evidence; null T01–T05 require explanatory notes. These semantic checks are in `validation.py`, and related constraints also appear in `schemas/extraction_output.schema.json`. T06 must be null when history is absent/empty.
+- **Evidence grounding:** evidence is intended to be an exact quote. The validator warns (does not reject) when whitespace/quote-normalized evidence is missing from input; the evaluation grounding metric uses `evaluation.metrics.is_grounded()`.
+- **Situational factor:** null or an object with `category` and `description`; categories are `financial_dependency`, `family_pressure`, `external_deadline`, `external_constraint`, `limited_alternatives`, `social_influence`, `low_stakes`, or `other`. It belongs to each trait output rather than a top-level response field.
+- **Pipeline versions and result envelope:** `schemas/extraction_result.schema.json` defines a pipeline-owned envelope; `build_result_envelope()` constructs it from a stored completion and `classify_response()` outcome. New runs write these records to `evaluation/runs/<run_id>/result_envelopes.jsonl`, separate from the unchanged, verbatim `raw_responses.jsonl`. The envelope includes injected model/prompt version and hash, validation summary, and pipeline-only `error` status for API/format failures. The additional file is not part of resume-manifest validation; existing runs are not backfilled.
+- **Malformed output:** `classify_response()` distinguishes `empty_response`, `not_json`, `schema_violation`, and `semantic_violation`; API errors are classified separately. Duplicate JSON keys and non-finite numeric values are rejected. A lenient recovery pass only marks whether fenced/prose-wrapped JSON could be recovered; it never substitutes recovered text. Evaluation records the invalid first response. The runner persists malformed completions as final raw responses and does not retry them.
+
+
+### The HTTP contract, route by route
+
+The API is in `src/decision_mirror/app/api.py`. Request and response models are
+in `src/decision_mirror/app/schemas.py`, and the exported contract is
+`docs/design/openapi.json`, generated from the code and checked by
+`python scripts/export_openapi.py --check`. Every route needs a bearer token
+except `POST /auth/register` and `POST /auth/login`; the routes that call a model
+answer `503` with `Retry-After` when no client is configured.
+
+| Method | Route |
+|---|---|
+| POST | `/auth/register` |
+| POST | `/auth/login` |
+| POST | `/quiz/answers` |
+| POST | `/sessions` |
+| POST | `/sessions/{session_id}/opening` |
+| POST | `/sessions/{session_id}/messages` |
+| POST | `/sessions/{session_id}/advice` |
+| POST | `/sessions/{session_id}/approve` |
+| POST | `/sessions/{session_id}/reject` |
+| GET | `/sessions` |
+| GET | `/sessions/{session_id}` |
+| GET | `/profile` |
+| GET | `/profile/history` |
+| DELETE | `/me` |
+
+The service interface in `src/decision_mirror/app/services.py` is:
+
+```text
+register(request: RegisterRequest) -> AuthResponse
+login(email: str, password: str) -> AuthResponse
+submit_quiz(user_id: str, request: QuizSubmissionRequest) -> QuizSubmissionResponse
+open_session(user_id: str, request: OpenSessionRequest) -> SessionDetailResponse
+open_conversation(user_id: str, session_id: str) -> SessionDetailResponse
+send_message(user_id: str, session_id: str, request: SendMessageRequest) -> ChatResponse
+get_advice(user_id: str, session_id: str) -> AdviceResponse
+approve(user_id: str, session_id: str, request: ApproveRequest) -> SessionActionResponse
+reject(user_id: str, session_id: str, request: RejectRequest) -> SessionActionResponse
+list_sessions(user_id: str) -> SessionListResponse
+get_session(user_id: str, session_id: str) -> SessionDetailResponse
+get_profile(user_id: str) -> ProfileResponse
+get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse
+delete_account(user_id: str, request: DeleteAccountRequest) -> DeleteAccountResponse
+```
+
+The profile confidence field is nullable, and it is an evidence-quantity weight,
+not a calibrated probability: `W / (W + k)` over the weights of the observations
+behind the trait, with `k = 1.0`. It is null when no observation stands behind
+the trait (for example, a quiz-only user), and the UI then says “Not enough
+decisions yet”. T06 is not one score: it is one state per trait, computed from
+the stored history as `docs/design/t06_policy.md` defines.
+
+Export or check the OpenAPI contract from the repository root:
+
+```bat
+python scripts/export_openapi.py
+python scripts/export_openapi.py --check
+```
+
+Regenerate the frontend API client:
+
+```bat
+cd frontend
+npm run generate:api
+```
+
+Run the frontend:
+
+```bat
+cd frontend
+npm run dev
+```
+
+Build the frontend:
+
+```bat
+cd frontend
+npm run build
+```
+
+Run the test suite from the repository root:
+
+```bat
+pytest -q
+```
+
+The planned model-client retry/backoff module name is
+`src/decision_mirror/common/llm_retry.py`; it is not implemented yet.
+
+## 19. Prompts and their hashes
+
+`prompts/extraction/registry.json` is the source of version, file, hash, status, parent and summary. `load_prompt()` refuses unknown versions and legacy prompts unless explicitly opted in. It calculates a SHA-256 digest for every loaded file and enforces the registered digest only when status is `frozen`. Never edit a frozen prompt in place; add a new version and changelog entry.
+
+- **v2.0:** frozen, parent v1.3, selected for final evaluation. Registered SHA-256: `6f93b33da4bf2193641bb47156b1ca090a84f86f718e69085513aae4e6d280d7`.
+- **v2.1:** draft, parent v2.0. It clarified causal evidence for factor categories and constraints; the dev organic factor-recall result was 66.7%, below the proposed 80% threshold, so it was not selected. Missed eligible factor ORG11; ORG05 was also missed but ambiguous and excluded from headline recall.
+- The v2.1 prompt file's first heading still says “System Prompt v2.0”. The file is intentionally unchanged because its hash is recorded in the registry and its dev run manifest; the discrepancy is documented in the [prompt changelog](../prompts/extraction/CHANGELOG.md).
+- **v1.0–v1.3:** legacy prompt files in `prompts/extraction/legacy/`; retained for provenance, not official evaluation. The loader requires `allow_legacy=True`.
+
+The v2.0 file sections are: (1) role and boundaries; (2) ontology and score direction for T01–T06; (3) trait vs preference vs situation vs constraint; (4) evidence tiers and confidence; (5) null scores; (6) source handling; (7) status/output shape; (8) self-authored examples; (9) final self-check. Design rationale and mapping to ontology are documented in [the prompt review](tasks/task-4-llm-extraction/03_extraction_prompts.md).
+
+- `prompts/<role>/vX.Y.md` with `registry.json` (version, file, SHA-256, status, parent, summary) and
+  `CHANGELOG.md`. `advisory/prompt_registry.py` loads a prompt and checks its hash.
+- `scripts/freeze_role_prompts.py` freezes a version after a human review, recording the hash and
+  adding the CHANGELOG line; `tests/test_prompt_files_match_registries.py` fails when a prompt file
+  changes without its registry entry.
+- `.gitattributes` pins the role folders to LF and the extraction prompts to CRLF, the form their
+  recorded hashes were taken from.
+
+## 20. The data in detail
 
 ### Gold sources and record shape
 
@@ -474,32 +1328,69 @@ The builder creates quiz model-facing text as `Scenario: ...` plus `Selected ans
 
 `data/processed/MANIFEST.json` fingerprints each gold file, the frozen split, and the generated eval set using SHA-256. `data/gold/CHECKSUMS.txt` separately records the quiz gold digest. `docs/tasks/task-4-llm-extraction/TASK4_MANIFEST.json` records SHA-256 values for the Task 4 contracts, prompt, data, runs, and metrics.
 
-## 8. Contracts
 
-The authoritative input/output field details are in [the input spec](tasks/task-4-llm-extraction/01_input_spec.md), [the output spec](tasks/task-4-llm-extraction/02_output_spec.md), and the three schemas in `schemas/`.
+### The scripts that build and read it, one by one
 
-- **Input:** a strict object with `decision_id`, `user_id`, `source_type`, `decision_text`, and `ontology_version`; optional timestamp, language, and context. Only `decision_log` / `onboarding_quiz` and ontology `v1.0` are accepted. Unknown properties are rejected. Decision text is nonblank and at most 4000 characters.
-- **Model input whitelist:** `payloads.build_model_request()` validates the full input then keeps `decision_id`, `source_type`, `decision_text`, `ontology_version`, and `language`; it only forwards `context.history` if present. In ordinary Task 4 payloads history is absent.
-- **Model output:** JSON with the matching `decision_id`, status `success` or `insufficient_evidence`, and exactly six trait objects in T01–T06 order. Trait names are fixed; each object includes a score/null, confidence, evidence array, situational factor/null, and context notes.
-- **Status:** `success` iff at least one score is non-null; `insufficient_evidence` iff all are null. Enforced by semantic checks in `_validate_semantics()` in `src/decision_mirror/extraction/validation.py`.
-- **Null/confidence/evidence:** a null score requires confidence exactly `0.0` and empty evidence; scored traits require evidence; null T01–T05 require explanatory notes. These semantic checks are in `validation.py`, and related constraints also appear in `schemas/extraction_output.schema.json`. T06 must be null when history is absent/empty.
-- **Evidence grounding:** evidence is intended to be an exact quote. The validator warns (does not reject) when whitespace/quote-normalized evidence is missing from input; the evaluation grounding metric uses `evaluation.metrics.is_grounded()`.
-- **Situational factor:** null or an object with `category` and `description`; categories are `financial_dependency`, `family_pressure`, `external_deadline`, `external_constraint`, `limited_alternatives`, `social_influence`, `low_stakes`, or `other`. It belongs to each trait output rather than a top-level response field.
-- **Pipeline versions and result envelope:** `schemas/extraction_result.schema.json` defines a pipeline-owned envelope; `build_result_envelope()` constructs it from a stored completion and `classify_response()` outcome. New runs write these records to `evaluation/runs/<run_id>/result_envelopes.jsonl`, separate from the unchanged, verbatim `raw_responses.jsonl`. The envelope includes injected model/prompt version and hash, validation summary, and pipeline-only `error` status for API/format failures. The additional file is not part of resume-manifest validation; existing runs are not backfilled.
-- **Malformed output:** `classify_response()` distinguishes `empty_response`, `not_json`, `schema_violation`, and `semantic_violation`; API errors are classified separately. Duplicate JSON keys and non-finite numeric values are rejected. A lenient recovery pass only marks whether fenced/prose-wrapped JSON could be recovered; it never substitutes recovered text. Evaluation records the invalid first response. The runner persists malformed completions as final raw responses and does not retry them.
+All commands below use the repository root as the working directory. `run_extraction.py`, `evaluate_run.py`, `compare_runs.py`, and `evaluate_supplementary.py` define command-line parsers. `build_eval_set.py`, `build_task4_report.py`, and `update_file_structure.py` have no `--help` implementation: passing `--help` to them runs their normal operation.
 
-## 9. Prompts
+### `scripts/build_eval_set.py`
 
-`prompts/extraction/registry.json` is the source of version, file, hash, status, parent and summary. `load_prompt()` refuses unknown versions and legacy prompts unless explicitly opted in. It calculates a SHA-256 digest for every loaded file and enforces the registered digest only when status is `frozen`. Never edit a frozen prompt in place; add a new version and changelog entry.
+- **Purpose and CLI:** rebuild the unified evaluation set and its manifest. No flags or arguments.
+- **When run:** (1) reads the three gold files and frozen split; (2) maps quiz records through `build_quiz_payload()` in `src/decision_mirror/extraction/payloads.py`, while organic/edge payloads are assembled locally; (3) assigns split and gold fields in `build_eval_set()`; (4) writes `data/processed/eval_set_v1.json`, computes SHA-256 for the gold files, split, and eval set, then writes `data/processed/MANIFEST.json`.
+- **Inputs:** `data/gold/quiz_gold_v1.0.json`, `data/gold/organic_gold_v1.0.json`, `data/gold/edge_cases_v1.0.json`, `data/processed/split_v1.json`.
+- **Outputs:** `data/processed/eval_set_v1.json` and `data/processed/MANIFEST.json`.
+- **Validation, refusal, and exit:** the script does not invoke JSON Schema validation; the eval-set tests check the generated payloads and determinism. A missing/malformed source fails with an uncaught Python error (non-zero process exit); success exits 0. No API, retry, or resume logic.
 
-- **v2.0:** frozen, parent v1.3, selected for final evaluation. Registered SHA-256: `6f93b33da4bf2193641bb47156b1ca090a84f86f718e69085513aae4e6d280d7`.
-- **v2.1:** draft, parent v2.0. It clarified causal evidence for factor categories and constraints; the dev organic factor-recall result was 66.7%, below the proposed 80% threshold, so it was not selected. Missed eligible factor ORG11; ORG05 was also missed but ambiguous and excluded from headline recall.
-- The v2.1 prompt file's first heading still says “System Prompt v2.0”. The file is intentionally unchanged because its hash is recorded in the registry and its dev run manifest; the discrepancy is documented in the [prompt changelog](../prompts/extraction/CHANGELOG.md).
-- **v1.0–v1.3:** legacy prompt files in `prompts/extraction/legacy/`; retained for provenance, not official evaluation. The loader requires `allow_legacy=True`.
+### `scripts/run_extraction.py`
 
-The v2.0 file sections are: (1) role and boundaries; (2) ontology and score direction for T01–T06; (3) trait vs preference vs situation vs constraint; (4) evidence tiers and confidence; (5) null scores; (6) source handling; (7) status/output shape; (8) self-authored examples; (9) final self-check. Design rationale and mapping to ontology are documented in [the prompt review](tasks/task-4-llm-extraction/03_extraction_prompts.md).
+- **Purpose:** send one batch of evaluation items to Groq and resume a persistent run.
+- **Flags and defaults:** `--prompt` (required; no default); `--set {quiz,organic,edge,all}` (required); `--split {dev,heldout,all}` (required); `--batch-size` (10, permitted 1–10); `--model` (unset means `GROQ_MODEL`, then `openai/gpt-oss-20b`); `--status` (false); `--dry-run` (false); `--retry-api-failures` (false); `--new-run` (false). `-h/--help` is provided by `argparse`.
+- **Environment defaults:** `GROQ_TEMPERATURE=0`, `GROQ_MAX_TOKENS=4096`, `GROQ_REASONING_EFFORT=medium`, `REQUEST_DELAY_SECONDS=3`; see [`.env.example`](../.env.example). The call itself goes through `src/decision_mirror/common/gateway.py`, which needs the keys for Cloudflare Workers AI (primary) or Groq (fallback); a provider with no keys is skipped with one startup warning.
+- **When you run it:** (1) `--status` reports existing run folders and exits before prompt checks; (2) for run/dry-run requests, checks registry status and requires a `frozen` prompt for `heldout` or `all`, then loads the prompt; (3) reads and hashes the eval set, filters by set/split, and derives the run ID; (4) builds/compares the manifest and reads saved response/attempt JSONL; (5) selects pending items (or prints them for `--dry-run`); (6) calls `run_item()` in `pipeline.py` for each item; (7) appends the verbatim completion and a separate schema-shaped envelope, or logs API failures and writes an explicit error envelope; (8) reports strict-valid counts.
+- **Inputs:** eval set, registered prompt, environment, and—on resume—existing run manifest and JSONL files.
+- **Outputs:** a folder under `evaluation/runs/` containing `manifest.json`, `raw_responses.jsonl`, `attempts.log.jsonl`, and—on new runs—`result_envelopes.jsonl`. The raw-response JSONL format is unchanged and the envelope file does not participate in resume-manifest checks. Existing runs are not backfilled. Each raw record includes item ID, verbatim response, reasoning when separately returned, finish reason, usage, latency, timestamp, request hash, model/prompt data, and attempt count.
+- A completed raw response is synced before classification or envelope construction. Envelope failures are recorded with their type and `item_id` in `attempts.log.jsonl`, while the raw record remains saved. API-error envelopes can be followed by a success envelope after resume; multiple rows per `decision_id` are valid, and the last row is the current envelope.
+- **Resume and mismatches:** already completed item IDs are skipped; duplicate final IDs and invalid JSONL fail. Partial final JSONL tails are repaired on normal resume. An existing run without a manifest is refused. A manifest mismatch in prompt/version hash, model/settings, response format, eval-set hash, split, or batch size is refused with guidance to change nothing or use `--new-run`; new runs preserve old folders.
+- **Rate limits and malformed responses:** typed 429s are attempted up to three times, honoring `Retry-After` when supplied and sleeping between attempts; after the third, completed work is retained, the item remains pending, and the script returns **3**. Other transient API failures get in-invocation retries only with `--retry-api-failures` (up to three attempts). Completed malformed model text is still saved as a final response and is not called again; evaluation reports it as invalid.
+- **What it refuses / does not enforce:** refuses legacy or unknown prompts, non-frozen prompts for `heldout`/`all`, frozen prompts whose registered hash differs, invalid batch sizes, missing/invalid existing run state, and mismatched resume configuration. The guard applies to `--dry-run` and `--new-run`; `--status` remains available for existing runs. Normal success/incomplete batch returns 0; quota exhaustion returns 3; caught `ValueError`/`RuntimeError` returns 2.
 
-## 10. Evaluation explained
+### `scripts/evaluate_run.py`
+
+- **Purpose and CLI:** evaluate one saved run offline. `--run-id` is required; no default; `-h/--help` is supported.
+- **When you run it:** (1) parses the run ID; (2) `evaluate_run()` in `evaluation/runner.py` reads the run manifest and raw JSONL; (3) verifies the manifest eval-set SHA-256 against the current eval-set file and joins saved responses to selected items; (4) attaches organic gold evidence from `data/gold/organic_gold_v1.0.json`; (5) calls `analyze_items()` in `evaluation/metrics.py`, which uses the strict contract validator; (6) writes metrics, per-item CSV, error log, schema-compliance JSON, tables, and difficult cases.
+- **Inputs:** run manifest/raw responses, `data/processed/eval_set_v1.json`, organic gold.
+- **Outputs:** six files under `evaluation/results/`: `metrics.json`, `per_item.csv`, `error_log.jsonl`, `schema_compliance.json`, `tables.md`, and `difficult_cases.md`.
+- **Refusal and exit:** a missing run/input, invalid JSONL, duplicate/unknown response IDs, or eval-set hash mismatch fails; the hash error explicitly requires the original matching eval set. No API calls, resume, or response repair. Success returns 0; caught `OSError`, `ValueError`, or `KeyError` returns 2.
+- For a recorded `heldout` or `all` run, the CLI emits a loud warning if its recorded prompt version is not currently registered as `frozen`; this does not block offline analysis of historical runs.
+
+### `scripts/evaluate_supplementary.py`
+
+- **Purpose and CLI:** write post-hoc supplementary analyses for saved runs. `--run-id` may be repeated; if omitted, the three Task 4 saved runs are analyzed.
+- **Outputs:** `supplementary_metrics.json` and `supplementary.md` under each selected run's existing results directory. This is offline and does not rewrite `metrics.json` or `tables.md`.
+- The outputs are explicitly labeled **post-hoc: added after dev and held-out results were seen**. The analyses cover quiz non-target scoring diagnostics, situational-factor category agreement, original/corrected quote normalizers, and question-cluster bootstrap intervals.
+- The quiz off-target scoring denominator counts four possible non-target T01–T05 traits per item (the one target trait is excluded); T06 is excluded. Thus 75 dev quiz items have 300 possible slots and 50 held-out items have 200. This is descriptive, not an error rate, because quiz gold labels only the target trait.
+
+### `scripts/compare_runs.py`
+
+- **Purpose and CLI:** compare two saved run IDs on common gold items. Positional arguments `run_a` and `run_b` are both required; no defaults; `-h/--help` is supported.
+- **When you run it:** (1) parses the two IDs; (2) calls `evaluate_run()` for each, thereby refreshing both runs' offline result directories; (3) `_paired_report()` in the script joins common IDs, filters by matching gold set, compares quiz target traits and organic T01–T05, and counts null transitions separately from paired numeric deltas; (4) writes JSON to `evaluation/comparisons/`.
+- **Inputs/outputs:** the two runs and evaluator inputs; one paired comparison JSON. No API calls.
+- **Refusal and exit:** propagates missing/hash-invalid/duplicate run failures to its handler; success returns 0, caught `OSError`, `ValueError`, or `KeyError` returns 2.
+
+### `scripts/build_task4_report.py`
+
+- **Purpose and CLI:** rebuild the Task 4 report and its freeze manifest. No flags or arguments.
+- **When you run it:** (1) `validate_frozen_status()` checks that the registry records v2.0 as frozen with the expected hash and that both v1.0 contract docs say they are frozen; (2) loads and checks v2.0 dev, v2.0 held-out, and v2.1 dev metrics/manifests; (3) verifies the candidate is v2.1 and raw response counts match metrics; (4) reads gold/split/eval data, saved raw responses, and supplementary outputs; (5) overwrites the report and writes the Task 4 artifact manifest.
+- **Inputs/outputs:** frozen registry/contracts, three metrics/manifests/runs, supplementary results, gold/split/eval data, and prompt text; report and Task 4 artifact manifest. No API calls. The report appends a separately labeled post-freeze addendum without changing headline numbers.
+- **Refusal and exit:** aborts on a frozen-status/hash, run ID/prompt hash, candidate version, or response-count mismatch and on missing/malformed inputs. No CLI parser means `--help` does not display help: it runs the builder. Success exits 0; uncaught errors exit non-zero. The report's generated date changes on each run.
+
+### `scripts/update_file_structure.py`
+
+- **Purpose and CLI:** regenerate root `file_structure.txt`; no flags or arguments.
+- **When you run it:** (1) starts at repository root; (2) `render_tree()` recursively lists entries, omitting `.venv`, `.git`, `__pycache__`, `.pytest_cache`, and `*.egg-info`; (3) adds descriptions to selected root folders; (4) overwrites `file_structure.txt`.
+- **Inputs/outputs and exit:** current filesystem tree in, generated tree file out; no API. It has no argument parser, so `--help` runs the tree writer. Success exits 0; uncaught filesystem errors exit non-zero.
+
+## 21. Evaluation explained, and the results
 
 `evaluation/runner.py` matches raw responses to the eval set by `item_id`; `evaluation/metrics.py` calculates metrics. Partial runs include only responses actually present. Headline score metrics pair numeric gold with numeric predictions; misses and coverage are reported separately.
 
@@ -585,7 +1476,8 @@ They remain proposed readiness criteria; approval for the report is recorded by 
 
 Organic `ambiguous_gold` records are omitted from headline organic scoring, missed/unsupported inference, status, factor detection, and confidence metrics. Their available numeric score comparisons are reported separately under `ambiguous_gold_score_metrics`; they are not discarded from the dataset. T06 is excluded from organic score metrics because scores are calculated for T01–T05 only, and the output contract requires null T06 without history.
 
-## 11. Results snapshot
+
+### The results snapshot
 
 Headline figures below were read from the stored `metrics.json` files, not transcribed from memory:
 
@@ -616,7 +1508,7 @@ agreement: v2.0 dev TP/FP/FN = 3/2/0, precision 60%, recall 100%, agreement
 66.7%, agreement 0/2. Full item details and bootstrap comparisons are in the
 post-freeze report addendum and per-run supplementary reports.
 
-## 12. Invariants and do not do this
+## 22. Invariants and do not do this
 
 1. Never edit gold files, the three checked-in `raw_responses.jsonl` files listed in the inventory, frozen prompts, or `data/processed/split_v1.json` after runs have begun.
 2. Never use a non-frozen prompt for held-out evaluation. The runner enforces `frozen` status for `heldout` and `all` selections, including dry runs and new runs; status-only queries remain available.
@@ -633,7 +1525,25 @@ post-freeze report addendum and per-run supplementary reports.
 13. Task 5 code makes no LLM or network call.
 14. Stored decision and approval dates are timezone-aware UTC datetimes.
 
-## 13. How-to recipes
+
+### Tests, and what each suite is for
+
+- `python -m pytest -q` runs the offline suite: every model is a fake and nothing reaches a network.
+  Current state: 1446 passed, 0 failed, 1 skipped (the skipped one is the old-row check in `tests/test_e2e_data_layer.py`, which only applies to the upgraded database).
+- The suites worth knowing: `tests/test_api_endpoints.py` (every endpoint),
+  `tests/test_error_paths.py` (nine failure modes per endpoint), `tests/test_concurrency.py` (two
+  requests at once), `tests/test_stage5_choice.py` (the chosen option),
+  `tests/test_prompt_files_match_registries.py` (prompt hashes),
+  `tests/test_json_mode_fallback.py` (a provider without JSON mode).
+- Frontend: `npx tsc --noEmit` and `npm run build`. There is no frontend test runner, so a screen
+  change is checked in the browser.
+- Data layer: `tests/test_storage_migration.py` (every schema shape, the backup, the refusal),
+  `tests/test_time_canonical.py` (one timestamp shape, the local day), `tests/test_data_integrity.py`
+  (constraints, evidence origin), `tests/test_stage4_concurrency_and_login.py` (two approvals at
+  once, the sign-in limit, token lifetime) and `tests/test_e2e_data_layer.py` (the whole journey on
+  a fresh database and on the oldest shape, upgraded by opening it).
+
+## 23. How-to recipes
 
 ### Run the next 10 items in a dev run
 
@@ -733,7 +1643,7 @@ The line-ending note exists because frozen Task 4 files were hashed with CRLF
 byte sequences. `.gitattributes` restores CRLF for exactly the listed manifest
 artifacts without changing the manifest or Task 4 source bytes.
 
-## 14. FAQ and troubleshooting
+## 24. FAQ and troubleshooting
 
 | Symptom | What to do |
 |---|---|
@@ -746,7 +1656,7 @@ artifacts without changing the manifest or Task 4 source bytes.
 | `--help` appears to execute work | `build_eval_set.py`, `build_task4_report.py`, and `update_file_structure.py` have no CLI parser; do not pass `--help` to them unless you intend their normal file-writing action. |
 | pytest fails with SHA-256 mismatch on Linux/macOS | The root `.gitattributes` checks out the 13 CRLF-frozen Task 4 files with `eol=crlf`; verify the manifest in the recorded CRLF form. |
 
-## 15. Open items and limitations
+## 25. Open items and limitations
 
 - Team-lead approval is recorded in the Task 4 report: Zeyad Refaey on 2026-12-09.
 - Completed by two reviewers (Mohamed Ali, Shams) on 20 items, 90% agreement (18/20). The frozen `cross_review.csv` stays `PENDING` and untouched; the human verdicts and independence limits are in [`wp5_human_review_summary.md`](./tasks/task-5-profile-engine/notes/wp5_human_review_summary.md).
@@ -760,7 +1670,11 @@ artifacts without changing the manifest or Task 4 source bytes.
 - Sign-in credentials are deferred to the API layer; `users` contains only repository identity fields.
 - Settings are PROPOSED and remain unvalidated on real users.
 
-## 16. Task 5 — Profile engine
+## 26. History: how the tasks built this
+
+The application did not arrive in one piece. Task 5 built the profile engine and the foundations
+under it, and each work package below left its own policy, fixtures and tests behind. Read it when
+you need to know why a threshold is what it is.
 
 ### WP4a Omar reference scenario
 
@@ -1011,599 +1925,3 @@ Regression coverage is in
 labelling, stripped-record refusal, Omar scenario parity, user/decision counts,
 invented gold-free text, model-record validation, and past ascending dates.
 No API or LLM call is involved.
-
-## 17. Day 0 — Application contracts
-
-The API is in `src/decision_mirror/app/api.py`. Request and response models are
-in `src/decision_mirror/app/schemas.py`, and the exported contract is
-`docs/design/openapi.json`, generated from the code and checked by
-`python scripts/export_openapi.py --check`. Every route needs a bearer token
-except `POST /auth/register` and `POST /auth/login`; the routes that call a model
-answer `503` with `Retry-After` when no client is configured.
-
-| Method | Route |
-|---|---|
-| POST | `/auth/register` |
-| POST | `/auth/login` |
-| POST | `/quiz/answers` |
-| POST | `/sessions` |
-| POST | `/sessions/{session_id}/opening` |
-| POST | `/sessions/{session_id}/messages` |
-| POST | `/sessions/{session_id}/advice` |
-| POST | `/sessions/{session_id}/approve` |
-| POST | `/sessions/{session_id}/reject` |
-| GET | `/sessions` |
-| GET | `/sessions/{session_id}` |
-| GET | `/profile` |
-| GET | `/profile/history` |
-| DELETE | `/me` |
-
-The service interface in `src/decision_mirror/app/services.py` is:
-
-```text
-register(request: RegisterRequest) -> AuthResponse
-login(email: str, password: str) -> AuthResponse
-submit_quiz(user_id: str, request: QuizSubmissionRequest) -> QuizSubmissionResponse
-open_session(user_id: str, request: OpenSessionRequest) -> SessionDetailResponse
-open_conversation(user_id: str, session_id: str) -> SessionDetailResponse
-send_message(user_id: str, session_id: str, request: SendMessageRequest) -> ChatResponse
-get_advice(user_id: str, session_id: str) -> AdviceResponse
-approve(user_id: str, session_id: str, request: ApproveRequest) -> SessionActionResponse
-reject(user_id: str, session_id: str, request: RejectRequest) -> SessionActionResponse
-list_sessions(user_id: str) -> SessionListResponse
-get_session(user_id: str, session_id: str) -> SessionDetailResponse
-get_profile(user_id: str) -> ProfileResponse
-get_history(user_id: str, period: HistoryPeriod) -> HistoryResponse
-delete_account(user_id: str, request: DeleteAccountRequest) -> DeleteAccountResponse
-```
-
-The profile confidence field is nullable, and it is an evidence-quantity weight,
-not a calibrated probability: `W / (W + k)` over the weights of the observations
-behind the trait, with `k = 1.0`. It is null when no observation stands behind
-the trait (for example, a quiz-only user), and the UI then says “Not enough
-decisions yet”. T06 is not one score: it is one state per trait, computed from
-the stored history as `docs/design/t06_policy.md` defines.
-
-Export or check the OpenAPI contract from the repository root:
-
-```bat
-python scripts/export_openapi.py
-python scripts/export_openapi.py --check
-```
-
-Regenerate the frontend API client:
-
-```bat
-cd frontend
-npm run generate:api
-```
-
-Run the frontend:
-
-```bat
-cd frontend
-npm run dev
-```
-
-Build the frontend:
-
-```bat
-cd frontend
-npm run build
-```
-
-Run the test suite from the repository root:
-
-```bat
-pytest -q
-```
-
-The planned model-client retry/backoff module name is
-`src/decision_mirror/common/llm_retry.py`; it is not implemented yet.
-
-## 18. The running application: architecture and flows
-
-This section is about the application itself: how a request moves through the code, what each flow
-does, and which file does it. Every name below is a real file in this repository.
-
-### 18.1 The picture
-
-```mermaid
-flowchart TB
-  subgraph Browser["Browser - frontend/ (React + Vite)"]
-    Intro[Intro] --> SignUp[SignUp] --> Quiz[Quiz] --> NewSession[NewSession]
-    NewSession --> Chat["Chat: questions, reading, approve"]
-    Chat --> Dashboard["Dashboard: profile, traits, evidence"]
-    Chat --> History["History: sessions, readings, choices"]
-  end
-
-  subgraph API["API - src/decision_mirror/app"]
-    Router["api.py: routes and error mapping"]
-    Deps["deps.py: bearer token"]
-    Ctx["context.py: ServiceContext per request"]
-    Svc["services.py: the flows"]
-    Roles["roles.py: ChatElicitation, ChatAdvisor, ChatRanker, ChatDescriber"]
-  end
-
-  subgraph Core["Core - src/decision_mirror"]
-    Elicit["advisory/elicitation.py"]
-    Advice["advisory/advisor.py"]
-    Rank["advisory/ranker.py"]
-    Desc["advisory/describer.py"]
-    Pipe["sessions/approval.py: ApprovalPipeline"]
-    Extract["extraction/: prompt, validation, verbatim"]
-    Prof["profiling/: aggregation, T06, description"]
-  end
-
-  subgraph Infra["Shared"]
-    GW["common/gateway.py: providers, failover, cooldown"]
-    JSON["common/json_reply.py: one tolerant reader"]
-    Store["storage/sqlite_store.py: SQLite, one connection per request"]
-    Embed["retrieval/embedder.py: one model per process"]
-  end
-
-  Browser -- "HTTPS + bearer token" --> Router
-  Router --> Deps --> Ctx --> Svc
-  Svc --> Roles
-  Roles --> Elicit
-  Roles --> Advice
-  Roles --> Rank
-  Roles --> Desc
-  Roles --> GW
-  Roles --> JSON
-  Svc --> Pipe
-  Pipe --> Extract
-  Extract --> Store
-  Svc --> Prof
-  Prof --> Store
-  Svc --> Embed
-  Pipe --> Embed
-  Store --> DB[("SQLite: data/database/decision_mirror.sqlite3")]
-```
-
-### 18.2 The request path
-
-1. `src/decision_mirror/app/api.py` — one FastAPI app. Each route is a thin function: it takes the
-   user id from `app/deps.py` (`get_current_user`, a bearer token checked against the
-   `auth_sessions` table) and hands the call to `app/services.py` through `_call_service`.
-2. `app/api.py`, middleware `_request_scope` — opens a fresh `SQLiteStore` for the request
-   (`app/auth.py`, `open_store`), makes it the request's `ServiceContext` (`app/context.py`), and
-   closes it when the response is done. Two requests in flight therefore share nothing.
-3. `app/services.py` — the flows. It reads its collaborators through the context accessors
-   (`_pipeline()`, `_elicitation_role()`, `_advisor_role()`, `_ranker_role()`, `_describer_role()`,
-   `_finder()`, `_now()`, `_current_settings()`, `_configured_store()`), which fall back to the
-   process defaults outside a request, so scripts and tests work unchanged.
-4. `app/runtime.py` — `Runtime.service_context(store)` builds one request's collaborators;
-   `runtime_from_env()` builds the process runtime from environment variables.
-5. `app/api.py`, `_run_service` — maps the service layer's typed errors onto HTTP: `NotFoundError`
-   404, `ConflictError` and `InvalidTransition` 409, `ChoiceNotAllowedError` 422, other `ValueError`
-   400, `RoleUnavailableError` 503 with `Retry-After`, `NotConfiguredError` 503.
-
-### 18.3 Opening a session
-
-- Screen: `frontend/src/pages/NewSession.tsx` posts the context paragraph and the options.
-- `POST /sessions` → `services.open_session` — validates the context and the options (non-empty,
-  unique) and stores a `pending` session (`storage/sqlite_store.py`, `create_session`).
-- `POST /sessions/{id}/opening` → `services.open_conversation` — if the chat is empty, asks the
-  Elicitation role for the first question and stores it as a `system` message. A reload or a retry
-  returns the stored turn instead of asking again.
-
-### 18.4 The questions
-
-- Screen: `frontend/src/pages/Chat.tsx` posts each answer.
-- `POST /sessions/{id}/messages` → `services.send_message` — refuses a blank or non-English message
-  (`common/language.py`), appends the person's message, then calls `ChatElicitation.next_turn`
-  (`app/roles.py`).
-- `advisory/elicitation.py` builds the prompt from `prompts/elicitation/v0.5.md` and validates the
-  reply: one question mark, no yes/no question, no leading phrasing, every listed option asked
-  about before the closing line. A reply that breaks a rule is retried once and then refused; the
-  endpoint answers 503 and stores nothing.
-- The assistant turn is stored with the prompt version, hash and provider that produced it
-  (`chat_messages`).
-
-### 18.5 The reading
-
-- Screen: the chat screen, `POST /sessions/{id}/advice`.
-- `services.get_advice` — one reading per turn: if the last message is already a reading, the stored
-  one is returned; if that reading has no ranking, only the ranking is asked for again.
-- `_advise` gathers the session, the profile (`profiling/aggregation.py`), the similar past
-  decisions (`RetrievalFinder` in `app/roles.py`, embeddings from `retrieval/embedder.py`) and the
-  computed reading inputs, then calls `ChatAdvisor` → `advisory/advisor.py`.
-- `advisory/advisor.py` — two attempts, each validated in two tiers. **Hard** (judgment words,
-  invented quotes, numbers, trait ids, third person, extra keys) means the reading is never shown;
-  **Soft** (sentence length, restatement, paragraph shape) may degrade. A reading that fails a Hard
-  rule after both attempts raises, and the endpoint answers 503 with nothing stored.
-- The reading and its payload are stored together in one transaction (`advice_readings` and
-  `chat_messages`) by `services._save_reading`.
-
-### 18.6 The ranking
-
-- Same endpoint. `advisory/ranker.py` ranks every option once, each justification citing ids it was
-  sent, with one fit and one strain, from `prompts/ranker/v0.2.md`.
-- Validation: every option once, ranks `1..n`, only ids that were sent, no trait labels, no numbers.
-- A ranking that fails is not fatal: the reading comes back with `ranking_status: "failed"` and no
-  ranked options (`services._rank_for`), and the screen shows the reading without a ranking.
-
-### 18.7 Approval and extraction
-
-- Screen: `frontend/src/pages/Chat.tsx`, the approve card, with the option the person picked or
-  "I have not decided yet".
-- `POST /sessions/{id}/approve` → `services.approve`:
-  1. validate the chosen option against the session's stored options (`_validated_choice`);
-  2. take the per-session approval claim, so a second approval of the same decision waits instead of
-     extracting twice;
-  3. consolidate the decision text from the person's own words (Elicitation), when there is a chat;
-  4. run `sessions/approval.py`, `ApprovalPipeline.approve` — sets the status to `approved`, saves
-     the embedding, and runs the extraction (`_extract`).
-- `extraction/pipeline.py`, `run_item` calls the model through `GatewayExtractionClient`
-  (`extraction/llm_client.py`); `extraction/validation.py`, `classify_response` validates the reply;
-  `extraction/verbatim.py`, `enforce_verbatim` drops any quote the decision text does not contain;
-  the result is stored with one observation per trait (`storage/sqlite_store.py`,
-  `save_extraction_result`).
-- If the extraction fails, the pipeline sets `retry_flag`, stores nothing, and `approve` returns
-  `extraction_ok: false` with `needs_retry: true`. The screen says the decision is saved and the
-  profile has not changed yet, and offers **Try again**, which calls the same endpoint; with no
-  stored result the pipeline runs the extraction again.
-- The ranking agreement is stored with the choice: `chosen_rank` and `chosen_is_top`, both null when
-  the reading was not ranked.
-
-### 18.8 The profile
-
-- Screen: `frontend/src/pages/Dashboard.tsx`, `GET /profile`.
-- `services.get_profile` — computes each trait from the stored observations
-  (`profiling/aggregation.py`, weighted by source and confidence), computes T06
-  (`profiling/self_consistency.py`), and returns the stored paragraph. The paragraph is written at
-  approval and stored; an account that has none gets one written once on its first load, and a
-  failure is remembered for 30 seconds so a page load cannot turn into a model call every time.
-- Evidence sources are built in the same function: one per approved decision that has an observation
-  with a quote, plus one for the reflection. The screen labels them "From the reflection" and
-  "Decision · <name>".
-- The per-trait line counts approved decisions that carry a quote for that trait, which is why it
-  says "no decision evidence yet" rather than "no decisions".
-
-### 18.9 The history
-
-- Screen: `frontend/src/pages/History.tsx`, `GET /sessions` and `GET /sessions/{id}`.
-- The list is `services.list_sessions`; the detail is `services.get_session`, which returns the
-  session, its chat and its stored readings (`readings[]`: pattern, tension, ranked options, ranking
-  status, basis, history level).
-- `GET /profile/history` → `services.get_history` returns one entry per observation of every
-  approved session in the period; the timeline chart (`frontend/src/components/TraitTimeline.tsx`)
-  draws those points and lists the decisions behind them.
-
-### 18.10 The model gateway and failover
-
-- `common/gateway.py` — one `Gateway` for every model call. `provider_configs()` builds the
-  providers from the environment (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `GROQ_API_KEY`,
-  the model ids), `provider_order(role)` decides the order (`LLM_PROVIDER_ORDER`, then
-  `LLM_PROVIDER_ORDER_<ROLE>`), and `Gateway.chat` tries them in turn.
-- Failover: a timeout, a network error, a 429 or a 5xx moves on to the next provider and puts the
-  failed one on cooldown (`_handle`), using the reset time the provider states, the `Retry-After`
-  header, or the next UTC midnight for a daily quota.
-- JSON mode: every chat call asks for a JSON object; a provider that refuses `response_format` (a
-  400, or a message about it) is retried once without it, and the reply goes through
-  `common/json_reply.py`, `loads_object`, which accepts a fenced or wrapped object and refuses a
-  duplicate key.
-- When every provider fails, `AllProvidersFailed` carries each provider's error; the service layer
-  turns it into a typed 503 with `Retry-After`, and the response never contains the model's text.
-
-### 18.11 Data and storage
-
-- `storage/sqlite_store.py` — one connection per request, WAL and a five-second busy timeout for
-  file databases, `check_same_thread=False` because the request owns its connection. Tables:
-  `users`, `auth_sessions`, `login_attempts`, `quiz_responses`, `sessions`, `chat_messages`, `advice_readings`,
-  `extraction_results`, `observations`, `embeddings`.
-- The database carries its own schema version in `PRAGMA user_version` (`SCHEMA_VERSION` in the
-  store). `_create_schema` creates the tables and the numbered list in `_MIGRATIONS` upgrades an
-  older file, both inside one transaction with the version bump, so a failed migration leaves the
-  file exactly as it was. A file written by a newer build is refused untouched, and an older file
-  is copied once to `<name>.bak-v<old version>` before its first migration. `scripts/db_info.py`
-  reads a database without writing to it and prints the version, the columns, the row counts and
-  the timestamp shapes it finds.
-- Every timestamp column holds one shape: `YYYY-MM-DDTHH:MM:SS.ffffffZ`, UTC (`storage/timeutil.py`).
-  A value without a UTC offset is refused rather than assumed.
-- A decision belongs to the person's own calendar day: `sessions.client_tz` and `sessions.local_date`
-  are computed once when the session opens, the history response carries `observed_local_date`, and
-  the screens group and label days with it. Rows stored before the zone was kept have no local date
-  and fall back to the UTC day.
-- `sessions.context_paragraph` is what the person typed and never changes; `sessions.decision_text`
-  is what the pipeline reads, equal to it until `text_consolidated_at` is set.
-- `observations.evidence_origin` says whether the stored evidence is the model's own quotes
-  (`model`), some of them (`partial`), a sentence of the decision substituted for them (`fallback`),
-  or nothing because the trait had no score (`none`); `model_evidence_json` keeps the quotes as the
-  model wrote them.
-
-### 18.12 Prompts and their hashes
-
-- `prompts/<role>/vX.Y.md` with `registry.json` (version, file, SHA-256, status, parent, summary) and
-  `CHANGELOG.md`. `advisory/prompt_registry.py` loads a prompt and checks its hash.
-- `scripts/freeze_role_prompts.py` freezes a version after a human review, recording the hash and
-  adding the CHANGELOG line; `tests/test_prompt_files_match_registries.py` fails when a prompt file
-  changes without its registry entry.
-- `.gitattributes` pins the role folders to LF and the extraction prompts to CRLF, the form their
-  recorded hashes were taken from.
-
-### 18.13 Frontend
-
-- `frontend/src/App.tsx` — routes and the journey guard; `frontend/src/lib/journey.ts` remembers the
-  step the person reached.
-- `frontend/src/api/client.ts` — the generated client, the bearer token, `errorMessage` (a plain
-  sentence per status) and the API probe.
-- Screens: `Intro`, `SignUp`, `Login`, `Quiz`, `NewSession`, `Chat`, `History`, `Dashboard`.
-  Components: `AdviceCard`, `TraitCard`, `TraitTimeline`, `DecisionScenes`, `ReminderCard`.
-- `frontend/src/mocks/handlers.ts` — MSW handlers for `VITE_USE_MOCK=true`, kept in step with the
-  real API's shapes.
-- Types come from the API: `python scripts/export_openapi.py`, then `npm run generate:api`.
-
-### 18.14 Tests
-
-- `python -m pytest -q` runs the offline suite: every model is a fake and nothing reaches a network.
-  Current state: 1446 passed, 0 failed, 1 skipped (the skipped one is the old-row check in `tests/test_e2e_data_layer.py`, which only applies to the upgraded database).
-- The suites worth knowing: `tests/test_api_endpoints.py` (every endpoint),
-  `tests/test_error_paths.py` (nine failure modes per endpoint), `tests/test_concurrency.py` (two
-  requests at once), `tests/test_stage5_choice.py` (the chosen option),
-  `tests/test_prompt_files_match_registries.py` (prompt hashes),
-  `tests/test_json_mode_fallback.py` (a provider without JSON mode).
-- Frontend: `npx tsc --noEmit` and `npm run build`. There is no frontend test runner, so a screen
-  change is checked in the browser.
-- Data layer: `tests/test_storage_migration.py` (every schema shape, the backup, the refusal),
-  `tests/test_time_canonical.py` (one timestamp shape, the local day), `tests/test_data_integrity.py`
-  (constraints, evidence origin), `tests/test_stage4_concurrency_and_login.py` (two approvals at
-  once, the sign-in limit, token lifetime) and `tests/test_e2e_data_layer.py` (the whole journey on
-  a fresh database and on the oldest shape, upgraded by opening it).
-
-### 18.15 Every flow in one picture
-
-§18.1 is the map of the whole application. The eight diagrams below take one flow each and follow
-it the same way: the screen, the route, the service, the code that does the work, and the row that
-is written.
-
-**Register and sign in**
-
-```mermaid
-flowchart LR
-  subgraph UI["Browser"]
-    S1["SignUp screen"]
-    S2["Login screen"]
-  end
-  subgraph API["API"]
-    R1["POST /auth/register"]
-    R2["POST /auth/login"]
-  end
-  subgraph CORE["Core"]
-    A1["auth.register_user: argon2 hash, first token"]
-    A2["auth.authenticate: failure window, dummy hash"]
-    A3["auth._new_session: idle 3h, cap 9h"]
-  end
-  subgraph STORE["Storage"]
-    T1[("users")]
-    T2[("login_attempts")]
-    T3[("auth_sessions")]
-  end
-  S1 --> R1 --> A1 --> T1
-  S2 --> R2 --> A2
-  A2 --> T2
-  A1 --> A3 --> T3
-  A2 --> A3
-```
-
-**The reflection quiz**
-
-```mermaid
-flowchart LR
-  subgraph UI["Browser"]
-    Q1["Quiz screen, 25 questions"]
-    Q2["Answers kept in localStorage until the end"]
-  end
-  subgraph API["API"]
-    E1["POST /quiz/answers"]
-  end
-  subgraph CORE["Core"]
-    C1["services.submit_quiz: every question answered once"]
-    C2["quiz.scoring.score_answers: fixed anchors"]
-  end
-  subgraph STORE["Storage"]
-    D1[("quiz_responses")]
-    D2[("observations, source quiz")]
-  end
-  Q1 --> Q2 --> E1 --> C1 --> C2
-  C2 --> D1
-  C2 --> D2
-```
-
-**Opening a decision**
-
-```mermaid
-flowchart LR
-  subgraph UI["Browser"]
-    N1["NewSession screen"]
-    N2["Browser sends its own IANA time zone"]
-  end
-  subgraph API["API"]
-    P1["POST /sessions"]
-  end
-  subgraph CORE["Core"]
-    O1["services.open_session"]
-    O2["timeutil.resolve_time_zone: unusable zone becomes no zone"]
-    O3["timeutil.local_date_in: the person's own day"]
-  end
-  subgraph STORE["Storage"]
-    W1[("sessions: client_tz, local_date, decision_text")]
-  end
-  N1 --> N2 --> P1 --> O1
-  O1 --> O2 --> O3 --> W1
-```
-
-**The conversation, the reading and the ranking**
-
-```mermaid
-flowchart LR
-  subgraph UI["Browser"]
-    C1["Chat screen"]
-    C2["Advice card"]
-  end
-  subgraph API["API"]
-    M1["POST /sessions/id/opening"]
-    M2["POST /sessions/id/messages"]
-    M3["POST /sessions/id/advice"]
-  end
-  subgraph CORE["Core"]
-    L1["roles.ChatElicitation: one question at a time"]
-    L2["roles.ChatAdvisor: the reading, quotes checked"]
-    L3["roles.ChatRanker: the order and the reason"]
-    L4["retrieval.RetrievalFinder: similar past decisions"]
-  end
-  subgraph STORE["Storage"]
-    B1[("chat_messages")]
-    B2[("advice_readings")]
-  end
-  C1 --> M1 --> L1
-  C1 --> M2 --> L1
-  L1 --> L4
-  L1 --> B1
-  C1 --> M3 --> L2 --> L3 --> B2
-  C2 --> M3
-```
-
-**Approval and extraction**
-
-```mermaid
-flowchart LR
-  subgraph UI["Browser"]
-    A1["Approve button, chosen option"]
-  end
-  subgraph API["API"]
-    P1["POST /sessions/id/approve"]
-  end
-  subgraph CORE["Core"]
-    S1["services.approve: compare-and-set on pending"]
-    S2["sessions.ApprovalPipeline: consolidate, extract, validate"]
-    S3["extraction.verbatim: drop a quote that is not the person's"]
-    S4["profiling.describer: the profile paragraph"]
-  end
-  subgraph STORE["Storage"]
-    T1[("sessions: approved, chosen option, text_consolidated_at")]
-    T2[("extraction_results")]
-    T3[("observations: one per trait, with evidence_origin")]
-  end
-  A1 --> P1 --> S1 --> S2 --> S3
-  S1 --> T1
-  S2 --> T2
-  S3 --> T3
-  S2 --> S4 --> T1
-```
-
-**The profile**
-
-```mermaid
-flowchart LR
-  subgraph UI["Browser"]
-    D1["Dashboard screen"]
-  end
-  subgraph API["API"]
-    G1["GET /profile"]
-  end
-  subgraph CORE["Core"]
-    P1["services.get_profile"]
-    P2["profiling.aggregation: weighted mean and confidence"]
-    P3["profiling.self_consistency: one T06 state per trait"]
-  end
-  subgraph STORE["Storage"]
-    O1[("observations")]
-    O2[("sessions: the stored paragraph")]
-  end
-  D1 --> G1 --> P1
-  P1 --> P2
-  P1 --> P3
-  P2 --> O1
-  P3 --> O1
-  P1 --> O2
-```
-
-**Trait history over time**
-
-```mermaid
-flowchart LR
-  subgraph UI["Browser"]
-    H1["Trait timeline and history screen"]
-  end
-  subgraph API["API"]
-    G1["GET /profile/history"]
-    G2["GET /sessions"]
-  end
-  subgraph CORE["Core"]
-    P1["services.get_history: the day each decision belongs to"]
-    P2["profiling.timeline: one point per decision day"]
-  end
-  subgraph STORE["Storage"]
-    T1[("sessions: local_date, decision_date")]
-    T2[("observations")]
-  end
-  H1 --> G1 --> P1 --> P2
-  P2 --> T1
-  P2 --> T2
-  H1 --> G2 --> T1
-```
-
-**Deleting an account**
-
-```mermaid
-flowchart LR
-  subgraph UI["Browser"]
-    X1["Delete account, confirmed"]
-  end
-  subgraph API["API"]
-    D1["DELETE /me"]
-  end
-  subgraph CORE["Core"]
-    S1["services.delete_account: the confirmation is required"]
-    S2["storage: one transaction, every row of that person"]
-  end
-  subgraph STORE["Storage"]
-    T1[("every table with a user_id")]
-    T2[("account_deletion_marker")]
-  end
-  X1 --> D1 --> S1 --> S2
-  S2 --> T1
-  S2 --> T2
-```
-
-### 18.16 Tools and libraries, and what each one is for
-
-**Server** (`requirements.txt`, pinned; `pyproject.toml` carries the same runtime set)
-
-| Library | What it does here |
-| --- | --- |
-| `fastapi` | The HTTP layer: routes, dependency injection for the bearer token, and the error mapping in `app/api.py`. |
-| `uvicorn` | Runs the ASGI app: `python -m uvicorn decision_mirror.app.api:app --port 8000`. |
-| `pydantic` | Every request, response and domain model, with the strict validators in `common/models.py`. |
-| `httpx` | The one client every model call goes through, in `common/gateway.py`. |
-| `groq` | The Groq SDK the gateway uses for the fallback provider. |
-| `jsonschema` | Validates extraction output against the frozen schemas in `schemas/`. |
-| `argon2-cffi` | Password hashing in `app/auth.py`. |
-| `numpy` | The aggregation and self-consistency arithmetic in `profiling/`. |
-| `sentence-transformers` | The embedder behind similar-decision retrieval; a fake stands in during tests. |
-| `python-dotenv` | Reads `.env` into the settings in `common/config.py`. |
-| `tzdata` | The time zone database `zoneinfo` needs; Windows has no system one. |
-| `pytest` | The offline test suite (`requirements.txt` only, not a runtime dependency). |
-
-**Frontend** (`frontend/package.json`)
-
-| Package | What it does here |
-| --- | --- |
-| `react`, `react-dom` | The screens. |
-| `react-router-dom` | Routes and the journey guard in `App.tsx`. |
-| `openapi-fetch` | A typed client built from the generated schema; the bearer token and the 401 handling sit in `api/client.ts`. |
-| `openapi-typescript` | Generates `api/schema.d.ts` from `docs/design/openapi.json` (`npm run generate:api`). |
-| `vite`, `@vitejs/plugin-react` | Dev server and production build. |
-| `typescript` | The type check (`npx tsc --noEmit`) and the build. |
-| `tailwindcss`, `postcss`, `autoprefixer` | The styling; the design tokens are CSS variables in `index.css`. |
-| `tailwind-merge`, `clsx`, `class-variance-authority` | Class composition for the shared UI pieces. |
-| `@radix-ui/react-slot` | The `Button` primitive used across the screens. |
-| `lucide-react` | The icons. |
-| `msw` | Fixtures for `VITE_USE_MOCK=true`, in `mocks/handlers.ts`. |
-| `shadcn` | The CLI that generated the UI primitives under `components/ui/`. |
-
-**Standard library pieces worth naming**: `sqlite3` for the store (one connection per request, WAL,
-a busy timeout), `zoneinfo` for the local day, `hashlib`/`hmac` for token hashing and the prompt
-hashes, `argparse` for every script, `unittest.mock` and `pytest` fixtures for the fakes.

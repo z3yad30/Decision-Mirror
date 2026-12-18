@@ -171,6 +171,65 @@ The stack: Python 3.10+ with FastAPI, Pydantic and SQLite on the server; React 1
 TypeScript in `frontend/`, with its API types generated from the API's own OpenAPI schema. No
 external service is needed to run it, and no model is called by the test suite.
 
+## The map
+
+The whole application in one picture. §2 of the
+[project guide](./docs/PROJECT_GUIDE.md#2-the-architecture-at-a-glance) is the same map, and the
+eight flows beside it, one diagram each.
+
+```mermaid
+flowchart TB
+  subgraph Browser["Browser - frontend/ (React + Vite)"]
+    Intro[Intro] --> SignUp[SignUp] --> Quiz[Quiz] --> NewSession[NewSession]
+    NewSession --> Chat["Chat: questions, reading, approve"]
+    Chat --> Dashboard["Dashboard: profile, traits, evidence"]
+    Chat --> History["History: sessions, readings, choices"]
+  end
+
+  subgraph API["API - src/decision_mirror/app"]
+    Router["api.py: routes and error mapping"]
+    Deps["deps.py: bearer token"]
+    Ctx["context.py: ServiceContext per request"]
+    Svc["services.py: the flows"]
+    Roles["roles.py: ChatElicitation, ChatAdvisor, ChatRanker, ChatDescriber"]
+  end
+
+  subgraph Core["Core - src/decision_mirror"]
+    Elicit["advisory/elicitation.py"]
+    Advice["advisory/advisor.py"]
+    Rank["advisory/ranker.py"]
+    Desc["advisory/describer.py"]
+    Pipe["sessions/approval.py: ApprovalPipeline"]
+    Extract["extraction/: prompt, validation, verbatim"]
+    Prof["profiling/: aggregation, T06, description"]
+  end
+
+  subgraph Infra["Shared"]
+    GW["common/gateway.py: providers, failover, cooldown"]
+    JSON["common/json_reply.py: one tolerant reader"]
+    Store["storage/sqlite_store.py: SQLite, one connection per request"]
+    Embed["retrieval/embedder.py: one model per process"]
+  end
+
+  Browser -- "HTTPS + bearer token" --> Router
+  Router --> Deps --> Ctx --> Svc
+  Svc --> Roles
+  Roles --> Elicit
+  Roles --> Advice
+  Roles --> Rank
+  Roles --> Desc
+  Roles --> GW
+  Roles --> JSON
+  Svc --> Pipe
+  Pipe --> Extract
+  Extract --> Store
+  Svc --> Prof
+  Prof --> Store
+  Svc --> Embed
+  Pipe --> Embed
+  Store --> DB[("SQLite: data/database/decision_mirror.sqlite3")]
+```
+
 ## Where the details are
 
 [`docs/PROJECT_GUIDE.md`](./docs/PROJECT_GUIDE.md) is the reference for everything below: the data
