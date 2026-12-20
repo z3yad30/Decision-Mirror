@@ -84,6 +84,16 @@ call :run_split heldout
 if not "%ERRORLEVEL%"=="0" goto :eof
 
 REM ---- 5. evaluate, compare with v2.0, rebuild the report -----------------
+REM  لو اسم الـrun-id مختلف لأي سبب، ناخد آخر فولدر اتعمل فعلاً.
+if not exist "evaluation\runs\%DEV_RUN_ID%\manifest.json" (
+  for /d %%D in ("evaluation\runs\v2.2__*__all-dev__*") do set "DEV_RUN_ID=%%~nxD"
+)
+if not exist "evaluation\runs\%DEV_RUN_ID%\manifest.json" call :fail "no dev run folder found under %WORK%\evaluation\runs ."
+if not exist "evaluation\runs\%HELDOUT_RUN_ID%\manifest.json" (
+  for /d %%D in ("evaluation\runs\v2.2__*__all-heldout__*") do set "HELDOUT_RUN_ID=%%~nxD"
+)
+if not exist "evaluation\runs\%HELDOUT_RUN_ID%\manifest.json" call :fail "no held-out run folder found under %WORK%\evaluation\runs ."
+
 echo.
 echo Evaluating %DEV_RUN_ID% ...
 "%PY%" scripts\evaluate_run.py --run-id "%DEV_RUN_ID%"
