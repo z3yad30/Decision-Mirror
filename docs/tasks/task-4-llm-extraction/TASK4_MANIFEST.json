@@ -39,10 +39,10 @@
     "evaluation/results/v2.1__openai-gpt-oss-120b__all-dev__5825600d/supplementary.md": "36fc06509c1d08e05397c10496e8491ba701b8ee9a2ebcae88738ab0fd8d92c3",
     "evaluation/supplementary.py": "2f32529fb2c4d274485c3d45c8fb7d759ac02ef75e50c8b65f6155eaf0f9820c",
     "scripts/evaluate_supplementary.py": "6fb38c689201c8222875d639ba0dab3e2df903fc26a38c50b87042f242015ee2",
-    "scripts/build_task4_report.py": "24b38351dcd057b1740a911d4bab9dcbdaab019f921b328e50a92f6fcdc4669e",
+    "scripts/build_task4_report.py": "407c80762f88fa46a13f94b6536ce802afb125bf7827f9d8d358d81a25e47347",
     "docs/tasks/task-4-llm-extraction/human_review/README.md": "5f5100c53aceaa3861e1c9a3c92ea386d78a796e60eaed637cba437cfd4e0bbf",
     "docs/tasks/task-4-llm-extraction/human_review/cross_review.csv": "dc489d5f6ef9b97e5bc24e8720ca6128771a5f7e5773db47009feb21ded61248",
-    "docs/tasks/task-4-llm-extraction/06_evaluation_report.md": "fa9a4dab963efaa715402e908cde0d43d76c17a5ed65c336e9053af4007d53f2",
+    "docs/tasks/task-4-llm-extraction/06_evaluation_report.md": "d6fe35b5dfc8c12a3ad64298aed61d6b6124b72ee72eac858bbe5ab91691bf43",
     "docs/tasks/task-4-llm-extraction/human_review/wp5_review_mohamed_ali_completed.csv": "0dbca01dfe66fc25636385fa937a799f25fc865b861373d7014adf3d707f66fd",
     "docs/tasks/task-4-llm-extraction/human_review/shams_review_completed.csv": "967d415c2ad375776c9fdc1aeef2a76049e3d48fc659a5a5b66038bde16c8378"
   },
@@ -70,11 +70,9 @@
   },
   "post_freeze_changes": {
     "date": "2026-12-20",
-    "note": "The 2026-12-09 Task 4 freeze stands: v2.0 is still the evaluated prompt and every published number was measured on it. Three hashes above were refreshed because registry.json gained the v2.2 entry, 06_evaluation_report.md gained the post-evaluation note, and scripts/build_task4_report.py changed only to emit that note. v2.2 is not evaluated; it is the application default and needs a full dev and held-out run before any published number is attributed to it.",
+    "note": "The 2026-12-09 Task 4 freeze stands: v2.0 is still the evaluated prompt and every published number was measured on it. One hash above was refreshed because registry.json gained the v2.2 entry; no other artifact in this manifest changed. v2.2 is not evaluated; it is the application default and needs a full dev and held-out run before any published number is attributed to it.",
     "artifacts_updated": [
-      "prompts/extraction/registry.json",
-      "docs/tasks/task-4-llm-extraction/06_evaluation_report.md",
-      "scripts/build_task4_report.py"
+      "prompts/extraction/registry.json"
     ],
     "artifacts_added": [
       "prompts/extraction/extraction_v2.2.md"
