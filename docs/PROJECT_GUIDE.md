@@ -202,7 +202,7 @@ row. Nothing in the API layer holds SQL, and nothing in the core layer knows abo
 
 ### 2.4 The database, table by table
 
-Eleven tables, all in one SQLite file, and every relationship below is a real foreign key with
+Twelve tables, all in one SQLite file, and every relationship below is a real foreign key with
 `PRAGMA foreign_keys` on. Two of them are written once and never updated: `observations` is
 append-only by trigger, and `extraction_results` is the frozen record of what one extraction wrote.
 `sessions` is the spine: a decision lives there, and its chat, its reading, its embedding and its
