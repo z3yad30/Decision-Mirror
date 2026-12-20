@@ -4,6 +4,12 @@
 **Decision:** Ready with conditions  
 **Frozen prompt:** v2.0
 
+> **Post-evaluation prompt change (2026-12-20).** Extraction prompt `v2.2` was added after this
+> evaluation and changes one rule only: the T04 (decisiveness-speed) minimum-evidence requirement.
+> Every number in this report was measured on `v2.0` and still describes `v2.0`. No `v2.2` run
+> exists, so a full re-evaluation (dev and held-out) is required before any result here may be
+> attributed to `v2.2`. See the [prompt changelog](../../../prompts/extraction/CHANGELOG.md).
+
 ## 1. Purpose and scope
 
 Task 4 implements and evaluates extraction of structured, evidence-supported T01–T06 traits from onboarding-quiz answers and organic decision narratives. It covers frozen input/output contracts, prompt versioning, a resumable inference runner, offline strict validation, gold-linked evaluation, error analysis, and a handoff contract for downstream profile aggregation. It does **not** establish clinical validity, population-level generalization, calibrated confidence, longitudinal self-consistency, or production fitness.

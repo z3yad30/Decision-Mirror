@@ -53,6 +53,15 @@
       "parent": "v2.0",
       "created": "2026-10-26",
       "summary": "Draft candidate clarifying causal evidence for situational-factor categories; not selected after dev evaluation missed the organic situational-factor recall threshold."
+    },
+    {
+      "version": "v2.2",
+      "file": "extraction_v2.2.md",
+      "sha256": "743f6de6fcd2ad95055942abea06586d8c70857a4ec2026767a4db8ee4eeba0c",
+      "status": "frozen",
+      "parent": "v2.0",
+      "created": "2026-12-20",
+      "summary": "Post-evaluation revision of v2.0 that widens the T04 (Decisiveness Speed) minimum-evidence rule only: the person's own description of the time taken, their hesitation or their immediacy can support a score, not only an explicit duration or a comparison with their usual pace. External-deadline, analysis-volume and no-evidence guards and all bands are unchanged. Not yet evaluated: the published Task 4 metrics belong to v2.0."
     }
   ]
 }

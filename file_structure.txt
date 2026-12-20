@@ -317,6 +317,7 @@ Decision-Mirror/
 |   |   |-- CHANGELOG.md
 |   |   |-- extraction_v2.0.md
 |   |   |-- extraction_v2.1.md
+|   |   |-- extraction_v2.2.md
 |   |   `-- registry.json
 |   `-- ranker/
 |       |-- CHANGELOG.md
