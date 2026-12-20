@@ -256,7 +256,7 @@ def test_api_t06_follows_the_omar_checkpoints(env):
     assert {state["trait_id"]: state["tier"] for state in _t06_states(nine)} == {
         "T01": "strong",
         "T02": "strong",
-        "T03": "moderate",
+        "T03": "strong",
         "T04": "strong",
         "T05": "strong",
     }

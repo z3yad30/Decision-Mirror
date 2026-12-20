@@ -27,8 +27,10 @@ completeness but is not part of the T06 calculation. A null score has confidence
 
 ## T06 checkpoints
 
-T06 uses only approved, non-null, non-situational scores. The population
-standard deviation is used:
+T06 uses approved decisions that have a score for the trait and no situational
+factor that says the person had no real choice. A factor in any other category
+stays on the decision as context and the decision still counts
+(`docs/design/t06_policy.md`). The population standard deviation is used:
 
 `T06 = 1 - 2 × population_SD(scores)`, where
 `population_SD = sqrt(sum((score - mean)^2) / usable_count)`.
@@ -38,20 +40,23 @@ for every trait.
 
 | Trait | 4-decision checkpoint: T06 (usable count) | 9-decision checkpoint: T06 (usable count) |
 |---|---:|---:|
-| T01 | 0.90 (4) | 0.74 (8) |
-| T02 | 0.84 (4) | 0.74 (8) |
-| T03 | 0.78 (4) | 0.70 (7) |
-| T04 | 0.96 (4) | 0.83 (8) |
-| T05 | 0.89 (4) | 0.85 (8) |
+| T01 | 0.90 (4) | 0.72 (9) |
+| T02 | 0.84 (4) | 0.75 (9) |
+| T03 | 0.78 (4) | 0.71 (8) |
+| T04 | 0.96 (4) | 0.84 (9) |
+| T05 | 0.89 (4) | 0.85 (9) |
 
 ### Exclusions
 
 - At the 4-decision checkpoint, no decision is excluded: decisions 1–4 are
   approved, non-situational, and have non-null scores for all five traits.
-- At the 9-decision checkpoint, `SYN_OMAR_05` is excluded for every trait
-  because it carries a situational factor. `SYN_OMAR_09` is additionally
-  excluded for T03 only because its T03 score is null. It remains usable for
-  T01, T02, T04, and T05.
+- At the 9-decision checkpoint, `SYN_OMAR_05` is **not** excluded: its
+  situational factor is an `external_constraint` (a rail disruption limited the
+  routes), which is context only, so the decision still counts for every trait
+  it scores. Only a factor whose category means the person had no real choice
+  (emergency, coercion, no_choice, directive, incapacity) removes a decision.
+- `SYN_OMAR_09` is excluded for T03 only because its T03 score is null. It
+  remains usable for T01, T02, T04, and T05.
 - No decision is pending or rejected; therefore none is excluded for status.
 
 ### Hand calculation
@@ -80,26 +85,26 @@ repository. `sum_sq` is `sum((score - mean)^2)`; the population variance is
 
 **9-decision checkpoint**
 
-- T01 usable scores `[0.43, 0.48, 0.52, 0.57, 0.19, 0.24, 0.29, 0.34]`:
-  sum `3.06`; mean `0.38250000`; sum_sq `0.1335500000`;
-  variance `0.0166937500`; SD `0.1292042956`;
-  `1 - 2 × 0.1292042956 = 0.7415914088` → **0.74**.
-- T02 usable scores `[0.34, 0.41, 0.48, 0.55, 0.63, 0.66, 0.69, 0.72]`:
-  sum `4.48`; mean `0.56000000`; sum_sq `0.1348000000`;
-  variance `0.0168500000`; SD `0.1298075499`;
-  `1 - 2 × 0.1298075499 = 0.7403849003` → **0.74**.
-- T03 usable scores `[0.30, 0.40, 0.50, 0.60, 0.65, 0.70, 0.75]`:
-  sum `3.90`; mean `0.55714286`; sum_sq `0.1621428571`;
-  variance `0.0231632653`; SD `0.1521948268`;
-  `1 - 2 × 0.1521948268 = 0.6956103464` → **0.70**.
-- T04 usable scores `[0.62, 0.58, 0.60, 0.56, 0.49, 0.46, 0.42, 0.38]`:
-  sum `4.11`; mean `0.51375000`; sum_sq `0.0553875000`;
-  variance `0.0069234375`; SD `0.0832071962`;
-  `1 - 2 × 0.0832071962 = 0.8335856076` → **0.83**.
-- T05 usable scores `[0.40, 0.45, 0.50, 0.55, 0.64, 0.60, 0.57, 0.53]`:
-  sum `4.24`; mean `0.53000000`; sum_sq `0.0432000000`;
-  variance `0.0054000000`; SD `0.0734846923`;
-  `1 - 2 × 0.0734846923 = 0.8530306154` → **0.85**.
+- T01 usable scores `[0.43, 0.48, 0.52, 0.57, 0.16, 0.19, 0.24, 0.29, 0.34]`:
+  sum `3.22`; mean `0.35777778`; sum_sq `0.1775555556`;
+  variance `0.0197283951`; SD `0.1404578053`;
+  `1 - 2 × 0.1404578053 = 0.7190843894` → **0.72**.
+- T02 usable scores `[0.34, 0.41, 0.48, 0.55, 0.61, 0.63, 0.66, 0.69, 0.72]`:
+  sum `5.09`; mean `0.56555556`; sum_sq `0.1370222222`;
+  variance `0.0152246914`; SD `0.1233883761`;
+  `1 - 2 × 0.1233883761 = 0.7532232478` → **0.75**.
+- T03 usable scores `[0.30, 0.40, 0.50, 0.60, 0.65, 0.65, 0.70, 0.75]`:
+  sum `4.55`; mean `0.56875000`; sum_sq `0.1696875000`;
+  variance `0.0212109375`; SD `0.1456397525`;
+  `1 - 2 × 0.1456397525 = 0.7087204950` → **0.71**.
+- T04 usable scores `[0.62, 0.58, 0.60, 0.56, 0.55, 0.49, 0.46, 0.42, 0.38]`:
+  sum `4.66`; mean `0.51777778`; sum_sq `0.0565555556`;
+  variance `0.0062839506`; SD `0.0792713733`;
+  `1 - 2 × 0.0792713733 = 0.8414572534` → **0.84**.
+- T05 usable scores `[0.40, 0.45, 0.50, 0.55, 0.61, 0.64, 0.60, 0.57, 0.53]`:
+  sum `4.85`; mean `0.53888889`; sum_sq `0.0488888889`;
+  variance `0.0054320988`; SD `0.0737027731`;
+  `1 - 2 × 0.0737027731 = 0.8525944538` → **0.85**.
 
 ### Shift results (`shift_window = 3`, `shift_threshold = 0.15`)
 
@@ -110,11 +115,11 @@ Using the final policy (`shift_window = 3`, `shift_threshold = 0.15`, `t06_min_u
 
 | Trait | Usable | Earlier mean | Recent mean (last 3) | Absolute difference | Shift flag |
 |---|---:|---:|---:|---:|---|
-| T01 | 8 | `0.438000` | `0.290000` | `0.148000` | `false` |
-| T02 | 8 | `0.482000` | `0.690000` | `0.208000` | `true` |
-| T03 | 7 | `0.450000` | `0.700000` | `0.250000` | `true` |
-| T04 | 8 | `0.570000` | `0.420000` | `0.150000` | `true` |
-| T05 | 8 | `0.508000` | `0.566667` | `0.058667` | `false` |
+| T01 | 9 | `0.391667` | `0.290000` | `0.101667` | `false` |
+| T02 | 9 | `0.503333` | `0.690000` | `0.186667` | `true` |
+| T03 | 8 | `0.490000` | `0.700000` | `0.210000` | `true` |
+| T04 | 9 | `0.566667` | `0.420000` | `0.146667` | `false` |
+| T05 | 9 | `0.525000` | `0.566667` | `0.041667` | `false` |
 
 ## End-to-end scenario for Task 6 (F1, proposed)
 
@@ -137,7 +142,7 @@ because T06 uses the scores and not the dates.
 | Chat | Elicitation asks, then signals ready | Ready after the second user message (fake client script) |
 | Advice | Advisor ranks every option once | Cites only trait ids and decision ids that were sent; history level "established" |
 | Approval | Consolidate, extract, save, embed | Approved; decision text is the user's own words; no retry flag |
-| Update | T06 at the 9-decision checkpoint | T01 0.74 (8), T02 0.74 (8, shift), T03 0.70 (7, shift), T04 0.83 (8, shift), T05 0.85 (8); tiers strong, strong, moderate, strong, strong |
+| Update | T06 at the 9-decision checkpoint | T01 0.72 (9), T02 0.75 (9, shift), T03 0.71 (8, shift), T04 0.84 (9), T05 0.85 (9); every tier strong |
 | History | Chart data | Observations at the decision date; stored ids start with `SYN_`; the live decision does not |
 
 Tests: `tests/test_reference_scenario_omar.py` (through the services) and
@@ -316,18 +321,13 @@ covers a user with no usable history.
     },
     "9": {
       "traits": {
-        "T01": {"value": 0.74, "usable_count": 8, "shift_flag": false},
-        "T02": {"value": 0.74, "usable_count": 8, "shift_flag": true},
-        "T03": {"value": 0.70, "usable_count": 7, "shift_flag": true},
-        "T04": {"value": 0.83, "usable_count": 8, "shift_flag": true},
-        "T05": {"value": 0.85, "usable_count": 8, "shift_flag": false}
+        "T01": {"value": 0.72, "usable_count": 9, "shift_flag": false},
+        "T02": {"value": 0.75, "usable_count": 9, "shift_flag": true},
+        "T03": {"value": 0.71, "usable_count": 8, "shift_flag": true},
+        "T04": {"value": 0.84, "usable_count": 9, "shift_flag": false},
+        "T05": {"value": 0.85, "usable_count": 9, "shift_flag": false}
       },
       "excluded_decisions": [
-        {
-          "id": "SYN_OMAR_05",
-          "traits": ["T01", "T02", "T03", "T04", "T05"],
-          "reason": "situational_factor is non-null"
-        },
         {
           "id": "SYN_OMAR_09",
           "traits": ["T03"],
