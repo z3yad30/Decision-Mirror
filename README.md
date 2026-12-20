@@ -211,7 +211,7 @@ flowchart TB
     Embed["retrieval/embedder.py: one model per process"]
   end
 
-  Browser -- "HTTPS + bearer token" --> Router
+  Browser -- "HTTP + bearer token" --> Router
   Router --> Deps --> Ctx --> Svc
   Svc --> Roles
   Roles --> Elicit
