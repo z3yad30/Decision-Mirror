@@ -35,6 +35,7 @@ class Settings(BaseModel):
             "no_choice",
             "directive",
             "incapacity",
+            "limited_alternatives",
         )
     )
     # PROPOSED: weight multiplier for quiz observations.

@@ -278,7 +278,6 @@ def test_context_only_factor_category_keeps_the_decision():
         "external_constraint",
         "low_stakes",
         "family_pressure",
-        "limited_alternatives",
         "social_influence",
         "financial_dependency",
         "other",
