@@ -232,10 +232,11 @@ def test_omar_end_to_end_through_the_services(world):
     assert all(t.confidence is not None for t in nine.traits[:5])
     assert t06(world, user_id) == CHECKPOINT_9
     after = compute_t06(world.store.list_sessions(user_id), SETTINGS)
-    # Tier transition: 4 usable decisions are "moderate", 8 are "strong";
-    # T03 has only 7 usable (the ninth decision has no T03 evidence).
+    # Tier transition: 4 usable decisions are "moderate", 8 or more are
+    # "strong"; T03 has 8 usable because only the ninth decision has no T03
+    # evidence, and SYN_OMAR_05's external_constraint stays context only.
     assert {trait.value: state.tier for trait, state in after.items()} == {
-        "T01": "strong", "T02": "strong", "T03": "moderate",
+        "T01": "strong", "T02": "strong", "T03": "strong",
         "T04": "strong", "T05": "strong",
     }
 

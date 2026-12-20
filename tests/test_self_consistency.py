@@ -23,6 +23,7 @@ def make_decision(
     status="approved",
     scores=None,
     situational=False,
+    factor_category="external_constraint",
     decision_date=None,
 ):
     resolved_date = decision_date or datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
@@ -41,7 +42,7 @@ def make_decision(
                     confidence=0.0 if score is None else 0.8,
                     evidence=[] if score is None else ["evidence"],
                     situational_factor=(
-                        SituationalFactor(category="external_constraint", description="constraint")
+                        SituationalFactor(category=factor_category, description="constraint")
                         if situational
                         else None
                     ),
@@ -75,11 +76,22 @@ def test_compute_t06_hidden_below_min_and_tier_boundaries():
     assert compute_t06(at_strong, settings)[TraitId.T01].tier == "strong"
 
 
-def test_compute_t06_excludes_situational_pending_rejected_and_null():
+def test_compute_t06_excludes_no_choice_factors_pending_rejected_and_null():
     settings = Settings()
     decisions = [
         make_decision("D1", scores={"T01": 0.2}),
-        make_decision("D2", scores={"T01": 0.4}, situational=True),
+        {
+            "id": "D2",
+            "status": "approved",
+            "date": "2026-01-01",
+            "traits": {
+                "T01": {
+                    "score": 0.4,
+                    "situational_factor": {"category": "coercion", "description": "coerced"},
+                }
+            },
+            "situational_factor": None,
+        },
         make_decision("D3", status="pending"),
         make_decision("D4", status="rejected"),
         {"id": "D4b", "status": "pending", "date": "2026-01-02", "traits": {"T01": {"score": 0.9}}, "situational_factor": None},
@@ -231,3 +243,118 @@ def test_compute_t06_out_of_order_and_same_date_tie_break():
 def test_shift_window_must_be_positive():
     with pytest.raises(ValueError):
         shift_flag([0.2, 0.8], 0, Decimal("0.10"))
+
+
+# --- Situational factors: only "no real choice" categories remove a decision ---
+
+
+def _dict_decision(decision_id, score, factor=None, date="2026-01-01"):
+    """A raw decision dict, the shape the JSON scenarios and stored payloads use."""
+    return {
+        "id": decision_id,
+        "status": "approved",
+        "date": date,
+        "traits": {"T01": {"score": score, "situational_factor": factor}},
+        "situational_factor": None,
+    }
+
+
+def test_no_choice_factor_category_removes_the_decision():
+    settings = Settings()
+    for category in settings.t06_excluding_factor_categories:
+        decisions = [
+            _dict_decision("D1", 0.4),
+            _dict_decision(
+                "D2", 0.4, {"category": category, "description": "no real choice"}
+            ),
+        ]
+        assert compute_t06(decisions, settings)[TraitId.T01].usable_count == 1, category
+
+
+def test_context_only_factor_category_keeps_the_decision():
+    settings = Settings()
+    for category in (
+        "external_deadline",
+        "external_constraint",
+        "low_stakes",
+        "family_pressure",
+        "social_influence",
+        "financial_dependency",
+        "other",
+    ):
+        decisions = [
+            make_decision("D1", scores={"T01": 0.4}),
+            make_decision(
+                "D2", scores={"T01": 0.4}, situational=True, factor_category=category
+            ),
+        ]
+        state = compute_t06(decisions, settings)[TraitId.T01]
+        assert state.usable_count == 2, category
+
+
+def test_null_factor_keeps_the_decision():
+    settings = Settings()
+    decisions = [
+        make_decision("D1", scores={"T01": 0.4}),
+        make_decision("D2", scores={"T01": 0.6}),
+    ]
+    assert compute_t06(decisions, settings)[TraitId.T01].usable_count == 2
+
+
+def test_factor_without_a_readable_category_keeps_the_decision():
+    settings = Settings()
+    factors = [
+        "external_constraint",
+        "coercion",
+        {"description": "No category on this factor"},
+        {"category": None, "description": "Null category"},
+        {"category": "", "description": "Empty category"},
+    ]
+    for factor in factors:
+        decisions = [
+            {
+                "id": "D1",
+                "status": "approved",
+                "date": "2026-01-01",
+                "traits": {"T01": {"score": 0.4}},
+                "situational_factor": None,
+            },
+            {
+                "id": "D2",
+                "status": "approved",
+                "date": "2026-01-02",
+                "traits": {"T01": {"score": 0.4, "situational_factor": factor}},
+                "situational_factor": None,
+            },
+        ]
+        state = compute_t06(decisions, settings)[TraitId.T01]
+        assert state.usable_count == 2, factor
+
+
+def test_excluding_categories_are_configurable():
+    decisions = [
+        make_decision("D1", scores={"T01": 0.4}),
+        make_decision(
+            "D2", scores={"T01": 0.4}, situational=True, factor_category="low_stakes"
+        ),
+    ]
+    default = compute_t06(decisions, Settings())[TraitId.T01]
+    custom = compute_t06(
+        decisions, Settings(t06_excluding_factor_categories=("low_stakes",))
+    )[TraitId.T01]
+    assert default.usable_count == 2
+    assert custom.usable_count == 1
+
+
+def test_excluding_categories_accept_a_comma_separated_setting():
+    settings = Settings(t06_excluding_factor_categories="emergency, Coercion ,no_choice")
+    assert settings.t06_excluding_factor_categories == (
+        "emergency",
+        "Coercion",
+        "no_choice",
+    )
+    decisions = [
+        _dict_decision("D1", 0.4),
+        _dict_decision("D2", 0.4, {"category": "coercion", "description": "coerced"}),
+    ]
+    assert compute_t06(decisions, settings)[TraitId.T01].usable_count == 1

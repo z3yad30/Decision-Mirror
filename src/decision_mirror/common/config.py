@@ -24,6 +24,20 @@ class Settings(BaseModel):
     reminder_days: int = Field(default=7, ge=0)
     # PROPOSED: weight multiplier for observations with a situational factor.
     situational_weight: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Situational-factor categories that mean the person had no real choice, so
+    # the decision cannot show their own style and T06 leaves it out. Every
+    # other category is context only: the decision still counts.
+    # See docs/design/t06_policy.md.
+    t06_excluding_factor_categories: tuple[str, ...] = Field(
+        default=(
+            "emergency",
+            "coercion",
+            "no_choice",
+            "directive",
+            "incapacity",
+            "limited_alternatives",
+        )
+    )
     # PROPOSED: weight multiplier for quiz observations.
     quiz_weight: float = Field(default=0.5, ge=0.0, le=1.0)
     # PROPOSED: fixed low confidence used for quiz observations.
@@ -36,6 +50,15 @@ class Settings(BaseModel):
     shift_window: int = Field(default=3, ge=1)
     # PROPOSED: calibrated synthetic shift threshold.
     shift_threshold: float = Field(default=0.15, ge=0.0, le=1.0)
+
+    @field_validator("t06_excluding_factor_categories", mode="before")
+    @classmethod
+    def parse_excluding_factor_categories(cls, value: object) -> object:
+        if isinstance(value, str):
+            return tuple(
+                part.strip() for part in value.split(",") if part.strip()
+            )
+        return value
 
     @field_validator("recency_half_life_days", mode="before")
     @classmethod

@@ -256,7 +256,8 @@ def test_nine_decision_profile_carries_one_t06_state_per_trait(
 
     tiers = {state.trait_id: state.tier for state in t06.states}
     assert tiers["T01"] == "strong"
-    assert tiers["T03"] == "moderate"
+    # T03 has 8 usable scores: only the null T03 score of SYN_OMAR_09 drops out.
+    assert tiers["T03"] == "strong"
 
 
 def test_profile_reads_only_the_requested_users_observations(synthetic_store):

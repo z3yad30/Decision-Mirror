@@ -63,6 +63,35 @@ def _decision_situational_factor(decision: object) -> object:
     return _value(decision, "situational_factor")
 
 
+def _factor_category(factor: object) -> str | None:
+    """Return a situational factor's category as a plain lowercase string.
+
+    A factor stored as a model or as a dict carries its category; a bare string
+    or a dict without one has no category, and then there is nothing to match.
+    """
+    if isinstance(factor, dict):
+        category = factor.get("category")
+    else:
+        category = _value(factor, "category")
+    category = getattr(category, "value", category)
+    if isinstance(category, str) and category.strip():
+        return category.strip().lower()
+    return None
+
+
+def _factor_excludes_decision(factor: object, excluding: frozenset[str]) -> bool:
+    """Whether a situational factor means the decision showed no real choice.
+
+    Only a factor whose category says the person had no choice removes the
+    decision from T06. A factor with no readable category is kept as context
+    and the decision still counts.
+    """
+    if factor is None:
+        return False
+    category = _factor_category(factor)
+    return category is not None and category in excluding
+
+
 def _trait_entries(decision: object) -> dict[object, object]:
     traits = _value(decision, "traits", None)
     if isinstance(traits, dict):
@@ -107,8 +136,18 @@ def compute_t06(
     decisions: Iterable[object],
     settings: Settings,
 ) -> dict[TraitId, T06State]:
-    """Compute T01-T05 self-consistency states from a decision history."""
+    """Compute T01-T05 self-consistency states from a decision history.
+
+    An approved decision counts for a trait when it has a score for that trait
+    and no situational factor that says the person had no real choice. Any
+    other situational factor stays on the decision as context.
+    """
     ordered = sorted(list(decisions), key=_history_sort_key)
+    excluding = frozenset(
+        str(category).strip().lower()
+        for category in settings.t06_excluding_factor_categories
+        if str(category).strip()
+    )
     traits = (
         TraitId.T01,
         TraitId.T02,
@@ -129,7 +168,7 @@ def compute_t06(
             if entry is None:
                 continue
             score, factor = _trait_score_and_factor(entry, decision)
-            if score is None or factor is not None:
+            if score is None or _factor_excludes_decision(factor, excluding):
                 continue
             usable_scores.append(float(score))
 

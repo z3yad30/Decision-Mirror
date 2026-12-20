@@ -6,10 +6,42 @@ Authored by: coding agent (lead run) — 2026-11-28
 
 T06 (Self-Consistency) is a history-derived profile value for traits T01 through
 T05. For each trait, include only decisions that are approved, have a non-null
-score for that trait, and have no situational factor. Pending and rejected
-decisions are excluded. A null score is excluded only for that trait; that
-decision may remain usable for another trait. T06 is never extracted by the
-LLM and is never inferred from a single narrative or quiz response.
+score for that trait, and carry no situational factor that says the person had
+no real choice. Pending and rejected decisions are excluded. A null score is
+excluded only for that trait; that decision may remain usable for another trait.
+T06 is never extracted by the LLM and is never inferred from a single narrative
+or quiz response.
+
+## Situational factors
+
+A situational factor is context, not a disqualification. A decision taken under
+an external deadline, an external constraint, low stakes or family pressure
+still shows how the person decides, so it counts for T06 and its factor stays on
+the record as context. Only a factor whose category means the person had no real
+choice is left out, and those categories are listed in
+`t06_excluding_factor_categories` in `src/decision_mirror/common/config.py`
+(default `emergency`, `coercion`, `no_choice`, `directive`, `incapacity`,
+`limited_alternatives`; the `DM_T06_EXCLUDING_FACTOR_CATEGORIES` environment
+variable overrides it with a comma-separated list).
+
+The category is read from the factor itself: a stored `SituationalFactor` model
+or a dict with a `category` key, matched case-insensitively. A factor given as a
+bare string, or as a dict with no usable `category`, is not excluded and the
+decision still counts; an unreadable factor never silently removes history.
+
+Updated 2026-12-20, replacing the earlier rule that excluded every decision
+carrying any situational factor. On a real five-decision history the old rule
+left usable counts of 1, 1, 1, 0 and 3 for T01–T05, so T06 never appeared.
+
+The exclusion works on the categories the extraction schema actually emits. Of
+the frozen v2.0 categories (`financial_dependency`, `family_pressure`,
+`external_deadline`, `external_constraint`, `limited_alternatives`,
+`social_influence`, `low_stakes`, `other`) only `limited_alternatives` says the
+person had no real choice, so it is in the default set; every other category the
+extractor emits today is context only and the decision counts. A category added
+to the schema later is excluded by adding it to
+`t06_excluding_factor_categories` (or the environment variable); nothing else
+changes.
 
 For the usable population of `n` scores:
 
@@ -69,7 +101,8 @@ Updated: 2026-12-04 (Task 5 close-out recalibration against the all-earlier-mean
 
 Fourteen synthetic histories (lengths 5–10 plus two too-short cases) had their
 expected labels fixed **before** evaluating any `(shift_window, shift_threshold)`
-pair. Situational decisions are excluded first.
+pair. Decisions marked `S` are the ones a situational factor removes (a
+no-choice category under the current rule); they are excluded first.
 
 | # | History | Synthetic sequence (`S` = situational, excluded first) | Expected |
 |---:|---|---|---|
