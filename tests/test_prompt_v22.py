@@ -1,12 +1,16 @@
-"""v2.2 widens the T04 rule and changes nothing else.
+"""v2.2 widens the T04 rule, and stays an experiment.
 
-On 2026-12-20 the team lead chose to widen T04 (decisiveness speed) so the model
-can score it from the person's own description of the time taken, their
-hesitation or their haste, instead of requiring an explicit duration or a
-comparison with their usual pace. v2.0 and v2.1 stay as they were. These tests
-hold that shape: v2.2 is registered and hash-verified, the application default
-points at it, v2.0 is still the registered prompt the published evaluation was
-measured on, and every other trait section is byte-identical to v2.0.
+On 2026-12-20 the team lead widened T04 (decisiveness speed) so the model can
+score it from the person's own description of the time taken, their hesitation
+or their haste, instead of requiring an explicit duration or a comparison with
+their usual pace. Two runs on the frozen evaluation set then showed no gain and
+a worse held-out exact-band, so the application keeps extracting with v2.0 and
+v2.2 is kept as a recorded experiment (docs/tasks/task-4-llm-extraction/
+08_prompt_v2_2_experiment.md).
+
+These tests hold that shape: v2.2 is registered, hash-verified and flagged
+experimental, the application default is still v2.0, v2.0 and v2.1 are
+unchanged, and every other trait section is byte-identical to v2.0.
 """
 from __future__ import annotations
 
@@ -68,23 +72,26 @@ def t04_section() -> str:
     return trait_sections(prompt_text("v2.2"))["T04"]
 
 
-def test_v22_is_registered_as_frozen_with_a_matching_hash():
+def test_v22_is_registered_as_an_experiment_with_a_matching_hash():
     item = entry("v2.2")
     path = PROMPTS / item["file"]
 
     assert path.is_file()
     assert item["status"] == "frozen"
+    assert item.get("experimental") is True
     assert item["parent"] == "v2.0"
     assert item["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_the_application_default_loads_v22():
-    assert DEFAULT_EXTRACTION_PROMPT == "v2.2"
+def test_the_application_default_stays_v20():
+    assert DEFAULT_EXTRACTION_PROMPT == "v2.0"
 
     text, digest = load_prompt(DEFAULT_EXTRACTION_PROMPT)
 
-    assert text == prompt_text("v2.2")
-    assert digest == entry("v2.2")["sha256"]
+    assert digest == V20_SHA256
+    assert text == prompt_text("v2.0")
+    assert entry("v2.2")["version"] != DEFAULT_EXTRACTION_PROMPT
+    assert entry("v2.2").get("experimental") is True
 
 
 def test_v20_is_still_registered_unchanged_as_the_evaluated_prompt():

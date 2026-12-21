@@ -92,6 +92,7 @@ Decision-Mirror/
 |   |   |   |-- 05_error_analysis.md
 |   |   |   |-- 06_evaluation_report.md
 |   |   |   |-- 07_handoff_to_profile_aggregation.md
+|   |   |   |-- 08_prompt_v2_2_experiment.md
 |   |   |   |-- CLOSEOUT_NOTE.md
 |   |   |   |-- gold_data.md
 |   |   |   |-- how_to_run.md

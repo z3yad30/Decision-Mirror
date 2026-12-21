@@ -61,7 +61,8 @@
       "status": "frozen",
       "parent": "v2.0",
       "created": "2026-12-20",
-      "summary": "Post-evaluation revision of v2.0 that widens the T04 (Decisiveness Speed) minimum-evidence rule only: the person's own description of the time taken, their hesitation or their immediacy can support a score, not only an explicit duration or a comparison with their usual pace. External-deadline, analysis-volume and no-evidence guards and all bands are unchanged. Not yet evaluated: the published Task 4 metrics belong to v2.0."
+      "summary": "Experimental post-evaluation revision of v2.0 that widens the T04 (Decisiveness Speed) minimum-evidence rule only: the person's own description of the time taken, their hesitation or their immediacy can support a score, not only an explicit duration or a comparison with their usual pace. External-deadline, analysis-volume and no-evidence guards and all bands are unchanged. Not used by the application: DEFAULT_EXTRACTION_PROMPT stays v2.0. Evaluated in two local runs on 2026-12-21 and not adopted (dev unchanged, held-out exact-band 0.6522 to 0.5918). See docs/tasks/task-4-llm-extraction/08_prompt_v2_2_experiment.md.",
+      "experimental": true
     }
   ]
 }

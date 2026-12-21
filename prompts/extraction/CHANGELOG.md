@@ -52,16 +52,21 @@
   tiers, the null rules and the output contract are identical to v2.0 →
   **Expected effect:** T04 becomes scoreable on decision logs that describe
   the deciding process without naming a duration, without loosening the other
-  five traits. **Decision:** selected as the application default
-  (`DEFAULT_EXTRACTION_PROMPT`). It is frozen so a held-out re-run is
-  permitted; frozen means hash-locked, not validated.
-- **v2.2 is not evaluated.** It was written on 2026-12-20, after the measured
-  Task 4 evaluation, and no v2.2 run exists. Every published Task 4 number
-  (schema compliance 100%, quiz exact-band 67.1% dev / 65.2% held-out, evidence
-  grounding 100%) was measured on **v2.0** and still belongs to v2.0. A full
-  re-evaluation (dev and held-out) is required before any number may be
-  attributed to v2.2, and the organic situational-factor recall threshold
-  applies to that run as well.
+  five traits. **Decision:** kept as an experimental version, **not the
+  application default**; the application keeps extracting with v2.0. It is
+  frozen so the recorded runs stay reproducible; frozen means hash-locked,
+  not validated.
+- **v2.2 evaluation (2026-12-21), not adopted.** Two local runs on the frozen
+  evaluation set (100 dev, 56 held-out, prompt SHA-256 `743f6de6…`) gave:
+  schema validity 100% and evidence grounding 100% on both splits, dev
+  exact-band unchanged at 67.1% (MAE 0.0727), held-out exact-band **65.2% →
+  59.2%** (MAE 0.0691 → 0.0839, readiness criterion pass → fail). T04 itself
+  barely moved: 7/17 → 8/17 dev and 3/10 → 3/10 held-out band hits, 20 → 19 dev
+  and 9 → 11 held-out scored items, with the new scores leaning deliberate.
+  The published Task 4 numbers (schema compliance 100%, quiz exact-band 67.1%
+  dev / 65.2% held-out, evidence grounding 100%) remain v2.0's. The full table
+  and the side effects outside T04 are in
+  [`08_prompt_v2_2_experiment.md`](../../docs/tasks/task-4-llm-extraction/08_prompt_v2_2_experiment.md).
 - **v2.2 base:** v2.0 plus the T04 change only. v2.1's factor-causality
   paragraph is deliberately not carried over: v2.1 was rejected for missing
   the dev organic factor-recall threshold, and building on it would import

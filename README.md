@@ -282,11 +282,11 @@ Prompt versions and their SHA-256 hashes are in
 returns the text and its calculated hash; frozen versions are hash-verified and legacy versions
 need `allow_legacy=True`. **`v2.0` is the prompt every published evaluation number was measured
 on**; `v2.1` is an unselected draft after its dev comparison missed the proposed
-situational-factor recall threshold. **`v2.2` is the current application default**: it is v2.0
-with only the T04 (decisiveness speed) minimum-evidence rule widened, added on 2026-12-20 after
-that evaluation, so its own dev and held-out run is still pending and none of the published
-numbers belong to it. Never edit a frozen prompt in place: create a new version, register its
-parentage and hash, and explain the change in
+situational-factor recall threshold. **`v2.2` is an experimental version, not the application
+default**: it is v2.0 with only the T04 (decisiveness speed) minimum-evidence rule widened, added
+after that evaluation, and its two recorded runs did not improve on v2.0 (dev unchanged, held-out
+exact-band 65.2% → 59.2%), so the application keeps using v2.0. Never edit a frozen prompt in
+place: create a new version, register its parentage and hash, and explain the change in
 [`CHANGELOG.md`](./prompts/extraction/CHANGELOG.md).
 
 ## Extraction and evaluation
@@ -327,11 +327,11 @@ accuracy was 67.1% dev / 65.2% held-out, MAE 0.073 / 0.069. Organic situational-
 meaningful. Edge-case pass rate was 83.0% on dev only; there are no held-out edge cases. The
 decision is **ready with conditions**, not unconditional validation.
 
-**Post-evaluation prompt change:** the application extracts with `v2.2`
-(`DEFAULT_EXTRACTION_PROMPT`), which is v2.0 with only the T04 minimum-evidence rule widened so a
-described pace, hesitation or haste can be scored. The figures above were measured on v2.0 and
-still describe v2.0. No v2.2 run exists; re-run dev and held-out before attributing any number to
-v2.2.
+**Post-evaluation experiment:** `v2.2` widens the T04 minimum-evidence rule so a described pace,
+hesitation or haste can be scored. It was run on the frozen evaluation set and **not adopted**: dev
+exact-band stayed at 67.1%, held-out fell from 65.2% to 59.2%, and T04 itself barely moved. The
+application keeps extracting with v2.0, and the figures above still describe v2.0. The table is in
+[`08_prompt_v2_2_experiment.md`](./docs/tasks/task-4-llm-extraction/08_prompt_v2_2_experiment.md).
 
 The tables, limitations and approval line are in the
 [Task 4 evaluation report](./docs/tasks/task-4-llm-extraction/06_evaluation_report.md) and the

@@ -40,9 +40,7 @@ from decision_mirror.common.llm_retry import (
 from decision_mirror.retrieval.embedder import Embedder
 from decision_mirror.sessions.approval import ApprovalPipeline
 
-# v2.2 is v2.0 with the T04 minimum-evidence rule widened. The published Task 4
-# metrics were measured on v2.0; v2.2 has no run of its own yet.
-DEFAULT_EXTRACTION_PROMPT = "v2.2"
+DEFAULT_EXTRACTION_PROMPT = "v2.0"
 
 
 def _utc_now() -> datetime:
