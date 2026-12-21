@@ -8,6 +8,8 @@ prompts/extraction/extraction_v2.0.md text eol=crlf
 # v2.1's registry hash was taken from the CRLF bytes, so the file must be
 # checked out with CRLF or the hash no longer matches the file.
 prompts/extraction/extraction_v2.1.md text eol=crlf
+# v2.2 continues the v2.0 line, so its hash is also taken from the CRLF bytes.
+prompts/extraction/extraction_v2.2.md text eol=crlf
 prompts/extraction/registry.json text eol=crlf
 data/gold/organic_gold_v1.0.json text eol=crlf
 data/gold/edge_cases_v1.0.json text eol=crlf
@@ -33,3 +35,6 @@ prompts/elicitation/** text eol=lf
 prompts/advisor/** text eol=lf
 prompts/ranker/** text eol=lf
 prompts/describer/** text eol=lf
+
+# Windows helper scripts stay CRLF on every checkout.
+*.bat text eol=crlf
